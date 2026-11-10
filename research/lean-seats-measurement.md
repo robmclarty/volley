@@ -254,3 +254,39 @@ Live confirmation (sonnet, lean argv, CLAUDE.md present):
    seats produce. Its effect belongs to the tournament's quality measure, not to this note.
 8. **Cleanup.** The scratch workspace, the stand-in binary and the raw `results.jsonl` were
    deleted after this note was written. The numbers above are the full record.
+
+## 9. Confirmed on the argv `--lean-seats` builds (2026-11-09)
+
+Lane `seats`, after `--lean-seats` was built. Claude Code 2.1.316, sonnet for both seats.
+3 live calls on the subscription. Each call's rate-limit event read `status: allowed`,
+`isUsingOverage: false`, seven-day utilization 0.16.
+
+- **Capture.** Same method as section 2. I ran `tsx src/cli.ts --tester on --check 'node
+  --test'` twice, once with `--lean-seats` and once without, with `VOLLEY_CLAUDE_BIN` pointed at
+  a stand-in that recorded each seat's argv and env. The workspace was the scratch repo from
+  section 2. The builder's argv came out byte-for-byte the same in both runs.
+- **Lean critic argv:** today's argv with `--append-system-prompt <text>` taken out, and
+  `--tools Read,Grep,Glob --strict-mcp-config --mcp-config '{"mcpServers":{}}' --system-prompt
+  <text>` added after `--settings`. **Lean tester:** the same change, with `--tools
+  Read,Grep,Glob,Edit,Write`.
+- **Replay.** I replayed each captured argv with the real CLI from the scratch repo, using the
+  captured env (7 vars) and a no-op prompt on stdin. Same reading as section 3: the first API
+  turn's cache_creation + cache_read.
+
+| # | Call | 1st-turn write | 1st-turn read | Prefix | Tools in `init` | Cost |
+|---|---|---:|---:|---:|---|---:|
+| N1 | lean critic, volley's argv | 4,191 | 0 | **4,191** | Glob, Grep, Read, StructuredOutput | $0.0178 |
+| N2 | critic, today's argv | 18,227 | 0 | **18,227** | 22 | $0.0740 |
+| N3 | lean tester, volley's argv | 4,344 | 0 | **4,344** | Edit, Glob, Grep, Read, Write | $0.0174 |
+
+- **Critic: 77.0% fewer** cache tokens written (4,191 against 18,227). The target was at least
+  40%, and section 3 measured 77.1% with the hand-built argv.
+- **Tester: 76.4% fewer**, against section 3's B3 baseline of 18,376. Today's tester wasn't
+  re-run.
+- Both critic calls returned the structured verdict `approved` / `noop`. MCP was empty in all
+  three `init` events: the lean calls by `--strict-mcp-config`, today's because the connectors
+  were still pending, the race described in section 4.
+- The lean tester wrote nothing (the prompt asked it not to), and `git status` was clean
+  afterwards.
+- **Cleanup.** The scratch repo, the stand-in and the captured streams were deleted after this
+  section was written.
