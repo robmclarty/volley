@@ -2,7 +2,15 @@
  * Workspace lifecycle: run-state initialization, stale-run
  * backup rotation, path helpers, and optional git checkpoints.
  */
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -59,6 +67,22 @@ export function state_root_within(root: string, state_dir: string | null): strin
   const path = relative(resolve(root), resolve(state_dir));
   if (path === '' || path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) return null;
   return path.split(sep).join('/');
+}
+
+/** The pathspec that keeps a linked `node_modules` out of volley's own
+ * commits, or none when `root` has none. A `--worktree` run links the
+ * workspace's install into the worktree; `.gitignore`'s `node_modules/` matches
+ * a directory and git doesn't see a link as one, so `git add -A` would commit
+ * a link to the workspace's absolute path. A real `node_modules` directory is
+ * left to the repo's own ignore rules, as it always was. */
+export function linked_modules_pathspec(root: string): string[] {
+  try {
+    return lstatSync(join(root, 'node_modules')).isSymbolicLink()
+      ? [':(exclude,literal)node_modules']
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 /** Filesystem-safe timestamp for `.bak.<stamp>` rotation names. Shared by the
@@ -194,7 +218,11 @@ export function git_checkpoint(root: string, message: string, excluded_dir: stri
     // existsSync accepts both.
     throw config_error(`git checkpoints require a git repository: ${root}`);
   }
-  const pathspec = excluded_dir === null ? [] : ['--', ':/', `:(exclude,literal)${excluded_dir}`];
+  const excluded = [
+    ...(excluded_dir === null ? [] : [`:(exclude,literal)${excluded_dir}`]),
+    ...linked_modules_pathspec(root),
+  ];
+  const pathspec = excluded.length === 0 ? [] : ['--', ':/', ...excluded];
   const add = spawnSync('git', ['add', '-A', ...pathspec], { cwd: root, env: command_env(process.env) });
   if (add.error !== undefined || add.status !== 0) {
     throw check_error(`git add failed: ${add.stderr?.toString() ?? String(add.error)}`);

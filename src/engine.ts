@@ -34,11 +34,16 @@ const ANTHROPIC_KEY_VAR = 'ANTHROPIC_API_KEY';
 export const SEAT_CREDENTIAL_VARS: ReadonlyArray<string> = [OPENROUTER_KEY_VAR, ANTHROPIC_KEY_VAR];
 
 /** The environment every process volley starts runs with: `env`, `PATH`
- * included, less every variable a seat reads a credential from. */
-export function command_env(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
+ * included, plus `extra` where a run sets variables of its own, less every
+ * variable a seat reads a credential from. The strip comes last, so `extra`
+ * can't carry a key into a child. */
+export function command_env(
+  env: Readonly<Record<string, string | undefined>>,
+  extra: Readonly<Record<string, string>> = {},
+): Record<string, string> {
   const stripped: ReadonlySet<string> = new Set(SEAT_CREDENTIAL_VARS);
   return Object.fromEntries(
-    Object.entries(env).filter(
+    Object.entries({ ...env, ...extra }).filter(
       (entry): entry is [string, string] => entry[1] !== undefined && !stripped.has(entry[0]),
     ),
   );

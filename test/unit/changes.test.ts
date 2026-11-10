@@ -1,11 +1,13 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_GATE_PATTERNS,
+  PATCH_CAP_BYTES,
   capture_baseline,
   collect_changes,
+  collect_patch,
   matches_any,
 } from '../../src/changes.js';
 import { state_root_within } from '../../src/workspace.js';
@@ -270,5 +272,193 @@ describe('state_root_within', () => {
     expect(state_root_within('/ws/app', '/ws')).toBeNull();
     expect(state_root_within('/ws', '/ws')).toBeNull();
     expect(state_root_within('/ws', null)).toBeNull();
+  });
+});
+
+describe('collect_changes and the linked node_modules', () => {
+  it('leaves a node_modules link out, which .gitignore and the excluded prefix both miss', () => {
+    const { workspace, baseline, cleanup } = seeded_repo();
+    const install = temp_workspace();
+    try {
+      // `node_modules/` in .gitignore matches a directory, not a link.
+      write(workspace, '.gitignore', 'node_modules/\n');
+      git(workspace, ['add', '-A']);
+      git(workspace, ['commit', '-q', '-m', 'ignore']);
+      symlinkSync(install.workspace, join(workspace, 'node_modules'), 'dir');
+      write(workspace, 'src/new.mjs', 'export {};\n');
+
+      const found = changes_of(workspace, capture_baseline(workspace) ?? baseline);
+
+      expect(found?.files.map((file) => file.path)).toEqual(['src/new.mjs']);
+    } finally {
+      install.cleanup();
+      cleanup();
+    }
+  });
+});
+
+/** The patch as text, with the repo it was taken in checked unchanged. */
+function patch_of(workspace: string, baseline: string | null, excluded_dir: string | null = null) {
+  return collect_patch({ root: workspace, baseline, gate_patterns: [], excluded_dir });
+}
+
+describe('collect_patch', () => {
+  it('holds a tracked edit, a deletion, and an untracked file, and applies to the baseline', () => {
+    const { workspace, baseline, cleanup } = seeded_repo();
+    const clone = temp_workspace();
+    try {
+      write(workspace, 'src/amount.mjs', 'export const parse = () => 1;\n');
+      rmSync(join(workspace, 'test/amount.test.mjs'));
+      write(workspace, 'src/new file.mjs', 'one\ntwo');
+      write(workspace, 'src/empty.mjs', '');
+      write(workspace, 'bin/tool.sh', '#!/bin/sh\n');
+      chmodSync(join(workspace, 'bin/tool.sh'), 0o755);
+      symlinkSync('src/amount.mjs', join(workspace, 'alias.mjs'));
+
+      const patch = patch_of(workspace, baseline);
+
+      expect(patch?.truncated).toBe(false);
+      const text = patch?.text.toString('utf8') ?? '';
+      expect(text).toContain('+export const parse = () => 1;');
+      expect(text).toContain('-import "node:test";');
+      expect(text).toContain('diff --git a/src/new file.mjs b/src/new file.mjs');
+      expect(text).toContain('\\ No newline at end of file');
+      expect(text).toContain('new file mode 100755');
+      expect(text).toContain('new file mode 120000');
+      // It is a patch git reads: it applies to the baseline checked out elsewhere.
+      git(clone.workspace, ['init', '-q']);
+      git(clone.workspace, ['fetch', '-q', workspace, baseline]);
+      git(clone.workspace, ['checkout', '-q', baseline]);
+      const applied = spawnSync('git', ['apply', '--check'], {
+        cwd: clone.workspace,
+        input: patch?.text,
+        encoding: 'utf8',
+      });
+      expect(applied.stderr).toBe('');
+      expect(applied.status).toBe(0);
+    } finally {
+      clone.cleanup();
+      cleanup();
+    }
+  });
+
+  it('leaves out run state, the toolchain and a node_modules link, as the change report does', () => {
+    const { workspace, baseline, cleanup } = seeded_repo();
+    const install = temp_workspace();
+    try {
+      symlinkSync(install.workspace, join(workspace, 'node_modules'), 'dir');
+      write(workspace, '.volley/summary.json', '{}');
+      write(workspace, '.check/digest.md', 'x');
+      write(workspace, 'state/run/config.json', '{}');
+      write(workspace, 'src/kept.mjs', 'export {};\n');
+
+      const text = patch_of(workspace, baseline, 'state')?.text.toString('utf8') ?? '';
+
+      expect(text).toContain('src/kept.mjs');
+      for (const path of ['node_modules', '.volley', '.check', 'state/run']) {
+        expect(text).not.toContain(path);
+      }
+    } finally {
+      install.cleanup();
+      cleanup();
+    }
+  });
+
+  it('names a binary file and does not carry it', () => {
+    const { workspace, baseline, cleanup } = seeded_repo();
+    try {
+      writeFileSync(join(workspace, 'img.bin'), Buffer.from([0, 1, 2, 3]));
+      const text = patch_of(workspace, baseline)?.text.toString('utf8') ?? '';
+      expect(text).toContain('Binary files /dev/null and b/img.bin differ');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('writes nothing into the repository: the index and the tree are as they were', () => {
+    const { workspace, baseline, cleanup } = seeded_repo();
+    try {
+      write(workspace, 'src/new.mjs', 'export {};\n');
+      const state = () =>
+        spawnSync('git', ['status', '--porcelain=v2', '--untracked-files=all'], {
+          cwd: workspace,
+          encoding: 'utf8',
+        }).stdout;
+      const before = state();
+
+      patch_of(workspace, baseline);
+
+      expect(state()).toBe(before);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('is an empty patch for a build root that changed nothing', () => {
+    const { workspace, baseline, cleanup } = seeded_repo();
+    try {
+      const patch = patch_of(workspace, baseline);
+      expect(patch?.text.length).toBe(0);
+      expect(patch?.truncated).toBe(false);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('takes a from-scratch build as additions when there is no baseline', () => {
+    const { workspace, cleanup } = temp_git_workspace();
+    try {
+      write(workspace, 'a.txt', 'hello\n');
+      const text = patch_of(workspace, null)?.text.toString('utf8') ?? '';
+      expect(text).toContain('+hello');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('cuts an untracked file past the cap, and says so on the last line', () => {
+    const { workspace, baseline, cleanup } = seeded_repo();
+    try {
+      write(workspace, 'big.txt', 'x'.repeat(79).concat('\n').repeat(10_000));
+      write(workspace, 'z.txt', 'after\n');
+
+      const patch = patch_of(workspace, baseline);
+
+      expect(patch?.truncated).toBe(true);
+      const lines = (patch?.text.toString('utf8') ?? '').trimEnd().split('\n');
+      expect(lines.at(-1)).toBe(
+        `# volley: patch truncated at ${String(PATCH_CAP_BYTES)} bytes; the change is larger than the archive keeps`,
+      );
+      expect(patch?.text.length ?? 0).toBeLessThan(PATCH_CAP_BYTES + 200);
+      expect(patch?.text.toString('utf8')).not.toContain('z.txt');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('cuts a tracked diff past the cap the same way', () => {
+    const { workspace, baseline, cleanup } = seeded_repo();
+    try {
+      write(workspace, 'src/amount.mjs', 'y'.repeat(79).concat('\n').repeat(10_000));
+
+      const patch = patch_of(workspace, baseline);
+
+      expect(patch?.truncated).toBe(true);
+      expect((patch?.text.toString('utf8') ?? '').trimEnd().split('\n').at(-1)).toContain(
+        'patch truncated at 524288 bytes',
+      );
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('is null outside a git repository, and fails nothing', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      write(workspace, 'a.txt', 'x');
+      expect(patch_of(workspace, null)).toBeNull();
+    } finally {
+      cleanup();
+    }
   });
 });

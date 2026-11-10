@@ -726,6 +726,24 @@ volley's own commits (`--git` checkpoints, the squash merge, and the salvage
 commit) use your git identity. Where git has none, as in the sandbox image,
 they fall back to `volley <volley@volley.invalid>` rather than fail.
 
+The worktree gets the workspace's `node_modules` as a symbolic link, so the
+check and the builder can run the project's tools without an install. That
+link is volley's, not the builder's work: it is left out of the change report,
+the archived patch, `--git` checkpoints and the salvage commit, which would
+otherwise record a link to the workspace's absolute path. Under pnpm 11 the
+link has a second cost. pnpm records the project's root in
+`node_modules/.pnpm-workspace-state-v1.json`, so in the worktree `pnpm exec`
+judges the install out of date and tries to reinstall, which wants to remove
+the link and aborts without a terminal, so a check that runs through `pnpm exec`
+(checkride's does) fails before it starts. When the build root's `node_modules` is
+a link to the workspace's, volley sets `pnpm_config_verify_deps_before_run=false`
+for the check and for the builder's shell, including a `claude_cli` builder's
+session, so `pnpm exec` runs against the install as it stands. Nothing is set
+without `--worktree`, or when the worktree has no link to the workspace's
+install (none to link, or an install of its own). It sets this one variable
+only: a check that runs `pnpm install` itself still sees the worktree as another
+project. The critic and the tester are not given it.
+
 Any run that does *not* converge (cost cap, budget exhausted, interrupt, error)
 is discarded wholesale in all three modes: an abandoned phase leaves nothing
 behind.
@@ -1195,7 +1213,8 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   trajectory.jsonl     # every fascicle trajectory event (replayable, below)
   feedback.md          # current critic feedback (harness-written)
   verdict              # approved | changes_requested (harness-written)
-  iterations/NNN/      # per-iteration archive: feedback, verdict, check artifacts and digest, summary
+  iterations/NNN/      # per-iteration archive: feedback, verdict, check artifacts and digest, changes.patch, summary
+    tester/            # iteration 1 with --tester on: a copy of each file the tester wrote
 ```
 
 - **Why outside.** Some checks read every file in the tree, dot-directories
@@ -1212,6 +1231,23 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
 - **Pruning.** Nothing prunes old runs. A root volley creates is yours alone
   (0700), since trajectories hold prompts and tool output. A reused `--run-id`
   rotates the earlier run aside to `<run id>.bak.<timestamp>/`.
+- **What was written.** A Claude seat's trajectory doesn't record the inputs of
+  its tools, and a `--worktree` checkout is gone when the run ends, so each
+  iteration's archive keeps the work itself. `changes.patch` is the build root
+  against the run's baseline commit as a unified diff, untracked files
+  included, taken after the iteration's critic and so holding every build so
+  far, not just that round's. It leaves out what the change report leaves out
+  (volley's own state, `.check/`, and a `node_modules` linked in by
+  `--worktree`). A patch is capped at 512 KB: past that it is cut at a line,
+  its last line says it was truncated and at what size, and the iteration's
+  `summary.json` has `patch_truncated: true` (`false` for a whole one). A binary
+  file is named in the patch but its bytes aren't carried. Iteration 1 of a run
+  with `--tester on` also keeps `tester/`, a copy of each file the tester
+  wrote, at its path relative to the build root and as the tester left it,
+  before any build touched it. Both are written to the state directory
+  alone, whether or not you asked for anything, and take no model call. Where
+  the build root isn't a git repository there is no `changes.patch` and no
+  `patch_truncated`, and nothing fails.
 - **The effort ladder.** Each `iterations/NNN/summary.json` records `builds`
   (the builder sessions so far), `rung` (the effort that build ran at, or null
   with no ladder), `climbed` (`check_failed`, `critic_rejected`, or null when

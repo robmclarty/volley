@@ -1,10 +1,21 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
   build_root,
   create_worktree,
+  linked_modules_env,
   report_worktree_fate,
   teardown_worktree,
   with_worktree,
@@ -14,6 +25,7 @@ import {
   worktree_path,
 } from '../../src/worktree.js';
 import { error_kind } from '../../src/types.js';
+import { git_checkpoint } from '../../src/workspace.js';
 import { temp_git_workspace, temp_workspace } from '../helpers/harness.js';
 
 function git_out(repo: string, args: string[]): string {
@@ -474,6 +486,125 @@ describe('with_worktree', () => {
       expect(outcome.salvaged_branch).toBeNull();
       expect(existsSync(worktree_path(workspace))).toBe(false);
       expect(branch_names(workspace)).not.toContain(branch);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+/** A workspace with an installed `node_modules`, and a worktree with it linked in. */
+function linked_worktree() {
+  const repo = temp_git_workspace();
+  mkdirSync(join(repo.workspace, 'node_modules', '.bin'), { recursive: true });
+  writeFileSync(join(repo.workspace, 'node_modules', '.pnpm-workspace-state-v1.json'), '{}');
+  const handle = create_worktree({ workspace: repo.workspace, branch: worktree_branch('run1') });
+  return { ...repo, handle };
+}
+
+describe('linked_modules_env (pnpm 11 in a worktree)', () => {
+  it('turns pnpm\'s dependency verification off when the worktree links the workspace\'s install', () => {
+    const { workspace, cleanup } = linked_worktree();
+    try {
+      expect(linked_modules_env(workspace, true)).toEqual({
+        pnpm_config_verify_deps_before_run: 'false',
+      });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('sets nothing without --worktree, even with the worktree standing', () => {
+    const { workspace, cleanup } = linked_worktree();
+    try {
+      expect(linked_modules_env(workspace, false)).toEqual({});
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('sets nothing when the workspace has no install to link', () => {
+    const { workspace, cleanup } = temp_git_workspace();
+    try {
+      create_worktree({ workspace, branch: worktree_branch('run1') });
+      expect(linked_modules_env(workspace, true)).toEqual({});
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('sets nothing when the worktree holds an install of its own', () => {
+    const { workspace, handle, cleanup } = linked_worktree();
+    try {
+      rmSync(join(handle.path, 'node_modules'), { recursive: true, force: true });
+      mkdirSync(join(handle.path, 'node_modules'));
+      expect(linked_modules_env(workspace, true)).toEqual({});
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('sets nothing when the link points somewhere other than the workspace\'s install', () => {
+    const { workspace, handle, cleanup } = linked_worktree();
+    const elsewhere = temp_workspace();
+    try {
+      rmSync(join(handle.path, 'node_modules'), { force: true });
+      symlinkSync(elsewhere.workspace, join(handle.path, 'node_modules'), 'dir');
+      expect(linked_modules_env(workspace, true)).toEqual({});
+    } finally {
+      elsewhere.cleanup();
+      cleanup();
+    }
+  });
+
+  it('sets nothing when there is no worktree at all', () => {
+    const { workspace, cleanup } = temp_git_workspace();
+    try {
+      expect(linked_modules_env(workspace, true)).toEqual({});
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('the linked node_modules and volley\'s own commits', () => {
+  it('is left out of a --git checkpoint', () => {
+    const { handle, cleanup } = linked_worktree();
+    try {
+      writeFileSync(join(handle.path, 'out.txt'), 'done');
+      git_checkpoint(handle.path, 'checkpoint');
+      const tracked = git_out(handle.path, ['ls-tree', '-r', '--name-only', 'HEAD']);
+      expect(tracked).toContain('out.txt');
+      expect(tracked).not.toContain('node_modules');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('is left out of the salvage commit, and does not read as unsaved work', () => {
+    const { workspace, handle, cleanup } = linked_worktree();
+    try {
+      const branch = handle.branch;
+      writeFileSync(join(handle.path, 'out.txt'), 'done');
+      const outcome = teardown_worktree({ workspace, branch, salvage: true });
+
+      expect(outcome).toEqual({ salvaged_branch: branch, kept_path: null });
+      const tracked = git_out(workspace, ['ls-tree', '-r', '--name-only', branch]);
+      expect(tracked).toContain('out.txt');
+      expect(tracked).not.toContain('node_modules');
+      expect(existsSync(worktree_path(workspace))).toBe(false);
+      // The workspace's own install is untouched by the teardown.
+      expect(existsSync(join(workspace, 'node_modules', '.pnpm-workspace-state-v1.json'))).toBe(true);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('leaves a run that changed nothing but the link with no branch behind', () => {
+    const { workspace, handle, cleanup } = linked_worktree();
+    try {
+      const outcome = teardown_worktree({ workspace, branch: handle.branch, salvage: true });
+      expect(outcome.salvaged_branch).toBeNull();
+      expect(outcome.kept_path).toBeNull();
     } finally {
       cleanup();
     }

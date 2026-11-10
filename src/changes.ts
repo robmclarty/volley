@@ -15,14 +15,17 @@
  * git repository simply has no change set (`null`) and the loop behaves exactly
  * as it did before: change detection is evidence, never a precondition.
  *
- * Deliberately *not* collected: diff hunks. The changed-path list is bounded and
- * cheap, while inlined content would blow a local critic's context (32k on the
- * reckon seats) for the one part of the picture its read tools can already
- * fetch — the critic learns *where* to look, then looks.
+ * Deliberately *not* collected for the critic: diff hunks. The changed-path list
+ * is bounded and cheap, while inlined content would blow a local critic's
+ * context (32k on the reckon seats) for the one part of the picture its read
+ * tools can already fetch — the critic learns *where* to look, then looks. The
+ * hunks go to the run's archive instead (`collect_patch`), because a Claude
+ * seat's trajectory doesn't record tool inputs and a discarded worktree leaves
+ * nothing else of what the builder wrote (the seat tournament's findings).
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readFileSync, readlinkSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { command_env } from './engine.js';
 import { config_error } from './types.js';
@@ -60,6 +63,15 @@ export const DEFAULT_GATE_PATTERNS: string[] = [
  * plane, `.check/` is the check's own artifacts, `node_modules/` rides in on the
  * worktree symlink. */
 const EXCLUDED_PREFIXES = ['.volley/', '.volley.bak.', '.check/', '.git/', 'node_modules/'];
+
+/** Paths excluded exactly. The prefixes above match a directory's contents; a
+ * worktree's `node_modules` is a symbolic link, which git reports as a file
+ * named `node_modules` that no prefix with a slash matches, and which
+ * `.gitignore`'s `node_modules/` doesn't ignore either (a link isn't a
+ * directory to git). It would read as `added node_modules` in the change
+ * report, and a salvage commit would keep a link to the workspace's install
+ * (`research/seat-tournament-spec.md`, found in run move1-r3-tester-volley). */
+const EXCLUDED_PATHS = ['node_modules'];
 
 /** How many changed paths the set carries. The cap bounds the critic prompt and
  * the archived summary on a sweeping refactor; `gate_edits` and `total` are
@@ -168,6 +180,7 @@ function parse_paths(stdout: string): string[] {
 }
 
 function excluded(path: string, excluded_dir: string | null): boolean {
+  if (EXCLUDED_PATHS.includes(path)) return true;
   if (excluded_dir !== null && path.startsWith(`${excluded_dir}/`)) return true;
   return EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
@@ -344,4 +357,181 @@ export function without_tester_edits(
       (path) => hashes[path] === undefined || hash_file(root, path) !== hashes[path],
     ),
   };
+}
+
+/** The most a run's archived patch holds. Past it the patch is cut and says so:
+ * the archive is evidence of what was written, not a mirror of a vendored tree. */
+export const PATCH_CAP_BYTES = 512 * 1024;
+
+/** The patch of a build root against the run's baseline, as the archive keeps
+ * it. */
+export type RunPatch = {
+  /** Unified diff text as git writes it, untracked files included, ending in
+   * a marker line when it was cut. */
+  text: Buffer;
+  truncated: boolean;
+};
+
+/** How many tracked paths one `git diff` is asked for, so an argument list
+ * stays well inside the OS limit. */
+const PATCH_PATHS_PER_CALL = 100;
+
+/** Quote a path the way git writes one in a diff header when it holds a
+ * character git escapes; plain paths pass through. */
+function patch_path(prefix: 'a' | 'b', path: string): string {
+  const full = `${prefix}/${path}`;
+  if (!/["\\\n\t]/.test(full)) return full;
+  return `"${full.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\t/g, '\\t')}"`;
+}
+
+/** The part of a file's content the patch can still hold, or null when it
+ * can't be read (gone, or not a regular file). */
+function read_prefix(path: string, size: number, budget: number): Buffer | null {
+  let fd: number | null = null;
+  try {
+    fd = openSync(path, 'r');
+    const buffer = Buffer.alloc(Math.min(size, budget));
+    const read = readSync(fd, buffer, 0, buffer.length, 0);
+    return buffer.subarray(0, read);
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) closeSync(fd);
+  }
+}
+
+/** A new file as a git diff would show it: the content a line at a time, or
+ * the one line git gives a binary. Null for anything that isn't a file or a
+ * link (a nested repository, a file that vanished). `budget` bounds how much
+ * of a large file is read; past it the patch is cut anyway. */
+function new_file_patch(root: string, path: string, budget: number): Buffer | null {
+  const full = join(root, path);
+  let stat;
+  try {
+    stat = lstatSync(full);
+  } catch {
+    return null;
+  }
+  const link = stat.isSymbolicLink();
+  if (!link && !stat.isFile()) return null;
+  let content: Buffer | null;
+  if (link) {
+    try {
+      content = Buffer.from(readlinkSync(full));
+    } catch {
+      content = null;
+    }
+  } else {
+    content = read_prefix(full, stat.size, budget);
+  }
+  if (content === null) return null;
+  const mode = link ? '120000' : (stat.mode & 0o111) === 0 ? '100644' : '100755';
+  const a = patch_path('a', path);
+  const b = patch_path('b', path);
+  const head = `diff --git ${a} ${b}\nnew file mode ${mode}\n`;
+  if (content.length === 0) return Buffer.from(head);
+  if (content.includes(0)) {
+    return Buffer.from(`${head}Binary files /dev/null and ${b} differ\n`);
+  }
+  const text = content.toString('utf8');
+  const lines = text.endsWith('\n') ? text.slice(0, -1).split('\n') : text.split('\n');
+  const count = lines.length === 1 ? '1' : `1,${String(lines.length)}`;
+  const body = lines.map((line) => `+${line}\n`).join('');
+  const tail = text.endsWith('\n') ? '' : '\\ No newline at end of file\n';
+  return Buffer.from(`${head}--- /dev/null\n+++ ${b}\n@@ -0,0 +${count} @@\n${body}${tail}`);
+}
+
+type DiffBytes = { bytes: Buffer; cut: boolean };
+
+/** `git` with its output kept as bytes and bounded: an output past the bound
+ * is cut and says so, instead of failing. */
+function git_bytes(root: string, args: string[], bound: number): DiffBytes {
+  try {
+    const result = spawnSync('git', args, {
+      cwd: root,
+      env: command_env(process.env),
+      maxBuffer: bound,
+    });
+    const bytes = Buffer.isBuffer(result.stdout) ? result.stdout : Buffer.alloc(0);
+    const cut = (result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOBUFS';
+    return { bytes, cut };
+  } catch {
+    return { bytes: Buffer.alloc(0), cut: false };
+  }
+}
+
+/**
+ * The patch of everything the builder changed in `root` since `baseline`:
+ * tracked edits as `git diff` writes them, brand-new files as additions,
+ * capped at `PATCH_CAP_BYTES` and marked with a last line when cut. It leaves
+ * out what the change report leaves out (`excluded`: run state, the toolchain,
+ * the linked `node_modules`). Nothing in `root` is touched: untracked files
+ * are read and written up here rather than added to an index, so taking the
+ * patch leaves the working tree and the repository as they were.
+ *
+ * Null when `root` is not a git repository, as `collect_changes` is: no
+ * patch, and nothing fails over it.
+ */
+export function collect_patch(options: CollectChangesOptions): RunPatch | null {
+  const { root, baseline } = options;
+  if (!in_git_repo(root)) return null;
+  const excluded_dir = options.excluded_dir ?? null;
+  const keep = (path: string): boolean => !excluded(path, excluded_dir);
+
+  const tracked =
+    baseline === null
+      ? []
+      : parse_paths(
+          git(root, ['diff', '--name-only', '--no-renames', '--relative', '-z', baseline, '--', '.'])
+            .stdout,
+        ).filter(keep);
+  const tracked_set = new Set(tracked);
+  const untracked = parse_paths(git(root, ['ls-files', '--others', '--exclude-standard', '-z']).stdout)
+    .filter((path) => keep(path) && !tracked_set.has(path))
+    .toSorted();
+
+  const parts: Buffer[] = [];
+  let size = 0;
+  let cut = false;
+  const take = (part: Buffer): void => {
+    parts.push(part);
+    size += part.length;
+  };
+
+  if (baseline !== null) {
+    for (let index = 0; index < tracked.length && size <= PATCH_CAP_BYTES; index += PATCH_PATHS_PER_CALL) {
+      const diff = git_bytes(
+        root,
+        [
+          '--literal-pathspecs',
+          'diff',
+          '--no-color',
+          '--no-ext-diff',
+          '--no-textconv',
+          '--no-renames',
+          '--relative',
+          baseline,
+          '--',
+          ...tracked.slice(index, index + PATCH_PATHS_PER_CALL),
+        ],
+        PATCH_CAP_BYTES + 1,
+      );
+      take(diff.bytes);
+      if (diff.cut) cut = true;
+    }
+  }
+  for (const path of untracked) {
+    if (size > PATCH_CAP_BYTES) break;
+    const part = new_file_patch(root, path, PATCH_CAP_BYTES + 1 - size);
+    if (part !== null) take(part);
+  }
+
+  const whole = Buffer.concat(parts);
+  if (!cut && whole.length <= PATCH_CAP_BYTES) return { text: whole, truncated: false };
+  // Cut at a line, so the kept text ends where a line does.
+  const kept = whole.subarray(0, PATCH_CAP_BYTES);
+  const last_line = kept.lastIndexOf(0x0a);
+  const text = last_line === -1 ? Buffer.alloc(0) : kept.subarray(0, last_line + 1);
+  const marker = `# volley: patch truncated at ${String(PATCH_CAP_BYTES)} bytes; the change is larger than the archive keeps\n`;
+  return { text: Buffer.concat([text, Buffer.from(marker)]), truncated: true };
 }

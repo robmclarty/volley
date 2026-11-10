@@ -14,12 +14,12 @@
  * instead of force-deleting the build. Everything that did not converge still
  * discards wholesale.
  */
-import { existsSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { command_env } from './engine.js';
 import { check_error, config_error } from './types.js';
-import { backup_stamp, commit_identity } from './workspace.js';
+import { backup_stamp, commit_identity, linked_modules_pathspec } from './workspace.js';
 
 /** A live worktree: the checked-out path and the branch it holds. */
 export type WorktreeHandle = {
@@ -49,6 +49,39 @@ export function worktree_branch(run_id: string): string {
  */
 export function build_root(workspace: string, worktree: boolean): string {
   return worktree ? worktree_path(workspace) : workspace;
+}
+
+/** The variable pnpm 11 reads to decide whether `pnpm exec` and `pnpm run`
+ * check that dependencies are current before they run. */
+const PNPM_VERIFY_DEPS_VAR = 'pnpm_config_verify_deps_before_run';
+
+/**
+ * The variables the check and the builder's shell need when the build root's
+ * `node_modules` is the workspace's, linked in by `create_worktree`, and none
+ * otherwise. pnpm 11 records the project root in
+ * `node_modules/.pnpm-workspace-state-v1.json`; in the worktree the root is
+ * another path, so `pnpm exec` judges the dependencies out of date and runs
+ * `pnpm install`, which asks to purge the modules directory, which is the
+ * link. With no TTY it aborts and the check exits 1 before it runs (seen on
+ * volley 0.12.0 itself, in a `--worktree` run of a pnpm 11 repo). Turning the
+ * verification off for these processes lets `pnpm exec` run against the
+ * install as it stands.
+ *
+ * Asked of the disk, after the worktree exists: only a link that resolves to
+ * the workspace's own `node_modules` counts, so a worktree with a real install,
+ * or a workspace whose `node_modules` is its own link elsewhere, is left alone,
+ * and so is every run without `--worktree`.
+ */
+export function linked_modules_env(workspace: string, worktree: boolean): Record<string, string> {
+  if (!worktree) return {};
+  try {
+    const link = join(worktree_path(workspace), 'node_modules');
+    if (!lstatSync(link).isSymbolicLink()) return {};
+    if (realpathSync(link) !== realpathSync(join(resolve(workspace), 'node_modules'))) return {};
+    return { [PNPM_VERIFY_DEPS_VAR]: 'false' };
+  } catch {
+    return {};
+  }
 }
 
 /** What becomes of a *successful* `--worktree` run's effects. Any other
@@ -308,7 +341,10 @@ export function teardown_worktree(options: {
  */
 function salvage_worktree(repo: string, path: string, branch: string): TeardownOutcome {
   if (existsSync(path)) {
-    git_quiet(path, ['add', '-A']);
+    // The linked `node_modules` stays out of the commit, and out of the dirty
+    // check below: it's the workspace's install, not the run's work.
+    const linked = linked_modules_pathspec(path);
+    git_quiet(path, ['add', '-A', ...(linked.length === 0 ? [] : ['--', ':/', ...linked])]);
     git_quiet(path, [
       ...commit_identity(path),
       'commit',
@@ -316,7 +352,7 @@ function salvage_worktree(repo: string, path: string, branch: string): TeardownO
       `volley: salvage unintegrated worktree (${branch})`,
       '--no-verify',
     ]);
-    if (worktree_dirty(path)) return { salvaged_branch: null, kept_path: path };
+    if (worktree_dirty(path, linked)) return { salvaged_branch: null, kept_path: path };
   }
   return { salvaged_branch: branch_ahead(repo, branch) ? branch : null, kept_path: null };
 }
@@ -324,8 +360,12 @@ function salvage_worktree(repo: string, path: string, branch: string): TeardownO
 /** Uncommitted or untracked changes still in the checkout — i.e. the salvage
  * commit did not land. A git call that fails outright reads as clean: teardown's
  * existing guards already cope with a checkout git cannot speak for. */
-function worktree_dirty(path: string): boolean {
-  const status = git_quiet(path, ['status', '--porcelain']);
+function worktree_dirty(path: string, excluded: string[]): boolean {
+  const status = git_quiet(path, [
+    'status',
+    '--porcelain',
+    ...(excluded.length === 0 ? [] : ['--', ':/', ...excluded]),
+  ]);
   return status.status === 0 && status.stdout.trim().length > 0;
 }
 

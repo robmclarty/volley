@@ -33,7 +33,7 @@ import { prewarm_ollama_model } from './prewarm.js';
 import { config_error, phase_error } from './types.js';
 import type { CheckResult, EffortRung, LoopState, ResolvedConfig } from './types.js';
 import type { ToolSet } from './workspace_tools.js';
-import { build_root } from './worktree.js';
+import { build_root, linked_modules_env } from './worktree.js';
 
 export function compose_builder_system(): string {
   return [
@@ -164,15 +164,21 @@ function builder_tool_options(
     // The file tools stay in the build root, the session's cwd: the allowlist
     // scopes them under `acceptEdits`, and the settings blocks hold under
     // `bypassPermissions` too, where allow rules decide nothing.
+    // The one addition a worktree with the workspace's install linked in
+    // makes: pnpm told not to verify dependencies it would take for stale
+    // there. Without that link the call is what it has always been.
+    const linked = linked_modules_env(config.workspace, config.worktree);
     return {
       provider_options: {
         claude_cli: {
           allowed_tools: [...BUILDER_ALLOWED_TOOLS],
           extra_args: ['--permission-mode', config.builder_permission_mode, ...settings_args()],
+          ...(Object.keys(linked).length > 0 ? { env: linked } : {}),
         },
       },
     };
   }
+  const linked = linked_modules_env(config.workspace, config.worktree);
   return {
     // Containment root re-points to the worktree under `--worktree`, so
     // the model's writes, edits, and `bash` cwd land there and leave the
@@ -183,7 +189,10 @@ function builder_tool_options(
       deps.tools === undefined
         ? builder_tools(
             build_root(config.workspace, config.worktree),
-            bash_executor !== null ? { bash_executor } : {},
+            {
+              ...(bash_executor !== null ? { bash_executor } : {}),
+              ...(Object.keys(linked).length > 0 ? { bash_env: linked } : {}),
+            },
           )
         : [...deps.tools],
     ...(deps.on_tool_approval !== undefined ? { on_tool_approval: deps.on_tool_approval } : {}),

@@ -119,6 +119,10 @@ export type BuilderToolOptions = {
    * `docker exec` executor was retired).
    */
   bash_executor?: BashExecutor;
+  /** Variables the default executor adds to a command's environment, after
+   * the seats' keys are taken out. A `--worktree` run sets pnpm's
+   * dependency verification off here when the install is linked in. */
+  bash_env?: Readonly<Record<string, string>>;
   /** Override `FETCH_MAX_BYTES` (bytes read from the HTTP stream before the cap). */
   fetch_max_bytes?: number;
   /**
@@ -431,12 +435,12 @@ async function run_fetch(raw: unknown, ctx: ToolExecContext, config: FetchConfig
  * read the key its seat spends. `status` is null when a signal (the timeout
  * SIGKILL) killed the process.
  */
-function host_bash_executor(cwd: string): BashExecutor {
+function host_bash_executor(cwd: string, env: Readonly<Record<string, string>>): BashExecutor {
   return (command, options) => {
     const result = spawnSync(command, {
       shell: true,
       cwd,
-      env: command_env(process.env),
+      env: command_env(process.env, env),
       encoding: 'utf8',
       timeout: options.timeout_ms,
       killSignal: 'SIGKILL',
@@ -457,7 +461,7 @@ function host_bash_executor(cwd: string): BashExecutor {
 export function builder_tools(workspace: string, options: BuilderToolOptions = {}): Tool[] {
   const bash_timeout_ms = options.bash_timeout_ms ?? BASH_TIMEOUT_MS;
   const bash_max_output_bytes = options.bash_max_output_bytes ?? BASH_MAX_OUTPUT_BYTES;
-  const bash_executor = options.bash_executor ?? host_bash_executor(workspace);
+  const bash_executor = options.bash_executor ?? host_bash_executor(workspace, options.bash_env ?? {});
 
   const bash: Tool = {
     name: 'bash',

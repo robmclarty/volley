@@ -4,6 +4,7 @@
  * of the critic's validated structured output.
  */
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -12,7 +13,8 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import type { RunPatch } from './changes.js';
 import { read_failing_artifacts } from './check/checkride.js';
 import type { CheckrideSummary, CheckrideSummaryCheck } from './check/checkride.js';
 import { EFFORT_RUNGS } from './config.js';
@@ -121,11 +123,48 @@ function check_summary(check: CheckResult | null): Record<string, unknown> | nul
       };
 }
 
-/** Archive one completed iteration: verdict files, check artifacts, and the
- * per-iteration summary. */
-export function archive_iteration(config: ResolvedConfig, state: LoopState): void {
+/** Keep a copy of each file the tester wrote in iteration `iteration`'s
+ * archive, under `tester/` at its path relative to the build root. A Claude
+ * seat's trajectory doesn't record tool inputs, and a worktree is gone when
+ * the run ends, so this is the one place the test survives as written. It
+ * reads `root` and writes only the state directory. A path that is gone (the
+ * tester deleted it), isn't a regular file, or would land outside `tester/`
+ * is left out. Returns the paths it kept. */
+export function archive_tester_files(
+  config: ResolvedConfig,
+  iteration: number,
+  root: string,
+  paths: ReadonlyArray<string>,
+): string[] {
+  const target = join(iteration_dir(config, iteration), 'tester');
+  const kept: string[] = [];
+  for (const path of paths) {
+    const destination = join(target, path);
+    if (relative(target, destination).startsWith('..')) continue;
+    try {
+      const source = join(root, path);
+      if (!lstatSync(source).isFile()) continue;
+      mkdirSync(dirname(destination), { recursive: true });
+      copyFileSync(source, destination);
+      kept.push(path);
+    } catch {
+      // Evidence, never a precondition: a file that can't be copied is left out.
+    }
+  }
+  return kept;
+}
+
+/** Archive one completed iteration: verdict files, check artifacts, the
+ * build root's patch against the run's baseline (`changes.patch`, when the
+ * build root is a git repository), and the per-iteration summary. */
+export function archive_iteration(
+  config: ResolvedConfig,
+  state: LoopState,
+  patch: RunPatch | null = null,
+): void {
   const dir = iteration_dir(config, state.iteration);
   mkdirSync(join(dir, 'check'), { recursive: true });
+  if (patch !== null) writeFileSync(join(dir, 'changes.patch'), patch.text);
 
   if (state.verdict !== null && state.feedback !== null) {
     persist_verdict_files(config, state.feedback, state.verdict);
@@ -190,6 +229,10 @@ export function archive_iteration(config: ResolvedConfig, state: LoopState): voi
     // the fact: green + a gate edit is a different result from green alone.
     // Null when the build root is not a git repository. Additive.
     changes: state.changes,
+    // Whether `changes.patch` was cut at its cap. Present only when a patch
+    // was written, so an archive without one doesn't read as a whole one.
+    // Additive.
+    ...(patch !== null ? { patch_truncated: patch.truncated } : {}),
     verdict: state.verdict,
     // The criteria the critic judged unmet, verbatim. The run-level summary
     // reads the last iteration's list, so a non-converged run says what it was

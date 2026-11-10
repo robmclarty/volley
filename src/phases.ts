@@ -10,14 +10,14 @@ import { aborted_error } from 'fascicle';
 import type { RunContext, StreamChunk, ToolApprovalHandler } from 'fascicle';
 import { run_builder } from './builder.js';
 import type { BuilderLadder, PreviousRound } from './builder.js';
-import { collect_changes, snapshot_changes, tester_written, without_tester_edits } from './changes.js';
+import { collect_changes, collect_patch, snapshot_changes, tester_written, without_tester_edits } from './changes.js';
 import type { CollectChangesOptions } from './changes.js';
 import { run_checkride } from './check/checkride.js';
 import { CHECK_REJECTED, rejected_check, run_command_check, skipped_check } from './check/command.js';
 import { run_critic } from './critic/run.js';
 import { command_env } from './engine.js';
 import type { CriticStep } from './critic/run.js';
-import { archive_iteration, run_result_from_state } from './iteration.js';
+import { archive_iteration, archive_tester_files, run_result_from_state } from './iteration.js';
 import { climb_reason, rung_for_build, tester_opened } from './loop_state.js';
 import type { Renderer } from './render/renderer.js';
 import { write_run_summary } from './summary.js';
@@ -26,7 +26,7 @@ import type { TesterStep } from './tester/run.js';
 import { error_kind, phase_error } from './types.js';
 import type { ChangeSet, CheckResult, LoopState, ResolvedConfig, Verdict } from './types.js';
 import { git_checkpoint, state_root_within } from './workspace.js';
-import { build_root } from './worktree.js';
+import { build_root, linked_modules_env } from './worktree.js';
 
 /** A round's build starting. `after_test` marks the build of the round the
  * tester opened, which its `test_start` announced first. */
@@ -170,7 +170,13 @@ async function execute_check(deps: PhaseDeps, abort: AbortSignal): Promise<Check
   // The check gates the tree the builder actually wrote: the worktree
   // under `--worktree`, else the workspace.
   const root = build_root(config.workspace, config.worktree);
-  const options = { abort, env: deps.check?.env ?? command_env(process.env) };
+  // Under `--worktree` with the workspace's install linked in, pnpm is told not
+  // to verify dependencies it would take for stale there.
+  const linked = linked_modules_env(config.workspace, config.worktree);
+  const options = {
+    abort,
+    env: deps.check?.env === undefined ? command_env(process.env, linked) : { ...deps.check.env, ...linked },
+  };
   return config.check_resolved === 'checkride'
     ? run_checkride({ ...options, workspace: root })
     : run_command_check({ ...options, command: config.check, workspace: root });
@@ -298,6 +304,15 @@ export async function test_phase(
       paths.length === 0
         ? 'tester: wrote no file'
         : `tester: wrote ${String(paths.length)} file(s): ${paths.join(', ')}`,
+    );
+  }
+  if (written.changes !== null) {
+    // Kept as written, before the build can change it.
+    archive_tester_files(
+      config,
+      tested.iteration,
+      root,
+      written.changes.files.filter((file) => file.status !== 'deleted').map((file) => file.path),
     );
   }
   if (config.git_checkpoints) {
@@ -522,7 +537,10 @@ export async function critique_phase(
  * state is consistent after every round (resume reads it back). */
 export function record_phase(deps: PhaseDeps, s: LoopState): LoopState {
   const { config } = deps;
-  archive_iteration(config, s);
+  // Taken here, inside the loop: a worktree is torn down when the run ends,
+  // and the patch is what survives of what the builder wrote.
+  const patch = collect_patch(change_options(deps, build_root(config.workspace, config.worktree)));
+  archive_iteration(config, s, patch);
   write_run_summary(config, run_result_from_state(config, s, 'running', null));
   if (config.git_checkpoints) {
     const root = build_root(config.workspace, config.worktree);

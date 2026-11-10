@@ -159,6 +159,15 @@ describe('command_env', () => {
     ).toEqual({ PATH: '/usr/bin:/bin', HOME: '/home/someone' });
   });
 
+  it('adds a run\'s own variables, and still takes a seat\'s key out of them', () => {
+    expect(
+      command_env(
+        { PATH: '/usr/bin', ANTHROPIC_API_KEY: 'sk-ant-secret' },
+        { pnpm_config_verify_deps_before_run: 'false', OPENROUTER_API_KEY: 'sk-or-secret' },
+      ),
+    ).toEqual({ PATH: '/usr/bin', pnpm_config_verify_deps_before_run: 'false' });
+  });
+
   it('keeps both keys from the check and from a command the builder runs, which still finds its programs on PATH', async () => {
     const env = {
       ...process.env,
