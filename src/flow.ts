@@ -6,9 +6,10 @@
  * summary) in `./orchestrator.ts`.
  *
  * With `--tester on`, the run's first iteration opens with the test phase: the
- * tester writes a failing test, then the check must fail on it. A green check
- * there, or a tester that crossed the cost cap, holds the iteration with no
- * build, and the guard ends the run. Every other iteration, and every run with
+ * check runs once as a baseline, the tester writes a failing test, then the
+ * check must fail on it, and its red is read against the baseline. A green
+ * check there, or a tester that crossed the cost cap, holds the iteration with
+ * no build, and the guard ends the run. Every other iteration, and every run with
  * the tester off, passes through `test` and `work` to today's build and verify.
  *
  * With `--holdout`, every iteration that built then runs `score`: the harness
@@ -29,11 +30,12 @@
  *   ├─ iteration                                sequence
  *   │  ├─ test                                  branch: does the tester open this iteration? (--tester on, the run's first)
  *   │  │  ├─ then  sequence
- *   │  │  │  ├─ write_test                      open the iteration, run the tester, record what it wrote
+ *   │  │  │  ├─ baseline                        open the iteration, then the check once before the tester writes anything (no model call)
+ *   │  │  │  ├─ write_test                      run the tester, record what it wrote
  *   │  │  │  │  └─ tester                       model call writing a failing test under the test and fixture gate paths
  *   │  │  │  └─ red                             branch: did the tester alone cross the cost cap?
  *   │  │  │     ├─ then  skip_red               record the check as skipped and build nothing
- *   │  │  │     └─ else  red_check              the check, which must fail on the tester's test
+ *   │  │  │     └─ else  red_check              the check, which must fail on the tester's test, read against the baseline
  *   │  │  └─ else  no_test                      no tester this iteration
  *   │  ├─ work                                  branch: did the test phase end the run: a green check, or the cost cap?
  *   │  │  ├─ then  hold                         build nothing, and leave the run to the guard
@@ -84,6 +86,7 @@ import {
   tester_passed_early,
 } from './loop_state.js';
 import {
+  baseline_phase,
   build_phase,
   check_phase,
   critique_phase,
@@ -182,9 +185,9 @@ function record_step(deps: PhaseDeps): Step<LoopState, LoopState> {
 }
 
 /** The test phase (move 1's D6, D17, D21): with the tester on, the run's
- * first iteration opens with the tester writing a failing test, then the
- * check, which must fail on it, unless the tester alone crossed the cost cap.
- * Every other iteration passes straight through. */
+ * first iteration opens with the check as a baseline, then the tester writing
+ * a failing test, then the check, which must fail on it, unless the tester
+ * alone crossed the cost cap. Every other iteration passes straight through. */
 function test_step(deps: FlowDeps): Step<LoopState, LoopState> {
   const { config } = deps;
   const tester = make_tester_step({
@@ -192,8 +195,11 @@ function test_step(deps: FlowDeps): Step<LoopState, LoopState> {
     config,
     on_chunk: deps.renderer.tester_chunk,
   });
+  const baseline = step('baseline', (s: LoopState, ctx) => baseline_phase(deps, s, ctx), {
+    description: 'open the iteration, then the check once before the tester writes anything (no model call)',
+  });
   const write_test = step('write_test', (s: LoopState, ctx) => test_phase(deps, tester, s, ctx), {
-    description: 'open the iteration, run the tester, record what it wrote',
+    description: 'run the tester, record what it wrote',
     arm: tester,
   });
   const red: Step<LoopState, LoopState> = branch({
@@ -205,7 +211,7 @@ function test_step(deps: FlowDeps): Step<LoopState, LoopState> {
       description: 'record the check as skipped and build nothing',
     }),
     otherwise: step('red_check', (s: LoopState, ctx) => red_check_phase(deps, s, ctx), {
-      description: "the check, which must fail on the tester's test",
+      description: "the check, which must fail on the tester's test, read against the baseline",
     }),
   });
   return branch({
@@ -213,7 +219,7 @@ function test_step(deps: FlowDeps): Step<LoopState, LoopState> {
     description: "does the tester open this iteration? (--tester on, the run's first)",
     when: (s: LoopState) => tester_opens(config, s),
     // oxlint-disable-next-line unicorn/no-thenable
-    then: sequence([write_test, red]),
+    then: sequence([baseline, write_test, red]),
     otherwise: step('no_test', (s: LoopState) => s, { description: 'no tester this iteration' }),
   });
 }

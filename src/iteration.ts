@@ -263,6 +263,13 @@ export function archive_iteration(
     // Additive.
     tester: phase_summary(state.tester),
     tester_check: check_summary(state.tester_check),
+    // The check run once before the tester wrote anything, and what the red
+    // check after it proves against that: `newly_red`, or `baseline_red` when
+    // the gate was red already. Null in every iteration the tester didn't
+    // open. The run summary's `comparison.tester_proof` reads it back.
+    // Additive.
+    baseline_check: check_summary(state.baseline_check),
+    tester_proof: state.tester_proof,
     tester_changes: state.tester_changes,
     tester_hashes: state.tester_hashes,
     // What the builder reached for this iteration (`src/changes.ts`), archived

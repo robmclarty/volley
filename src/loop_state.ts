@@ -4,8 +4,9 @@
  * status the final state resolves to. Pure functions over `LoopState`; the
  * flow (`./flow.ts`) plugs them in.
  */
+import type { CheckrideSummary } from './check/checkride.js';
 import { cost_cap_hit, EMPTY_USAGE } from './cost.js';
-import type { ClimbReason, LoopState, ResolvedConfig, RunStatus } from './types.js';
+import type { CheckResult, ClimbReason, LoopState, ResolvedConfig, RunStatus, TesterProof } from './types.js';
 
 export function initial_state(): LoopState {
   return {
@@ -86,6 +87,32 @@ export function tester_opened(s: LoopState): boolean {
  * skipped for the cost cap didn't run, so it never counts. */
 export function tester_passed_early(s: LoopState): boolean {
   return tester_opened(s) && s.tester_check?.ran === true && s.tester_check.ok;
+}
+
+/** The checkride slots that passed in `check`: each one its summary names as
+ * run and green. Empty for any other check, or a summary checkride didn't
+ * write. */
+function passing_slots(check: CheckResult): Set<string> {
+  if (check.runner !== 'checkride') return new Set();
+  const checks = (check.summary as Partial<CheckrideSummary> | undefined)?.checks;
+  if (!Array.isArray(checks)) return new Set();
+  return new Set(
+    checks.filter((slot) => slot.ok === true && slot.skipped !== true).map((slot) => slot.name),
+  );
+}
+
+/** What the red check after the tester proves, read against the check run
+ * before it (`baseline`). `newly_red`: the baseline was green, or a checkride
+ * slot that passed there fails now, so the tester's test is what failed.
+ * `baseline_red`: the gate was red before the tester wrote anything, and
+ * nothing that passed then fails now, so the red check proves nothing about
+ * its test. Null when there's nothing to read: no baseline, a check after the
+ * tester that didn't run or passed (`tester_passed_early`). */
+export function tester_proof_of(baseline: CheckResult | null, red: CheckResult | null): TesterProof | null {
+  if (baseline === null || !baseline.ran || red === null || !red.ran || red.ok) return null;
+  if (baseline.ok) return 'newly_red';
+  const passed = passing_slots(baseline);
+  return red.failing_slots.some((slot) => passed.has(slot)) ? 'newly_red' : 'baseline_red';
 }
 
 /** How many rounds the loop may still run: the whole budget on a fresh run, what

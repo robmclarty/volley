@@ -169,9 +169,10 @@ ladder is flat only when every rung builds on one model, its own or
 
 `--tester on` adds a third seat that runs once, before the first build: a
 tester that turns the acceptance criteria into a failing test. A critic can be
-argued with about prose criteria, and a test can't. The tester reads the
-workspace, writes tests and fixtures where the check will pick them up, and
-then the check runs, and must fail on what it wrote. A red check goes on to the
+argued with about prose criteria, and a test can't. The check runs once before
+the tester, as a baseline. The tester reads the workspace, writes tests and
+fixtures where the check will pick them up, and then the check runs again, and
+must fail on what it wrote. A red check goes on to the
 build, and the builder's prompt names the tester's files and shows the check's
 failure. A check that passes ends the run there, with no build paid for, as
 `tester_passed_early` (exit 2): a test that passes before any work is either
@@ -195,6 +196,16 @@ with the test already in place. It's off by default.
 - **It needs a check.** `--tester on` with `--check none`, or with a `--check
   auto` that finds no checkride, is refused before anything runs, since a test
   can't go red without a check.
+- **What its red proves.** The baseline check is what makes the red one mean
+  something. When the baseline was green, or a checkride slot that passed in
+  the baseline fails after the tester, its test is what failed:
+  `tester_proof: newly_red`. When the gate was already red and nothing that
+  passed then fails now, the red check proves nothing about the tester's test:
+  `tester_proof: baseline_red`, and the run says so in one warning before it
+  builds. A command check is one slot, so over a red baseline it always reads
+  `baseline_red`. The baseline is a check, not a seat: it costs no tokens,
+  nothing of it reaches a prompt, and under `volley acp` it asks before it
+  runs, as every check does.
 - **Its test is its own.** Each file the tester wrote is hashed after it runs.
   A build that leaves one at that hash isn't reported as a gate edit there, and
   a build that changes it is, as any gate edit is. Under `--git`, a
@@ -329,11 +340,12 @@ volley                                      loop: one round per iteration, up to
 ├─ iteration                                sequence
 │  ├─ test                                  branch: does the tester open this iteration? (--tester on, the run's first)
 │  │  ├─ then  sequence
-│  │  │  ├─ write_test                      open the iteration, run the tester, record what it wrote
+│  │  │  ├─ baseline                        open the iteration, then the check once before the tester writes anything (no model call)
+│  │  │  ├─ write_test                      run the tester, record what it wrote
 │  │  │  │  └─ tester                       model call writing a failing test under the test and fixture gate paths
 │  │  │  └─ red                             branch: did the tester alone cross the cost cap?
 │  │  │     ├─ then  skip_red               record the check as skipped and build nothing
-│  │  │     └─ else  red_check              the check, which must fail on the tester's test
+│  │  │     └─ else  red_check              the check, which must fail on the tester's test, read against the baseline
 │  │  └─ else  no_test                      no tester this iteration
 │  ├─ work                                  branch: did the test phase end the run: a green check, or the cost cap?
 │  │  ├─ then  hold                         build nothing, and leave the run to the guard
@@ -1531,9 +1543,12 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   ([The effort ladder](#the-effort-ladder),
   [The model and effort ladder](#the-model-and-effort-ladder)).
 - **The tester.** With `--tester on`, iteration 1's `summary.json` records
-  `tester` (its session, as `builder` and `critic` are), `tester_check` (the
-  check run right after it, which must fail), and `tester_changes` (what it
-  wrote, measured as `changes` is). Every iteration carries `tester_hashes`,
+  `tester` (its session, as `builder` and `critic` are), `baseline_check` (the
+  check run once before it), `tester_check` (the check run right after it,
+  which must fail), `tester_proof` (`newly_red`, `baseline_red`, or null when
+  that check passed or didn't run), and `tester_changes` (what it wrote,
+  measured as `changes` is); every other iteration has them null. The run's
+  `comparison.tester_proof` reads the proof back. Every iteration carries `tester_hashes`,
   each file the tester wrote by its content hash after it ran: a build that
   leaves one at that hash isn't counted as a gate edit there, and one that
   changes it is. The critic reads the tester's test too, and its record

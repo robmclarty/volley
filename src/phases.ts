@@ -21,7 +21,7 @@ import { command_env } from './engine.js';
 import type { CriticStep } from './critic/run.js';
 import { archive_holdout_log, score_build } from './holdout.js';
 import { archive_iteration, archive_tester_files, run_result_from_state } from './iteration.js';
-import { climb_reason, rung_for_build, tester_opened } from './loop_state.js';
+import { climb_reason, rung_for_build, tester_opened, tester_proof_of } from './loop_state.js';
 import type { Renderer } from './render/renderer.js';
 import { write_run_summary } from './summary.js';
 import { run_tester } from './tester/run.js';
@@ -227,6 +227,8 @@ function next_iteration(s: LoopState): LoopState {
     tester: null,
     tester_check: null,
     tester_changes: null,
+    baseline_check: null,
+    tester_proof: null,
     holdout: null,
   };
 }
@@ -285,25 +287,39 @@ function climb(config: ResolvedConfig, s: LoopState, next: LoopState): LoopState
   };
 }
 
-/** `test`: the tester opens iteration 1 and writes its failing test, then
- * volley records what it wrote, by hash, and under `--git` checkpoints it, so
- * the build that follows is measured apart from it (move 1's D9, D22). */
+/** `baseline`: with the tester on, iteration 1 opens with the check, once,
+ * before the tester writes anything, so its red check after can be read
+ * against what the gate said before it. It costs no tokens. It's recorded
+ * apart from the check after the build, and its result goes to no seat. */
+export async function baseline_phase(deps: PhaseDeps, s: LoopState, ctx: RunContext): Promise<LoopState> {
+  const next = next_iteration(s);
+  emit(ctx, { volley: 'test_start', round: next.iteration });
+  const checked = await check_phase(deps, next, ctx);
+  const result = checked.check;
+  deps.renderer.info(
+    `baseline: the check ${result?.ok === true ? 'passes' : 'fails'} before the tester writes anything`,
+  );
+  return { ...checked, check: null, baseline_check: result };
+}
+
+/** `test`: the tester writes its failing test in the iteration the baseline
+ * opened, then volley records what it wrote, by hash, and under `--git`
+ * checkpoints it, so the build that follows is measured apart from it (move
+ * 1's D9, D22). */
 export async function test_phase(
   deps: PhaseDeps,
   tester: TesterStep,
-  s: LoopState,
+  next: LoopState,
   ctx: RunContext,
 ): Promise<LoopState> {
   const { config, renderer } = deps;
-  const next = next_iteration(s);
-  emit(ctx, { volley: 'test_start', round: next.iteration });
   renderer.phase_start(next.iteration, 'tester');
   const root = build_root(config.workspace, config.worktree);
   const before = snapshot_changes(change_options(deps, root));
   const tested = await run_tester(tester, config, next, ctx);
   renderer.phase_end(tested.iteration, 'tester', true);
   renderer.cost_line(tested.iteration, 'tester', tested.tester?.cost_usd ?? null, tested.total_cost_usd);
-  if (tested.cost_warned && !s.cost_warned) {
+  if (tested.cost_warned && !next.cost_warned) {
     renderer.warn('cost unavailable for this phase; recording null (run totals sum what is known)');
   }
   const written = tester_written(change_options(deps, root), before);
@@ -335,8 +351,9 @@ export async function test_phase(
 }
 
 /** `red_check`: the check right after the tester, which must fail on its
- * test. It's recorded apart from the check after the build. A pass ends the
- * run before any build, at the loop guard (D6). */
+ * test. It's recorded apart from the check after the build, with what its red
+ * proves against the baseline (`tester_proof`). A pass ends the run before any
+ * build, at the loop guard (D6). */
 export async function red_check_phase(
   deps: PhaseDeps,
   s: LoopState,
@@ -344,15 +361,21 @@ export async function red_check_phase(
 ): Promise<LoopState> {
   const checked = await check_phase(deps, s, ctx);
   const result = checked.check;
+  const proof = tester_proof_of(s.baseline_check, result);
   if (result?.ok === true) {
     deps.renderer.warn(
       "the check passed on the tester's test before any build: the test is vacuous, or the " +
         'work is already done. Ending the run with no build (tester_passed_early, exit 2).',
     );
+  } else if (proof === 'baseline_red') {
+    deps.renderer.warn(
+      'the check was already red before the tester wrote anything, and nothing that passed then ' +
+        "fails now, so its red proves nothing about the tester's test (tester_proof: baseline_red); building",
+    );
   } else {
     deps.renderer.info("the check fails on the tester's test, as it must; building");
   }
-  return { ...checked, check: null, tester_check: result };
+  return { ...checked, check: null, tester_check: result, tester_proof: proof };
 }
 
 /** `skip_red`: the tester alone crossed the cost cap, so the check is recorded

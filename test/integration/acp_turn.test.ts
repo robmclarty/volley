@@ -265,7 +265,7 @@ describe('a whole volley turn through acp_agent and the SDK client', () => {
         env,
       );
       const app = await acp_agent(acp_serve_config(base, { version: '1.2.3', env }));
-      const permissions = answer_in_order(['allow_once', 'allow_once', 'allow_once', 'allow_once']);
+      const permissions = answer_in_order(['allow_once', 'allow_once', 'allow_once', 'allow_once', 'allow_once']);
       const session = await open_session(app, workspace, { on_permission: permissions.on_permission });
 
       await session.prompt('write hello.txt');
@@ -283,14 +283,18 @@ describe('a whole volley turn through acp_agent and the SDK client', () => {
       // The tester's own reply stays out of the thread, as the critic's does.
       expect(said.join('')).not.toContain('Wrote test/hello.test.txt.');
 
-      // Its test write asked first, with its diff, ahead of the red check, the
+      // The baseline check asked first, before the tester wrote anything. Its
+      // test write asked next, with its diff, ahead of the red check, the
       // build's write, and the green check; the stray write asked no one.
-      expect(permissions.requests).toHaveLength(4);
-      expect(permissions.requests[0]?.toolCall).toMatchObject({
+      const CHECK_COMMAND = 'test -f test/hello.test.txt && cat hello.txt';
+      expect(permissions.requests).toHaveLength(5);
+      expect(permissions.requests[0]?.toolCall).toMatchObject({ rawInput: { command: CHECK_COMMAND } });
+      expect(permissions.requests[1]?.toolCall).toMatchObject({
         title: 'Write test/hello.test.txt',
         rawInput: TEST_WRITE,
       });
-      expect(permissions.requests[2]?.toolCall).toMatchObject({ rawInput: WRITE });
+      expect(permissions.requests[2]?.toolCall).toMatchObject({ rawInput: { command: CHECK_COMMAND } });
+      expect(permissions.requests[3]?.toolCall).toMatchObject({ rawInput: WRITE });
       expect(readFileSync(in_workspace('test/hello.test.txt'), 'utf8')).toBe(TEST_WRITE.content);
       expect(existsSync(in_workspace('src/sneaky.txt'))).toBe(false);
       expect(critic_server.seen[2]?.messages.at(-1)).toMatchObject({

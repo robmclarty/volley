@@ -6,6 +6,7 @@ import { aborted_error } from 'fascicle';
 import { exit_code_for_status } from '../../src/exit_codes.js';
 import { load_resume_state } from '../../src/iteration.js';
 import { run_volley } from '../../src/orchestrator.js';
+import { create_renderer } from '../../src/render/renderer.js';
 import type { ResolvedConfig } from '../../src/types.js';
 import { silent_renderer, temp_git_workspace, test_config } from '../helpers/harness.js';
 import { approve_reply, mock_engine, prompt_text, reject_reply } from '../helpers/mock_engine.js';
@@ -163,7 +164,9 @@ describe('the tester seat', () => {
       expect(first['builder']).toBeNull();
       expect(first['check']).toBeNull();
       expect(first['builds']).toBe(0);
-      expect(run_summary(workspace)).toMatchObject({ comparison: { tester_passed_early: true } });
+      // A green check proves nothing red, so there is no proof to record.
+      expect(first['tester_proof']).toBeNull();
+      expect(run_summary(workspace)).toMatchObject({ comparison: { tester_passed_early: true, tester_proof: null } });
     } finally {
       cleanup();
     }
@@ -292,12 +295,110 @@ describe('the tester seat', () => {
       expect(archived(workspace, 1)).toMatchObject({
         tester: null,
         tester_check: null,
+        baseline_check: null,
+        tester_proof: null,
         tester_changes: null,
         tester_hashes: {},
       });
       expect(result.tester_cost_usd).toBe(0);
+      expect(run_summary(workspace)).toMatchObject({ comparison: { tester_proof: null } });
     } finally {
       cleanup();
     }
+  });
+
+  describe('the baseline check before the tester', () => {
+    /** A renderer that keeps every line it would print, so a test can read the
+     * warnings a run gave. */
+    function listening_renderer(): { renderer: ReturnType<typeof create_renderer>; lines: string[] } {
+      const lines: string[] = [];
+      const renderer = create_renderer({
+        mode: 'default',
+        show_thinking: false,
+        color: false,
+        max_cost_usd: null,
+        write: (text) => lines.push(text),
+      });
+      return { renderer, lines };
+    }
+
+    function done_engine(workspace: string): ReturnType<typeof mock_engine> {
+      return mock_engine((call) => {
+        if (is_tester(call)) return writes_test(workspace);
+        if (call.role === 'builder') return writes_work(workspace);
+        return approve_reply();
+      });
+    }
+
+    it("proves the tester's test newly red when the gate was green before it, at no cost", async () => {
+      const { workspace, cleanup } = temp_git_workspace();
+      try {
+        // Green with no test, red with the test and no work, green after the build.
+        const config = tester_config(workspace, {
+          check: 'test ! -f test/ledger.test.txt || test -f src/ledger.txt',
+        });
+        const engine = done_engine(workspace);
+        const { renderer, lines } = listening_renderer();
+        const result = await run_volley(config, { renderer, engine, install_signal_handlers: false });
+
+        expect(result.status).toBe('success');
+        // The baseline is a check, not a seat: no model call, and no spend.
+        expect(engine.calls.map(seat)).toEqual(['tester', 'builder', 'critic']);
+        expect(result.total_cost_usd).toBeCloseTo(0.4);
+        const first = archived(workspace, 1);
+        expect(first['baseline_check']).toMatchObject({ ran: true, runner: 'command', ok: true, exit_code: 0 });
+        expect(first['tester_check']).toMatchObject({ ran: true, ok: false });
+        expect(first['tester_proof']).toBe('newly_red');
+        expect(run_summary(workspace)).toMatchObject({ comparison: { tester_proof: 'newly_red' } });
+        expect(lines.join('')).toContain('baseline: the check passes before the tester writes anything');
+        expect(lines.join('')).not.toContain('tester_proof: baseline_red');
+        // The builder hears of the red check after the tester, as before.
+        expect(prompt_text(engine.calls[1])).toContain('The check fails on it now, as it must (exit 1).');
+      } finally {
+        cleanup();
+      }
+    });
+
+    it('says a red check over a gate already red proves nothing, in one warning and the field', async () => {
+      const { workspace, cleanup } = temp_git_workspace();
+      try {
+        // Red before the tester (neither file), red after it (no work yet).
+        const engine = done_engine(workspace);
+        const { renderer, lines } = listening_renderer();
+        const result = await run_volley(tester_config(workspace), { renderer, engine, install_signal_handlers: false });
+
+        expect(result.status).toBe('success');
+        expect(engine.calls.map(seat)).toEqual(['tester', 'builder', 'critic']);
+        const first = archived(workspace, 1);
+        expect(first['baseline_check']).toMatchObject({ ran: true, ok: false, exit_code: 1 });
+        expect(first['tester_proof']).toBe('baseline_red');
+        expect(run_summary(workspace)).toMatchObject({ comparison: { tester_proof: 'baseline_red' } });
+        const warnings = lines.join('').split('\n').filter((line) => line.startsWith('warning: '));
+        expect(warnings.filter((line) => line.includes('tester_proof: baseline_red'))).toHaveLength(1);
+        expect(warnings.join('\n')).toContain('the check was already red before the tester wrote anything');
+      } finally {
+        cleanup();
+      }
+    });
+
+    it('opens iteration 2 with no baseline or proof, which belong to iteration 1', async () => {
+      const { workspace, cleanup } = temp_git_workspace();
+      try {
+        let critiques = 0;
+        const engine = mock_engine((call) => {
+          if (is_tester(call)) return writes_test(workspace);
+          if (call.role === 'builder') return writes_work(workspace);
+          critiques += 1;
+          return critiques === 1 ? reject_reply('again') : approve_reply();
+        });
+        const result = await run(tester_config(workspace), engine);
+        expect(result.iterations_completed).toBe(2);
+        expect(archived(workspace, 1)['tester_proof']).toBe('baseline_red');
+        expect(archived(workspace, 2)).toMatchObject({ baseline_check: null, tester_proof: null });
+        expect(run_summary(workspace)).toMatchObject({ comparison: { tester_proof: 'baseline_red' } });
+      } finally {
+        cleanup();
+      }
+    });
   });
 });
