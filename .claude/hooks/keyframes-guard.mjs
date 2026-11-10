@@ -7,6 +7,12 @@
 // without naming it (a glob, a variable, a script) still gets through here, and
 // the pre-commit gate is what stops that change from landing.
 //
+// A command that is plainly read-only (cat, grep, git log, ...) passes without
+// asking: AGENTS.md tells every agent to read keyframes.md, and asking on each
+// read buried the asks that matter. "Plainly" is strict: anything the check
+// can't parse as a read (quoting it can't follow, a redirect, a substitution,
+// a command not on the list) falls back to asking.
+//
 // It asks rather than denies: a person can still approve the edit, which is
 // what AGENTS.md's "unless a person asks you to" means.
 import { readFileSync } from 'node:fs';
@@ -27,11 +33,92 @@ const CHECKS = [
   },
 ];
 
+// Commands that only read. Each entry returns true when a segment (already
+// known to start with that command) stays read-only.
+const READERS = {
+  cat: () => true,
+  head: () => true,
+  tail: () => true,
+  wc: () => true,
+  ls: () => true,
+  cd: () => true,
+  pwd: () => true,
+  grep: () => true,
+  egrep: () => true,
+  fgrep: () => true,
+  diff: () => true,
+  // rg --pre runs a program on each file.
+  rg: (segment) => !/(^|\s)--pre(\s|=|$)/.test(segment),
+  // Only line printing: sed's w/e commands write files and run programs.
+  sed: (segment) => /^sed\s+-n\s+(['"]?)\d+(,\d+)?p\1(\s|$)/.test(segment),
+  find: (segment) => !/(^|\s)-(exec|execdir|ok|okdir|delete|fprint\w*|fls)(\s|$)/.test(segment),
+  git: (segment) =>
+    /^git\s+(-C\s+\S+\s+)?(log|show|diff|grep|status|blame)(\s|$)/.test(segment) &&
+    !/(^|\s)--(output|ext-diff)(\s|=|$)/.test(segment),
+};
+
+// Splits a command into its pipeline/list segments, following quotes. Returns
+// null when the command does anything this check won't vouch for.
+function splitSegments(command) {
+  if (/`|\$\(|<\(|>\(|<</.test(command)) return null;
+  const segments = [];
+  let current = '';
+  let quote = null;
+  for (let i = 0; i < command.length; i += 1) {
+    const char = command[i];
+    if (quote) {
+      if (char === quote) quote = null;
+      else if (char === '\\' && quote === '"') {
+        current += char + (command[i + 1] ?? '');
+        i += 1;
+        continue;
+      }
+      current += char;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      current += char;
+    } else if (char === '\\') {
+      current += char + (command[i + 1] ?? '');
+      i += 1;
+    } else if ('|;&\n'.includes(char)) {
+      segments.push(current);
+      current = '';
+    } else if (char === '>') {
+      // Only discarding output or merging streams is allowed.
+      const rest = command.slice(i);
+      const allowed = rest.match(/^>\s*\/dev\/null|^>&[12]/);
+      if (!allowed) return null;
+      // Drop a leading fd digit (the "2" of 2>/dev/null) from the segment.
+      current = current.replace(/\d$/, '');
+      i += allowed[0].length - 1;
+    } else if ('(){}'.includes(char)) {
+      return null;
+    } else {
+      current += char;
+    }
+  }
+  if (quote) return null;
+  segments.push(current);
+  return segments.map((segment) => segment.trim()).filter((segment) => segment.length > 0);
+}
+
+function isReadOnly(command) {
+  const segments = splitSegments(command);
+  if (!segments || segments.length === 0) return false;
+  return segments.every((segment) => {
+    const name = segment.split(/\s+/)[0];
+    const reader = Object.hasOwn(READERS, name) ? READERS[name] : null;
+    return reader !== null && reader(segment);
+  });
+}
+
 const payload = JSON.parse(readFileSync(0, 'utf8'));
 const command = String(payload?.tool_input?.command ?? '');
 const reasons = CHECKS.filter((check) => check.pattern.test(command)).map((check) => check.reason);
 
-if (reasons.length > 0) {
+if (reasons.length > 0 && !isReadOnly(command)) {
   process.stdout.write(
     JSON.stringify({
       hookSpecificOutput: {
