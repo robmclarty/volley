@@ -21,7 +21,14 @@ import { resolve_baseline } from './changes.js';
 import { uses_claude_cli } from './claude_cli_permissions.js';
 import { exit_code_for_error, exit_code_for_status, EXIT_SUCCESS } from './exit_codes.js';
 import { find_run_state, load_resume_state } from './iteration.js';
-import { EXIT_MATRIX_INCOMPLETE, parse_model_list, parse_repeat, run_matrix } from './matrix.js';
+import {
+  EXIT_MATRIX_INCOMPLETE,
+  load_arms_file,
+  parse_repeat,
+  parse_shard,
+  parse_sweep_models,
+  run_matrix,
+} from './matrix.js';
 import { run_critique, run_volley } from './orchestrator.js';
 import { preflight } from './preflight.js';
 import { process_io, RUN_PROTOCOL, serve_protocol } from './protocol/index.js';
@@ -595,7 +602,7 @@ async function main(argv: string[]): Promise<number> {
   });
 
   cli
-    .command('matrix', 'Sweep builder×critic model combos serially over one config')
+    .command('matrix', 'Sweep builder×critic model combos, or named arms, serially over one config')
     .option('--config <path>', 'Base VolleyConfig (TS/JS): the task, workspace, providers, and caps held fixed')
     .option('--builders <models>', 'Comma-separated builder models to sweep')
     .option('--critics <models>', 'Comma-separated critic models to sweep')
@@ -610,13 +617,11 @@ async function main(argv: string[]): Promise<number> {
       if (flags.config === undefined) {
         throw config_error('volley matrix requires --config <path> (the base task to sweep)');
       }
-      for (const [given, flag] of [[flags.arms, '--arms'], [flags.shard, '--shard']] as const) {
-        if (given !== undefined) {
-          throw config_error(`volley matrix ${flag} is reserved and not built in this build of volley: leave it unset`);
-        }
-      }
-      const builders = parse_model_list(flags.builders, '--builders');
-      const critics = parse_model_list(flags.critics, '--critics');
+      // The arms file, the shard and the lists are read and checked before
+      // the config loads or anything resolves [P1 (fail-before-spend)].
+      const arms = flags.arms !== undefined ? load_arms_file(String(flags.arms)) : undefined;
+      const shard = parse_shard(flags.shard);
+      const { builders, critics } = parse_sweep_models(flags.builders, flags.critics, arms !== undefined);
       const repeat = parse_repeat(flags.repeat);
       const base = await load_config_file(flags.config);
       const merged = merge_flags(base, {
@@ -639,11 +644,16 @@ async function main(argv: string[]): Promise<number> {
         builders,
         critics,
         matrix_dir: join(base_config.workspace, '.volley-matrix'),
+        // Where finished runs are found and, with arms or a holdout, where the
+        // results go: out of reach of a seat's shell.
+        state_root: base_config.state_dir ?? default_state_root(process.env),
         renderer,
         repeat,
+        ...(arms !== undefined ? { arms } : {}),
+        ...(shard !== null ? { shard } : {}),
       });
       if (base_config.json) {
-        process.stdout.write(`${JSON.stringify({ combos: outcome.rows }, null, 2)}\n`);
+        process.stdout.write(`${JSON.stringify(outcome.document, null, 2)}\n`);
       }
       exit_code = outcome.ok ? EXIT_SUCCESS : EXIT_MATRIX_INCOMPLETE;
     });

@@ -29,17 +29,30 @@
  * Sweep-level exit semantics: an attempt that *runs* — even to a
  * non-success status — is a *result*, shown in the table; the sweep only
  * "breaks" (nonzero) when an attempt yields no recoverable summary at all.
+ *
+ * **Arms** (the seat tournament): a tournament compares whole arrangements —
+ * a ladder, a tester, a prefilter, seats, efforts — and a builder×critic cross
+ * product can't name those. `--arms <file>` takes named arms, each a partial
+ * config laid over the base, and sweeps them repeat by repeat so time of day and
+ * rate limits fall evenly across the arms instead of on whichever ran last.
+ * A tournament also outlives one process and one workspace, so an arm's runs
+ * get ids fixed by task, arm and repeat: a finished run is skipped and read
+ * back, an unfinished one is moved aside and run again, `--shard i/n` splits
+ * the enumeration across workspace clones, and a `STOP` file ends it between
+ * runs. Its results carry the hidden holdout (trusted and false passes), so
+ * they are written under the state root, where no seat's shell can read them,
+ * and never into the workspace.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { resolve_config } from './config.js';
 import { run_volley } from './orchestrator.js';
 import type { Renderer } from './render/renderer.js';
 import { build_run_summary } from './summary.js';
-import type { RunSummary } from './summary.js';
+import type { HoldoutPoint, RunSummary } from './summary.js';
 import { config_error } from './types.js';
 import type { DegradeCause, ResolvedConfig, RunStatus, Verdict, VolleyConfig } from './types.js';
-import { state_path } from './workspace.js';
+import { default_state_root, RUN_ID_PATTERN, state_path } from './workspace.js';
 
 /** The sweep's nonzero exit: at least one attempt produced no summary at all.
  * Distinct from an attempt that merely did not converge — that is still a
@@ -79,6 +92,25 @@ export type MatrixAttempt = {
   error: string | null;
   /** Why this attempt did not converge, in a few words; null when it did. */
   reason: string | null;
+  /** The run's fixed id, for a sweep that fixes them (`--arms`). */
+  run_id?: string;
+  /** True when the run had a finished summary already and was read back, not
+   * run again. */
+  skipped?: boolean;
+} & Partial<AttemptHoldout>;
+
+/** What the hidden holdout says of one attempt. Present on a sweep with arms or
+ * a holdout, absent on a plain one so its `--json` is as it was. */
+export type AttemptHoldout = {
+  /** The run succeeded and its final holdout ran and passed. */
+  trusted_pass: boolean;
+  /** The run succeeded and its final holdout ran and failed: the work the
+   * seats approved and the holdout didn't. */
+  false_pass: boolean;
+  /** The holdout's passed/total after build 1, or null where it scored none. */
+  holdout_first: number | null;
+  /** The holdout's passed/total on the work the run ended on, or null. */
+  holdout_final: number | null;
 };
 
 /** One table row: a seat, aggregated over its attempts, with every attempt kept
@@ -108,19 +140,67 @@ export type MatrixRow = {
   /** The most recent non-converged attempt's reason; null when all converged. */
   reason: string | null;
   attempts: MatrixAttempt[];
+  /** The arm's name, or for a pairing swept beside arms its `builder__critic`
+   * key. Set on a sweep with arms only. */
+  arm?: string;
+  /** Attempts that succeeded with a passing final holdout, and attempts that
+   * succeeded with a failing one. Set on a sweep with arms or a holdout. */
+  trusted_passes?: number;
+  false_passes?: number;
+  /** Mean holdout fraction (passed/total) after build 1 and at the end, over
+   * the attempts that scored one; null where none did. */
+  holdout_first_mean?: number | null;
+  holdout_final_mean?: number | null;
 };
 
-export type MatrixOutcome = { rows: MatrixRow[]; ok: boolean };
+/** The sweep as one document: what `--json` prints and `matrix.json` holds. */
+export type MatrixDocument = {
+  combos: MatrixRow[];
+  /** The arms file's task name. Set on a sweep with arms only. */
+  task?: string;
+  /** Which part of the sweep this is. Set on a sharded sweep only. */
+  shard?: MatrixShard;
+  /** A STOP file ended the sweep before its last run. */
+  stopped?: boolean;
+};
+
+export type MatrixOutcome = {
+  rows: MatrixRow[];
+  ok: boolean;
+  /** A STOP file ended the sweep before its last run. */
+  stopped: boolean;
+  document: MatrixDocument;
+  /** The file the document was written to. */
+  path: string;
+};
 
 /** Runs one attempt at one seat and returns its enriched summary. Injected in
  * tests so the cross product, repeats, persistence, and table can be exercised
- * with stubbed runs. */
+ * with stubbed runs. `run_id` is the run's fixed id where the sweep fixes them
+ * (`--arms`), else undefined and the run draws its own. */
 export type ComboRunner = (
   base: VolleyConfig,
   combo: MatrixCombo,
   renderer: Renderer,
   attempt: number,
+  run_id?: string,
 ) => Promise<RunSummary>;
+
+/** Resolves one run's config before the sweep starts anything, so a bad arm
+ * fails before the first run spends. Returns the models the run will use. */
+export type RunResolver = (
+  config: VolleyConfig,
+  run_id: string,
+) => Pick<ResolvedConfig, 'builder_model' | 'critic_model'>;
+
+/** One named arm: a partial config laid over the base. */
+export type MatrixArm = { name: string; overlay: Partial<VolleyConfig> };
+
+/** The arms file: a short task name and its arms, in the file's order. */
+export type MatrixArms = { task: string; arms: MatrixArm[] };
+
+/** `--shard i/n`: this process runs every nth run, starting at the ith. */
+export type MatrixShard = { index: number; of: number };
 
 export type RunMatrixOptions = {
   base: VolleyConfig;
@@ -130,6 +210,17 @@ export type RunMatrixOptions = {
   renderer: Renderer;
   repeat?: number;
   run_combo?: ComboRunner;
+  arms?: MatrixArms;
+  shard?: MatrixShard;
+  /** The root each run's state sits under, where a sweep with arms or a
+   * holdout keeps its results and looks for finished runs. Defaults to the
+   * default state root. */
+  state_root?: string;
+  /** Resolves a run's config up front; defaults to `resolve_config`. */
+  resolve_run?: RunResolver;
+  /** Where the run markers and the stop notice go; defaults to stderr, which
+   * `--json` leaves open for humans. */
+  log?: (line: string) => void;
 };
 
 /** Split a `--builders`/`--critics` value into a trimmed, non-empty model
@@ -156,6 +247,199 @@ export function parse_repeat(value: number | string | undefined): number {
   return repeat;
 }
 
+/** Every setting a config file takes. Typed against `VolleyConfig`, so a new
+ * setting fails to compile here until an arm is told whether it may name it. */
+const VOLLEY_CONFIG_KEYS: Readonly<Record<keyof VolleyConfig, true>> = {
+  prompt: true,
+  workspace: true,
+  criteria: true,
+  check: true,
+  builder_model: true,
+  builder_provider: true,
+  builder_url: true,
+  builder_max_steps: true,
+  builder_max_tool_calls: true,
+  builder_max_output_tokens: true,
+  builder_trim_history: true,
+  effort_ladder: true,
+  ladder: true,
+  allow_unsandboxed_builder: true,
+  critic_model: true,
+  critic_provider: true,
+  critic_url: true,
+  critic_effort: true,
+  tester: true,
+  tester_model: true,
+  critic_prefilter: true,
+  lean_seats: true,
+  holdout: true,
+  builder_permission_mode: true,
+  critic: true,
+  max_iterations: true,
+  max_cost_usd: true,
+  git_checkpoints: true,
+  worktree: true,
+  discard_worktree: true,
+  gate_paths: true,
+  fail_on_gate_edit: true,
+  sandbox_image: true,
+  state_dir: true,
+  verbose: true,
+  quiet: true,
+  json: true,
+  show_thinking: true,
+  dry_run: true,
+};
+
+/** What the whole sweep shares, so no arm may differ on it: the workspace and
+ * state root every run is found by, the throw-away worktree the sweep forces,
+ * and the output the one renderer was made with. */
+const SWEEP_WIDE_KEYS: ReadonlyArray<keyof VolleyConfig> = [
+  'workspace',
+  'state_dir',
+  'worktree',
+  'discard_worktree',
+  'dry_run',
+  'json',
+  'verbose',
+  'quiet',
+  'show_thinking',
+];
+
+function is_plain_object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const NAME_RULE = "letters, digits, '-' and '_', starting with a letter or digit";
+
+function parse_arm(name: string, value: unknown, source: string): MatrixArm {
+  if (!RUN_ID_PATTERN.test(name)) {
+    throw config_error(
+      `${source}: arm name "${name}" must be ${NAME_RULE}, since it names the arm's runs`,
+    );
+  }
+  if (/^\d+$/.test(name)) {
+    throw config_error(
+      `${source}: arm name "${name}" is all digits, which a JSON parser lists first whatever the file's order: add a letter, such as "A${name}"`,
+    );
+  }
+  if (!is_plain_object(value)) {
+    throw config_error(`${source}: arm "${name}" must be an object of config settings`);
+  }
+  const overlay: Record<string, unknown> = {};
+  for (const [key, setting] of Object.entries(value)) {
+    if (!Object.hasOwn(VOLLEY_CONFIG_KEYS, key)) {
+      throw config_error(
+        `${source}: arm "${name}" names an unknown setting "${key}": use a config file's snake_case keys, such as builder_model`,
+      );
+    }
+    if ((SWEEP_WIDE_KEYS as readonly string[]).includes(key)) {
+      throw config_error(
+        `${source}: arm "${name}" sets ${key}, which the whole sweep shares: set it in the base config or on the command line`,
+      );
+    }
+    // A null clears what the base set; it isn't a value of its own.
+    if (setting !== null) overlay[key] = setting;
+  }
+  return { name, overlay: overlay as Partial<VolleyConfig> };
+}
+
+/** Parse an arms file's text: `{ "task": "t1", "arms": { "C0": { ... } } }`.
+ * Names and shape are checked here, before any run, because a typo in an arm's
+ * setting would otherwise run a tournament arm that never had its treatment. */
+export function parse_arms(text: string, source = '--arms'): MatrixArms {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw config_error(`${source} is not valid JSON: ${detail}`);
+  }
+  if (!is_plain_object(parsed)) {
+    throw config_error(`${source} must be a JSON object with a "task" and its "arms"`);
+  }
+  for (const key of Object.keys(parsed)) {
+    if (key !== 'task' && key !== 'arms') {
+      throw config_error(`${source} has an unknown key "${key}": it takes "task" and "arms"`);
+    }
+  }
+  const task = parsed['task'];
+  if (typeof task !== 'string' || !RUN_ID_PATTERN.test(task)) {
+    throw config_error(
+      `${source}: "task" must be a short name of ${NAME_RULE}, since it names every run; got: ${JSON.stringify(task)}`,
+    );
+  }
+  const arms = parsed['arms'];
+  if (!is_plain_object(arms) || Object.keys(arms).length === 0) {
+    throw config_error(`${source}: "arms" must be an object with at least one named arm`);
+  }
+  const parsed_arms = Object.entries(arms).map(([name, value]) => parse_arm(name, value, source));
+  const lowered = new Set<string>();
+  for (const arm of parsed_arms) {
+    const folded = arm.name.toLowerCase();
+    if (lowered.has(folded)) {
+      throw config_error(
+        `${source}: arm "${arm.name}" repeats another arm's name apart from its case, and run ids are lowercased: rename one`,
+      );
+    }
+    lowered.add(folded);
+  }
+  return { task, arms: parsed_arms };
+}
+
+/** Read and parse the file `--arms` names. */
+export function load_arms_file(path: string): MatrixArms {
+  const abs = resolve(path);
+  if (!existsSync(abs)) {
+    throw config_error(`--arms file not found: ${abs}`);
+  }
+  let text: string;
+  try {
+    text = readFileSync(abs, 'utf8');
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw config_error(`--arms file could not be read: ${abs}: ${detail}`);
+  }
+  return parse_arms(text, `--arms ${abs}`);
+}
+
+/** Validate `--shard i/n`: `i` from 1 to `n`. A bare number is what cac makes
+ * of `1`, so it can only be a missing `/n`. Undefined is no sharding. */
+export function parse_shard(value: number | string | undefined): MatrixShard | null {
+  if (value === undefined) return null;
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(String(value));
+  const index = Number(match?.[1]);
+  const of = Number(match?.[2]);
+  if (match === null || index > of) {
+    throw config_error(
+      `--shard must be i/n with i from 1 to n, such as 2/4 for the second of four processes; got: ${String(value)}`,
+    );
+  }
+  return { index, of };
+}
+
+/** The builder and critic lists of a sweep. Without arms both are required, as
+ * ever. With arms they are optional, but a cross product needs both sides, so
+ * naming one alone is refused rather than guessed at. */
+export function parse_sweep_models(
+  builders: string | undefined,
+  critics: string | undefined,
+  arms_given: boolean,
+): { builders: string[]; critics: string[] } {
+  if (arms_given && builders === undefined && critics === undefined) {
+    return { builders: [], critics: [] };
+  }
+  if (arms_given && (builders === undefined) !== (critics === undefined)) {
+    throw config_error(
+      'with --arms, --builders and --critics go together: give both for a builder×critic sweep beside the arms, or neither',
+    );
+  }
+  return {
+    builders: parse_model_list(builders, '--builders'),
+    critics: parse_model_list(critics, '--critics'),
+  };
+}
+
 /** The config one seat runs under: the base task with this combo's models and a
  * forced throw-away worktree — `--worktree` isolates the seat's effects and
  * `--discard-worktree` throws them away at teardown, so a sweep of N seats leaves
@@ -175,8 +459,8 @@ export function combo_config(base: VolleyConfig, combo: MatrixCombo): VolleyConf
  * If the run throws (an unsalvageable phase failure), recover the best-effort
  * `summary.json` the orchestrator wrote so the attempt is still a result;
  * rethrow only when nothing is recoverable — then the sweep breaks. */
-const default_run_combo: ComboRunner = async (base, combo, renderer) => {
-  const config = resolve_config(combo_config(base, combo));
+const default_run_combo: ComboRunner = async (base, combo, renderer, _attempt, run_id) => {
+  const config = resolve_config(combo_config(base, combo), run_id === undefined ? {} : { run_id });
   try {
     const result = await run_volley(config, { renderer });
     return build_run_summary(config, result);
@@ -241,7 +525,60 @@ export function failure_reason(summary: RunSummary): string | null {
   return summary.status === 'error' ? 'run error' : String(summary.status);
 }
 
-function attempt_from_summary(attempt: number, summary: RunSummary): MatrixAttempt {
+/** A holdout score as a fraction of its total, or null where it scored none
+ * (no point, a check that gave only an exit code, or an empty suite). */
+function holdout_score(point: HoldoutPoint | null | undefined): number | null {
+  if (point === null || point === undefined) return null;
+  if (point.passed === null || point.total === null || point.total <= 0) return null;
+  return point.passed / point.total;
+}
+
+const NO_HOLDOUT: AttemptHoldout = {
+  trusted_pass: false,
+  false_pass: false,
+  holdout_first: null,
+  holdout_final: null,
+};
+
+/** What the hidden holdout says of a run. A pass is trusted only when the run
+ * succeeded and its final holdout ran and passed; a false pass is a success the
+ * holdout failed. A run that failed, or whose final iteration ran no holdout,
+ * is neither. */
+function attempt_holdout(summary: RunSummary): AttemptHoldout {
+  const c = summary.comparison;
+  const final = c.holdout_final;
+  const judged = summary.status === 'success' && final !== null && final.ran;
+  return {
+    trusted_pass: judged && final.ok,
+    false_pass: judged && !final.ok,
+    holdout_first: holdout_score(c.holdout_trajectory.find((point) => point.iteration === 1)),
+    holdout_final: holdout_score(final),
+  };
+}
+
+/** What a sweep adds to an attempt beyond the summary it read. */
+type AttemptExtras = { run_id: string | null; skipped: boolean; holdout: boolean };
+
+const PLAIN_ATTEMPT: AttemptExtras = { run_id: null, skipped: false, holdout: false };
+
+function with_extras(attempt: MatrixAttempt, summary: RunSummary | null, extras: AttemptExtras): MatrixAttempt {
+  return {
+    ...attempt,
+    ...(extras.run_id !== null ? { run_id: extras.run_id } : {}),
+    ...(extras.skipped ? { skipped: true } : {}),
+    ...(extras.holdout ? (summary === null ? NO_HOLDOUT : attempt_holdout(summary)) : {}),
+  };
+}
+
+function attempt_from_summary(
+  attempt: number,
+  summary: RunSummary,
+  extras: AttemptExtras = PLAIN_ATTEMPT,
+): MatrixAttempt {
+  return with_extras(summary_attempt(attempt, summary), summary, extras);
+}
+
+function summary_attempt(attempt: number, summary: RunSummary): MatrixAttempt {
   const c = summary.comparison;
   return {
     attempt,
@@ -263,7 +600,15 @@ function attempt_from_summary(attempt: number, summary: RunSummary): MatrixAttem
   };
 }
 
-function broke_attempt(attempt: number, message: string): MatrixAttempt {
+function broke_attempt(
+  attempt: number,
+  message: string,
+  extras: AttemptExtras = PLAIN_ATTEMPT,
+): MatrixAttempt {
+  return with_extras(plain_broke_attempt(attempt, message), null, extras);
+}
+
+function plain_broke_attempt(attempt: number, message: string): MatrixAttempt {
   return {
     attempt,
     status: 'broke',
@@ -296,7 +641,8 @@ function defined_numbers(values: Array<number | null>): number[] {
 /** Fold a seat's attempts into one row. Every aggregate names the population it
  * is over (see `MatrixRow`), because averaging the wrong set is how a sweep
  * reports a number nothing actually did. */
-function aggregate_row(combo: MatrixCombo, attempts: MatrixAttempt[]): MatrixRow {
+function aggregate_row(row: SweepRow, attempts: MatrixAttempt[], sweep: SweepShape): MatrixRow {
+  const { combo } = row;
   const converged = attempts.filter((attempt) => attempt.converged);
   const tool_calls = attempts.reduce((total, attempt) => total + attempt.tool_calls, 0);
   const salvaged = attempts.reduce((total, attempt) => total + attempt.salvaged_tool_calls, 0);
@@ -317,15 +663,28 @@ function aggregate_row(combo: MatrixCombo, attempts: MatrixAttempt[]): MatrixRow
     gate_edits: [...gate_edits].toSorted(),
     reason: attempts.findLast((attempt) => !attempt.converged)?.reason ?? null,
     attempts,
+    ...(sweep.arms ? { arm: row.key } : {}),
+    ...(sweep.holdout
+      ? {
+          trusted_passes: attempts.filter((a) => a.trusted_pass === true).length,
+          false_passes: attempts.filter((a) => a.false_pass === true).length,
+          holdout_first_mean: mean(defined_numbers(attempts.map((a) => a.holdout_first ?? null))),
+          holdout_final_mean: mean(defined_numbers(attempts.map((a) => a.holdout_final ?? null))),
+        }
+      : {}),
   };
 }
 
+/** One line of the sweep: an arm, or a builder×critic pairing. `key` names its
+ * run ids and its folder of summaries. `config` is what the run starts from:
+ * the base, laid over with the arm's settings. */
+type SweepRow = { key: string; combo: MatrixCombo; config: VolleyConfig };
+
+/** What a sweep shows: an `arm` column, and the holdout columns. */
+type SweepShape = { arms: boolean; holdout: boolean };
+
 function cross_product(builders: string[], critics: string[]): MatrixCombo[] {
   return builders.flatMap((builder) => critics.map((critic) => ({ builder, critic })));
-}
-
-function combo_dir(matrix_dir: string, combo: MatrixCombo): string {
-  return join(matrix_dir, `${slug(combo.builder)}__${slug(combo.critic)}`);
 }
 
 /** Filesystem-safe slug for a model name in a `.volley-matrix/` path (model
@@ -334,94 +693,274 @@ function slug(model: string): string {
   return model.replace(/[^a-zA-Z0-9._-]/g, '_');
 }
 
+function combo_key(combo: MatrixCombo): string {
+  return `${slug(combo.builder)}__${slug(combo.critic)}`;
+}
+
 /** One attempt's run summary, copied out of the run's own state into the
  * sweep, so the sweep keeps its evidence beside its table. Every attempt gets
  * its own `run-NN/` so a repeated seat keeps all of its evidence, not just the
  * last run's. */
-function persist_attempt(
-  matrix_dir: string,
-  combo: MatrixCombo,
-  attempt: number,
-  summary: RunSummary,
-): void {
-  const dir = join(combo_dir(matrix_dir, combo), `run-${String(attempt).padStart(2, '0')}`);
+function persist_attempt(out_dir: string, row: SweepRow, attempt: number, summary: RunSummary): void {
+  const dir = join(out_dir, row.key, `run-${String(attempt).padStart(2, '0')}`);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
 }
 
 /** The whole sweep as one machine-readable document, written where the run state
- * is — a long ladder sweep is worth re-reading without re-running. */
-function persist_matrix(matrix_dir: string, rows: MatrixRow[]): string {
-  mkdirSync(matrix_dir, { recursive: true });
-  const path = join(matrix_dir, 'matrix.json');
-  writeFileSync(path, `${JSON.stringify({ combos: rows }, null, 2)}\n`);
+ * is — a long ladder sweep is worth re-reading without re-running. A shard has
+ * a file of its own, so processes sharing one folder never overwrite each
+ * other. */
+function persist_matrix(out_dir: string, document: MatrixDocument, shard: MatrixShard | null): string {
+  mkdirSync(out_dir, { recursive: true });
+  const name = shard === null ? 'matrix.json' : `matrix.shard-${String(shard.index)}-of-${String(shard.of)}.json`;
+  const path = join(out_dir, name);
+  writeFileSync(path, `${JSON.stringify(document, null, 2)}\n`);
   return path;
 }
 
-/** Run one seat `repeat` times, serially, keeping each attempt's run state. */
-async function run_combo_attempts(
-  options: Required<Pick<RunMatrixOptions, 'base' | 'matrix_dir' | 'renderer'>> & {
-    combo: MatrixCombo;
-    repeat: number;
-    run_combo: ComboRunner;
-    tag: string;
-  },
-): Promise<{ attempts: MatrixAttempt[]; ok: boolean }> {
-  const { combo, renderer, repeat, tag } = options;
-  const attempts: MatrixAttempt[] = [];
+/** A run id fixed by task, arm and repeat: the same on every process and every
+ * rerun, so a stopped sweep finds its own runs again. */
+export function matrix_run_id(task: string, key: string, attempt: number): string {
+  const part = key.replaceAll(/[^A-Za-z0-9_-]/g, '_');
+  return `${task}-${part}-r${String(attempt).padStart(2, '0')}`.toLowerCase();
+}
+
+/** Whether a run's `summary.json` is final: completed, and ended in a state
+ * that is a result. An interrupted or errored run is the sweep's to run again. */
+function finished_summary(state_root: string, run_id: string): RunSummary | null {
+  const path = join(state_root, run_id, 'summary.json');
+  if (!existsSync(path)) return null;
+  let summary: Partial<RunSummary> | null;
+  try {
+    summary = JSON.parse(readFileSync(path, 'utf8')) as Partial<RunSummary> | null;
+  } catch {
+    return null;
+  }
+  if (summary === null || typeof summary !== 'object') return null;
+  const { completed_at, status, comparison } = summary;
+  if (typeof completed_at !== 'string' || completed_at.length === 0) return null;
+  if (status === undefined || status === 'interrupted' || status === 'error') return null;
+  if (typeof comparison !== 'object' || comparison === null) return null;
+  return summary as RunSummary;
+}
+
+/** Move a run's unfinished state directory aside to `<run id>.void-N` under the
+ * state root, never deleting it, so the run starts clean and what the stopped
+ * attempt left stays to read. Returns where it went, or null when there was
+ * nothing to move. */
+function void_unfinished(state_root: string, run_id: string): string | null {
+  const dir = join(state_root, run_id);
+  if (!existsSync(dir)) return null;
+  let n = 1;
+  while (existsSync(`${dir}.void-${String(n)}`)) n += 1;
+  const moved = `${dir}.void-${String(n)}`;
+  renameSync(dir, moved);
+  return moved;
+}
+
+/** One run the sweep will make or has made: which line, which repeat, and the
+ * id it runs under where the sweep fixes them. */
+type PlannedRun = { row: SweepRow; row_number: number; attempt: number; run_id: string | null };
+
+/** Every run in the order the sweep makes them. With arms that is repeat by
+ * repeat across the rows, so time of day and rate limits fall evenly on every
+ * arm. Without arms it is row by row, as a builder×critic sweep always was. */
+function enumerate_runs(rows: SweepRow[], repeat: number, by_repeat: boolean, task: string | null): PlannedRun[] {
+  const attempts = Array.from({ length: repeat }, (_, index) => index + 1);
+  const planned = (row: SweepRow, row_number: number, attempt: number): PlannedRun => ({
+    row,
+    row_number,
+    attempt,
+    run_id: task === null ? null : matrix_run_id(task, row.key, attempt),
+  });
+  return by_repeat
+    ? attempts.flatMap((attempt) => rows.map((row, index) => planned(row, index + 1, attempt)))
+    : rows.flatMap((row, index) => attempts.map((attempt) => planned(row, index + 1, attempt)));
+}
+
+/** The runs this process makes: every nth of the enumeration, run `j` counted
+ * from 0 belonging to shard `(j mod n) + 1`. */
+function shard_runs(runs: PlannedRun[], shard: MatrixShard | null): PlannedRun[] {
+  if (shard === null) return runs;
+  return runs.filter((_, position) => (position % shard.of) + 1 === shard.index);
+}
+
+const default_resolve_run: RunResolver = (config, run_id) =>
+  resolve_config({ ...config, worktree: true, discard_worktree: true }, { run_id });
+
+/** Resolve a run's config now, so a bad arm fails here, before the first run
+ * spends, and says which arm it was. */
+function resolve_up_front(resolve_run: RunResolver, label: string, config: VolleyConfig, run_id: string) {
+  try {
+    return resolve_run(config, run_id);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw config_error(`${label}: ${message}`);
+  }
+}
+
+function sets_holdout(config: VolleyConfig): boolean {
+  return typeof config.holdout === 'string' && config.holdout.length > 0;
+}
+
+type SweepPlan = {
+  rows: SweepRow[];
+  task: string | null;
+  shape: SweepShape;
+  out_dir: string;
+  state_root: string;
+};
+
+/** Lay out the sweep before anything runs. With arms, every run's id is fixed
+ * and checked, and every arm and pairing is resolved once, so nothing bad
+ * surprises the sweep after its first run has spent. */
+function plan_sweep(options: RunMatrixOptions, repeat: number): SweepPlan {
+  const { base, arms } = options;
+  const resolve_run = options.resolve_run ?? default_resolve_run;
+  const task = arms?.task ?? null;
+  const state_root = options.state_root ?? default_state_root(process.env);
+  const pairings = cross_product(options.builders, options.critics);
+
+  const arm_rows: SweepRow[] =
+    arms === undefined
+      ? []
+      : arms.arms.map((arm) => {
+          const config: VolleyConfig = { ...base, ...arm.overlay };
+          const first_id = matrix_run_id(arms.task, arm.name, 1);
+          const resolved = resolve_up_front(resolve_run, `arm "${arm.name}"`, config, first_id);
+          return {
+            key: arm.name,
+            combo: { builder: resolved.builder_model, critic: resolved.critic_model },
+            config,
+          };
+        });
+  const rows: SweepRow[] = [
+    ...arm_rows,
+    ...pairings.map((combo) => {
+      const row = { key: combo_key(combo), combo, config: base };
+      if (task !== null) {
+        const label = `builder ${combo.builder} with critic ${combo.critic}`;
+        resolve_up_front(resolve_run, label, combo_config(base, combo), matrix_run_id(task, row.key, 1));
+      }
+      return row;
+    }),
+  ];
+
+  if (task !== null) {
+    const seen = new Set<string>();
+    for (const run of enumerate_runs(rows, repeat, true, task)) {
+      const id = run.run_id ?? '';
+      if (seen.has(id)) {
+        throw config_error(
+          `run id ${id} would name two runs: rename the arm or pairing "${run.row.key}" so no two share one`,
+        );
+      }
+      seen.add(id);
+    }
+  }
+
+  const holdout = arms !== undefined || sets_holdout(base) || rows.some((row) => sets_holdout(row.config));
+  // Holdout results are for the operator alone, and a seat's shell can read the
+  // workspace, so a sweep that carries them is written under the state root.
+  const out_dir = holdout ? join(state_root, 'matrix', task ?? 'sweep') : options.matrix_dir;
+  return { rows, task, shape: { arms: arms !== undefined, holdout }, out_dir, state_root };
+}
+
+/** The label a run is logged under: the old `matrix [i/n]` tag, with the
+ * attempt when the seat repeats. */
+function run_label(run: PlannedRun, rows: number, repeat: number): string {
+  const tag = `matrix [${String(run.row_number)}/${String(rows)}]`;
+  return repeat === 1 ? tag : `${tag} run ${String(run.attempt)}/${String(repeat)}`;
+}
+
+/** Run the sweep serially — `repeat` attempts per line — persisting every
+ * attempt's summary and aggregating them into one table. */
+export async function run_matrix(options: RunMatrixOptions): Promise<MatrixOutcome> {
+  const { renderer } = options;
+  const run_combo = options.run_combo ?? default_run_combo;
+  const repeat = options.repeat ?? DEFAULT_REPEAT;
+  const shard = options.shard ?? null;
+  const log = options.log ?? ((line: string): void => void process.stderr.write(`${line}\n`));
+  const plan = plan_sweep(options, repeat);
+  const { rows, task, shape, out_dir, state_root } = plan;
+  const runs = shard_runs(enumerate_runs(rows, repeat, task !== null, task), shard);
+  renderer.info(
+    `matrix: ${String(rows.length)} seat(s) × ${String(repeat)} run(s) = ` +
+      `${String(rows.length * repeat)} run(s), serially` +
+      (shard === null ? '' : `; shard ${String(shard.index)}/${String(shard.of)} makes ${String(runs.length)}`),
+  );
+
+  const attempts_by_row = new Map<SweepRow, MatrixAttempt[]>(rows.map((row) => [row, []]));
+  const stop_path = join(out_dir, 'STOP');
   let ok = true;
-  for (let attempt = 1; attempt <= repeat; attempt += 1) {
-    const label = repeat === 1 ? tag : `${tag} run ${String(attempt)}/${String(repeat)}`;
-    renderer.info(`${label}: builder=${combo.builder} critic=${combo.critic}`);
-    try {
-      const summary = await options.run_combo(options.base, combo, renderer, attempt);
-      persist_attempt(options.matrix_dir, combo, attempt, summary);
-      const result = attempt_from_summary(attempt, summary);
+  let stopped = false;
+  for (const run of runs) {
+    const { row, attempt, run_id } = run;
+    const label = run_label(run, rows.length, repeat);
+    const extras = (skipped: boolean): AttemptExtras => ({ run_id, skipped, holdout: shape.holdout });
+    const attempts = attempts_by_row.get(row) ?? [];
+
+    // A finished run is a result already: read it back, don't run it.
+    const finished = run_id === null ? null : finished_summary(state_root, run_id);
+    if (finished !== null) {
+      persist_attempt(out_dir, row, attempt, finished);
+      const result = attempt_from_summary(attempt, finished, extras(true));
       attempts.push(result);
+      renderer.info(`${label}: ${run_id ?? ''} already finished (${result.status}), not run again`);
+      continue;
+    }
+
+    if (existsSync(stop_path)) {
+      stopped = true;
+      ok = false;
+      log(
+        `matrix: stopped before ${run_id ?? label}: ${stop_path} exists, so no further run was started. ` +
+          'Remove it and run the same command again to carry on',
+      );
+      break;
+    }
+
+    if (run_id !== null) {
+      const moved = void_unfinished(state_root, run_id);
+      if (moved !== null) renderer.info(`${label}: moved the unfinished state of ${run_id} aside to ${moved}`);
+      log(`=== run ${run_id} start ===`);
+    }
+    renderer.info(`${label}: builder=${row.combo.builder} critic=${row.combo.critic}`);
+    let end_status: string;
+    try {
+      const summary = await run_combo(row.config, row.combo, renderer, attempt, run_id ?? undefined);
+      persist_attempt(out_dir, row, attempt, summary);
+      const result = attempt_from_summary(attempt, summary, extras(false));
+      attempts.push(result);
+      end_status = result.status;
       renderer.info(`${label}: → ${result.status}${result.reason === null ? '' : ` (${result.reason})`}`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      attempts.push(broke_attempt(attempt, message));
+      attempts.push(broke_attempt(attempt, message, extras(false)));
       ok = false;
+      end_status = 'broke';
       renderer.warn(`${label}: produced no summary: ${message}`);
     }
-  }
-  return { attempts, ok };
-}
-
-/** Run the builder×critic cross product serially — `repeat` attempts per seat —
- * persisting every attempt's summary and aggregating them into one table. */
-export async function run_matrix(options: RunMatrixOptions): Promise<MatrixOutcome> {
-  const { base, matrix_dir, renderer } = options;
-  const run_combo = options.run_combo ?? default_run_combo;
-  const repeat = options.repeat ?? DEFAULT_REPEAT;
-  const combos = cross_product(options.builders, options.critics);
-  renderer.info(
-    `matrix: ${String(combos.length)} seat(s) × ${String(repeat)} run(s) = ` +
-      `${String(combos.length * repeat)} run(s), serially`,
-  );
-
-  const rows: MatrixRow[] = [];
-  let ok = true;
-  let index = 0;
-  for (const combo of combos) {
-    index += 1;
-    const outcome = await run_combo_attempts({
-      base,
-      matrix_dir,
-      renderer,
-      combo,
-      repeat,
-      run_combo,
-      tag: `matrix [${String(index)}/${String(combos.length)}]`,
-    });
-    ok = ok && outcome.ok;
-    rows.push(aggregate_row(combo, outcome.attempts));
+    if (run_id !== null) log(`=== run ${run_id} end: ${end_status} ===`);
   }
 
-  renderer.info(render_matrix_table(rows));
-  renderer.info(`matrix: wrote ${persist_matrix(matrix_dir, rows)}`);
-  return { rows, ok };
+  // A line this process made no run of (another shard's, or past a stop) is
+  // left out rather than shown as a row of nothing.
+  const table_rows = rows.flatMap((row) => {
+    const attempts = attempts_by_row.get(row) ?? [];
+    return attempts.length === 0 ? [] : [aggregate_row(row, attempts, shape)];
+  });
+  const document: MatrixDocument = {
+    combos: table_rows,
+    ...(task === null ? {} : { task }),
+    ...(shard === null ? {} : { shard }),
+    ...(stopped ? { stopped: true } : {}),
+  };
+  renderer.info(render_matrix_table(table_rows));
+  const path = persist_matrix(out_dir, document, shard);
+  renderer.info(`matrix: wrote ${path}`);
+  return { rows: table_rows, ok, stopped, document, path };
 }
 
 const MATRIX_COLUMNS = [
@@ -435,6 +974,10 @@ const MATRIX_COLUMNS = [
   'flags',
   'why',
 ] as const;
+
+/** The holdout columns, which sit after `pass`: trusted passes, false passes,
+ * and the holdout's mean score after build 1 and at the end. */
+const HOLDOUT_COLUMNS = ['trusted', 'false', 'hold@1', 'hold@end'] as const;
 
 function format_wall(ms: number | null): string {
   return ms === null ? '—' : `${(ms / 1000).toFixed(1)}s`;
@@ -490,16 +1033,41 @@ function cell_values(row: MatrixRow): string[] {
   ];
 }
 
+function count_of_runs(count: number | undefined, row: MatrixRow): string {
+  return count === undefined ? '—' : `${String(count)}/${String(row.runs)}`;
+}
+
+/** The holdout cells of a row, for the columns `HOLDOUT_COLUMNS` names. */
+function holdout_cells(row: MatrixRow): string[] {
+  return [
+    count_of_runs(row.trusted_passes, row),
+    count_of_runs(row.false_passes, row),
+    format_rate(row.holdout_first_mean ?? null),
+    format_rate(row.holdout_final_mean ?? null),
+  ];
+}
+
 /** Render the aggregate table as a padded, self-aligning block (stderr).
- * Sourced entirely from the rows' `comparison`-derived fields. */
+ * Sourced entirely from the rows' `comparison`-derived fields. A sweep with
+ * arms leads with an `arm` column, and one with a holdout carries the holdout
+ * columns after `pass`; a plain sweep has neither. */
 export function render_matrix_table(rows: MatrixRow[]): string {
-  const header: string[] = [...MATRIX_COLUMNS];
-  const body = rows.map(cell_values);
-  const widths = header.map((title, col) =>
+  const with_arm = rows.some((row) => row.arm !== undefined);
+  const with_holdout = rows.some((row) => row.trusted_passes !== undefined);
+  const columns: string[] = [...MATRIX_COLUMNS];
+  if (with_holdout) columns.splice(3, 0, ...HOLDOUT_COLUMNS);
+  if (with_arm) columns.unshift('arm');
+  const body = rows.map((row) => {
+    const cells = cell_values(row);
+    if (with_holdout) cells.splice(3, 0, ...holdout_cells(row));
+    if (with_arm) cells.unshift(row.arm ?? '—');
+    return cells;
+  });
+  const widths = columns.map((title, col) =>
     Math.max(title.length, ...body.map((cells) => (cells[col] ?? '').length)),
   );
   const render_line = (cells: string[]): string =>
     cells.map((cell, col) => cell.padEnd(widths[col] ?? 0)).join('  ').trimEnd();
   const separator = widths.map((w) => '─'.repeat(w)).join('  ');
-  return [render_line(header), separator, ...body.map(render_line)].join('\n');
+  return [render_line(columns), separator, ...body.map(render_line)].join('\n');
 }

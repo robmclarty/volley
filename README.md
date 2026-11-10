@@ -421,10 +421,10 @@ volley matrix \
 | Matrix flag | Description |
 |---|---|
 | `--config` | Base `VolleyConfig` (TS/JS): the task, workspace, providers, seat URLs, and caps held fixed. Required. |
-| `--builders` | Comma-separated builder models to sweep. |
-| `--critics` | Comma-separated critic models to sweep. |
-| `--arms` | Reserved, not built yet. A JSON file of named arms, each a partial config laid over the base, swept beside or instead of `--builders` and `--critics`. |
-| `--shard` | Reserved, not built yet. `i/n` runs every nth run of the sweep, starting at the ith, so several workspace clones share one sweep. |
+| `--builders` | Comma-separated builder models to sweep. Required unless `--arms` is given. |
+| `--critics` | Comma-separated critic models to sweep. Required unless `--arms` is given. |
+| `--arms` | A JSON file of named arms, each a partial config laid over the base, swept beside or instead of `--builders` and `--critics` (see [Arms](#arms)). |
+| `--shard` | `i/n`, with `i` from 1 to `n`: this process makes every nth run of the sweep, starting at the ith, so several workspace clones share one sweep (see [Arms](#arms)). |
 | `--repeat` | Attempts per seat (default 1). A pass *rate* needs more than one. |
 | `--workspace` | Override the base config's workspace. |
 | `--json` | Machine mode: the aggregate as JSON on stdout, no table. |
@@ -474,6 +474,97 @@ statuses, verdicts, failing slots, unmet criteria, gate edits — is in the
 A run that does not converge is a *result*, shown in the table; the sweep exits
 0 as long as every attempt produced a summary, and nonzero only when one
 produced none at all (`status: broke`).
+
+#### Arms
+
+A cross product of models can't compare whole arrangements: a ladder, a tester,
+a prefilter, seats on different machines, a different effort. `--arms <file>`
+takes named arms instead, each a partial config laid over the base config, and
+sweeps them beside `--builders` and `--critics` or in place of them. With
+`--arms`, neither list is required; if you give one you give both, and their
+pairings run after the arms.
+
+```json
+{
+  "task": "t1",
+  "arms": {
+    "C0": { "builder_model": "sonnet", "critic_model": "sonnet" },
+    "A1": { "builder_model": "haiku", "critic_model": "sonnet", "tester": "on" }
+  }
+}
+```
+
+`task` is a short name, and each arm's key is its name: letters, digits, `-` and
+`_`, starting with a letter or digit, and not all digits (a JSON parser would
+list `"7"` before the file's other names). An arm takes any setting a config
+file takes, in the config file's snake_case keys, and its value replaces the
+base's; `null` clears a setting the base made. The settings every run shares
+can't differ by arm: `workspace`, `state_dir`, `worktree`, `discard_worktree`,
+`dry_run`, `json`, `verbose`, `quiet` and `show_thinking`. Arms run in the
+file's order. The file's names and shape are checked, and every arm's config is
+resolved once, before the first run, so an arm that can't run fails the sweep at
+the start and names itself, and nothing has been spent.
+
+**Order and ids.** With arms, runs go repeat by repeat across the arms (repeat 1
+of every arm, then repeat 2), so the time of day and the provider's rate limits
+fall on every arm alike instead of on whichever ran last. Each run's id is fixed
+by its task, arm and repeat, `<task>-<arm>-r<NN>`, lowercased (`t1-a1-r02`); a
+pairing from `--builders` and `--critics` is named `<builder>__<critic>` in its
+place. Two runs that would share an id are refused before the first run.
+
+**Picking up where it stopped.** A run whose state directory already has a
+finished `summary.json` (it has a completion time, and its status isn't
+`interrupted` or `error`) isn't run again: its summary is read into the table.
+So a stopped sweep resumes from where it stopped, and running a finished sweep
+again, with no `--shard`, only prints the whole table. A state directory for a
+run id that is unfinished is moved aside, never deleted, to `<run id>.void-N`
+under the state root before that run starts again. Finished runs are found under
+the state root (`--state-dir`, or the default root), which every process on the
+machine shares unless you point them at different ones.
+
+**Sharing a sweep.** `--shard i/n` makes every nth run of the sweep's
+enumeration: the run at position `j`, counted from 0 in the order above, belongs
+to shard `(j mod n) + 1`. Start `n` processes, each with its own `--shard i/n`
+and its own `--workspace` (a clone of the repository: a run's worktree sits
+beside its workspace, so two processes can't share one), over the same arms file
+and state root. A shard's table and file hold only its own runs.
+
+**The stop file.** Before each run starts, the sweep looks for a file named
+`STOP` in its output folder (below). If it is there, nothing more is started:
+the sweep writes what it has, prints a line to stderr saying why, and exits
+nonzero. Remove the file and run the same command to carry on. A finished run
+read back isn't a start, so it doesn't stop a sweep that has only those left.
+
+**Run markers.** Each run starts with a line on stderr, `=== run <id> start ===`,
+and ends with `=== run <id> end: <status> ===` (`broke` when it left no
+summary), including under `--json`, so one captured log can be split by run. They
+are printed only where the sweep fixes ids, which is with `--arms`.
+
+**Where it writes.** With `--arms`, or whenever the base config or an arm sets
+`holdout`, the sweep writes under the state root, not the workspace:
+`<state root>/matrix/<task>/` (`<state root>/matrix/sweep/` for a holdout sweep
+without arms). Each run's summary is copied to `<arm>/run-NN/summary.json`
+there and the aggregate to `matrix.json`, or, under `--shard`,
+`matrix.shard-<i>-of-<n>.json`. The summaries carry the hidden holdout's results,
+and a seat's shell can read the workspace, so they aren't kept in it. A plain
+`--builders`/`--critics` sweep with no holdout still writes to
+`.volley-matrix/` as above, and runs row by row as it always did. The `--json`
+aggregate has `combos` as before, and, with arms, the `task`, the `shard` where
+there is one, and `stopped` when a stop file ended the sweep.
+
+**The holdout columns.** A sweep with arms or a holdout adds columns after
+`pass` to the table, and the same figures to each row and attempt in the
+aggregate. `trusted` counts runs that succeeded and whose final holdout ran and
+passed; `false` counts runs that succeeded and whose final holdout ran and
+failed, the work the seats approved and the holdout didn't. `hold@1` and
+`hold@end` are the holdout's score, passed over total, averaged over the runs
+that have one, after build 1 and on the work the run ended on; a dash is no
+score, which a holdout that gives only an exit code, or one that didn't run,
+leaves. A run that didn't succeed is neither trusted nor false. `iters`,
+`wall` and `cost` are as before. With arms, the first column is `arm`, and a row
+is one arm. The holdout itself is set with `--holdout`, or `holdout` in the config file or
+an arm; an arm sweep without one still has the columns, and they read zero and
+dash.
 
 ### Critique a fixed change
 
