@@ -35,6 +35,10 @@
  * on a local critic provider it gets the critic's canary on its own model,
  * which predicts its degradation as it does the critic's.
  *
+ * With `--lean-seats`, the dry run names the read-mostly seats that will run
+ * in the lean Claude Code session: the critic, and the prefilter and the
+ * tester when they are on.
+ *
  * With `--tester on`, the tester seat is named, and a local tester gets a
  * canary of its own: one $0 call with its model and system prompt that must
  * make a read, through read tools only, so a dry run writes nothing. It has no
@@ -391,6 +395,24 @@ function report_tester(
   );
 }
 
+/** Under `--lean-seats`, which seats run in the lean session. Resolving the
+ * config refused the flag unless the critic is on `claude_cli`, so each seat
+ * named here does; the builder's session never changes (C4). Off, it says
+ * nothing, so a dry run without the flag reads as it did. */
+function report_lean_seats(config: ResolvedConfig, renderer: Renderer): void {
+  if (!config.lean_seats) return;
+  const seats = [
+    'critic',
+    ...(config.critic_prefilter !== null ? ['prefilter'] : []),
+    ...(config.tester ? ['tester'] : []),
+  ];
+  renderer.info(
+    `lean seats: the ${seat_list(seats)} ${seats.length === 1 ? 'runs' : 'run'} in a smaller Claude Code session (--tools with each ` +
+      "seat's list, no MCP servers, volley's prompt as the whole system prompt)" +
+      (config.mode === 'critique' ? '' : "; the builder's session is unchanged"),
+  );
+}
+
 /** The local tester's canary, on the engine the critic's uses. False, after
  * naming the seat, when it failed. */
 async function probe_tester(
@@ -509,6 +531,7 @@ export async function preflight(
   );
   report_prefilter(config, renderer, env);
   report_tester(config, renderer, env);
+  report_lean_seats(config, renderer);
   // What a successful run does with its effects, predicted here for any
   // builder provider — the worktree's fate is not a containment concern, and
   // `--worktree` without `--git` must not quietly end in a discarded build.

@@ -12,6 +12,7 @@ import {
   LEAN_SEAT_TOOLS,
   lean_seat_call,
   lean_session_args,
+  settings_args,
 } from '../../src/claude_cli_permissions.js';
 import { make_critic_tools_step } from '../../src/critic/run.js';
 import { make_tester_step } from '../../src/tester/run.js';
@@ -21,22 +22,32 @@ import { approve_reply, mock_engine } from '../helpers/mock_engine.js';
 
 const LEAN_FLAGS = ['--tools', '--strict-mcp-config', '--mcp-config', '--system-prompt'];
 
-type Seat = 'critic' | 'tester';
+type Seat = 'critic' | 'tester' | 'prefilter';
 
-/** The options one seat's call reached the engine with. */
+/** The prefilter every prefilter call here runs: its own model and effort,
+ * never the critic's. */
+const PREFILTER = { model: 'haiku', effort: 'low' } as const;
+
+/** The options one seat's call reached the engine with. A prefilter's is the
+ * critic's tool-bearing step built for the prefilter seat. */
 async function seat_call(
   seat: Seat,
   overrides: Partial<ResolvedConfig>,
   workspace: string,
 ): Promise<GenerateOptions<unknown>> {
   const engine = mock_engine(() =>
-    seat === 'critic' ? approve_reply() : { content: 'wrote test/a.test.js' },
+    seat === 'tester' ? { content: 'wrote test/a.test.js' } : approve_reply(),
   );
-  const config = test_config({ workspace, tester: seat === 'tester', ...overrides });
+  const config = test_config({
+    workspace,
+    tester: seat === 'tester',
+    ...(seat === 'prefilter' ? { critic_prefilter: PREFILTER } : {}),
+    ...overrides,
+  });
   const deps = { engine, config, on_chunk: () => undefined };
   const options = { install_signal_handlers: false };
-  if (seat === 'critic') await run(make_critic_tools_step(deps), 'review it', options);
-  else await run(make_tester_step(deps), 'write it', options);
+  if (seat === 'tester') await run(make_tester_step(deps), 'write it', options);
+  else await run(make_critic_tools_step({ ...deps, seat }), 'review it', options);
   const [call] = engine.calls;
   if (call === undefined) throw new Error('no call');
   return call.opts;
@@ -130,7 +141,60 @@ describe('a lean critic', () => {
   });
 });
 
-describe.each<Seat>(['critic', 'tester'])('the %s on claude_cli', (seat) => {
+describe('a lean prefilter', () => {
+  it("carries the prefilter's lean flags after the critic's own, on its own model and effort", async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const critic = await seat_call('critic', {}, workspace);
+      const lean = await seat_call('prefilter', { lean_seats: true }, workspace);
+      expect(lean).not.toHaveProperty('system');
+      expect(claude_options(lean)).toEqual({
+        allowed_tools: ['Read(/**)'],
+        extra_args: [
+          '--disallowedTools',
+          CRITIC_DISALLOWED_TOOLS,
+          ...settings_args(),
+          '--tools',
+          'Read,Grep,Glob',
+          '--strict-mcp-config',
+          '--mcp-config',
+          '{"mcpServers":{}}',
+          '--system-prompt',
+          critic.system,
+        ],
+      });
+      // The schema stays, so the CLI still gets --json-schema.
+      expect(lean.schema).toBe(critic.schema);
+      expect([lean.model, lean.effort]).toEqual([PREFILTER.model, PREFILTER.effort]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('makes the call the critic prefilter made before, with the flag off', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const critic = await seat_call('critic', {}, workspace);
+      const off = await seat_call('prefilter', { lean_seats: false }, workspace);
+      expect(off.system).toBe(critic.system);
+      expect(off.provider_options).toEqual({
+        claude_cli: {
+          allowed_tools: ['Read(/**)'],
+          extra_args: ['--disallowedTools', CRITIC_DISALLOWED_TOOLS, ...settings_args()],
+        },
+      });
+      // The critic's call but for the prefilter's own model and effort.
+      const { model: _model, ...critic_rest } = data_of(critic);
+      const { model, effort, ...off_rest } = data_of(off);
+      expect([model, effort]).toEqual([PREFILTER.model, PREFILTER.effort]);
+      expect(off_rest).toEqual(critic_rest);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe.each<Seat>(['critic', 'tester', 'prefilter'])('the %s on claude_cli', (seat) => {
   it('differs under --lean-seats only by the system prompt moving and the lean flags', async () => {
     const { workspace, cleanup } = temp_workspace();
     try {
@@ -163,7 +227,8 @@ describe.each<Seat>(['critic', 'tester'])('the %s on claude_cli', (seat) => {
     const { workspace, cleanup } = temp_workspace();
     try {
       const lean = await seat_call(seat, { lean_seats: true, critic_effort: 'high' }, workspace);
-      expect(lean.effort).toBe('high');
+      // The prefilter's effort is its own, never the critic's.
+      expect(lean.effort).toBe(seat === 'prefilter' ? PREFILTER.effort : 'high');
     } finally {
       cleanup();
     }
@@ -174,6 +239,8 @@ describe.each<[Seat, CriticProvider]>([
   ['critic', 'lmstudio'],
   ['critic', 'openrouter'],
   ['tester', 'lmstudio'],
+  ['prefilter', 'ollama'],
+  ['prefilter', 'lmstudio'],
 ])('the %s on %s', (seat, critic_provider) => {
   it('makes the same call with lean_seats set as without it', async () => {
     const { workspace, cleanup } = temp_workspace();

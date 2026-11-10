@@ -50,6 +50,32 @@ describe('claude_cli seat permissions', () => {
     expect([prefilter?.model, prefilter?.effort]).toEqual(['haiku', 'low']);
   });
 
+  it("holds a lean prefilter to the critic's list too: no write tool or shell in its tools, and disallows every write and Bash", async () => {
+    const config = test_config({
+      workspace: '/tmp',
+      critic_prefilter: { model: 'haiku', effort: 'low' },
+      lean_seats: true,
+    });
+    const engine = mock_engine(() => approve_reply());
+    await run(make_critic_tools_step({ engine, config, seat: 'prefilter', on_chunk: () => {} }), 'judge', {
+      install_signal_handlers: false,
+    });
+    const options = engine.calls[0]?.opts.provider_options as {
+      claude_cli: { allowed_tools: string[]; extra_args: string[] };
+    };
+    const { allowed_tools, extra_args } = options.claude_cli;
+    expect(allowed_tools).toEqual([...CRITIC_ALLOWED_TOOLS]);
+    const after = (flag: string) =>
+      extra_args.flatMap((arg, i) => (arg === flag && i + 1 < extra_args.length ? [extra_args[i + 1]!] : []));
+    expect(after('--disallowedTools')).toEqual([CRITIC_DISALLOWED_TOOLS]);
+    const tools = after('--tools');
+    expect(tools).toEqual(['Read,Grep,Glob']);
+    for (const denied of CRITIC_DISALLOWED_TOOLS.split(',')) {
+      expect(tools[0]!.split(','), denied).not.toContain(denied);
+    }
+    expect(engine.calls[0]?.opts.tools).toBeUndefined();
+  });
+
   it("gives the tester scoped reads and one Edit rule per writable gate pattern, and no Bash", () => {
     expect(tester_allowed_tools(writable_gate_patterns(DEFAULT_GATE_PATTERNS))).toEqual([
       'Read(/**)',

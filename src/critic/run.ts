@@ -341,11 +341,12 @@ function critic_call_config(deps: CriticDeps) {
 }
 
 /** Rung 1's leaf: the critic with its read tools (or the CLI's read-only
- * allowlist), in the lean session under `--lean-seats`. A prefilter's is
- * `prefilter_tools`, under the same tools and list. */
+ * allowlist). A prefilter's is `prefilter_tools`, under the same tools and
+ * list. Under `--lean-seats` either runs in the lean session of its own seat
+ * kind. */
 export function make_critic_tools_step(deps: CriticDeps): CriticCall {
   return model_call(
-    lean_seat_call('critic', deps.config.lean_seats, {
+    lean_seat_call(deps.seat ?? 'critic', deps.config.lean_seats, {
       ...critic_call_config(deps),
       id: `${deps.seat ?? 'critic'}_tools`,
       description: 'model call with read-only workspace tools',

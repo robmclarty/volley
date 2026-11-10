@@ -269,7 +269,9 @@ always has.
 - **Where it isn't.** `volley critique` refuses it, and `volley acp` doesn't
   offer it. On `claude_cli` it is a whole Claude Code session, as the critic
   is, with the same cost to start one, so what it saves is the critic's spend
-  on the iterations it sends back, less its own on every green check.
+  on the iterations it sends back, less its own on every green check. Under
+  [`--lean-seats`](#lean-seats) it runs in the lean session, as the critic
+  does, which makes that start cheaper for both.
 
 ### The hidden holdout
 
@@ -473,12 +475,13 @@ A `claude_cli` seat's session starts with far more than its job needs. On a
 no-op prompt, today's critic writes about 18,000 tokens to the prompt cache
 before it does anything. Most of that is definitions of tools it never calls
 (subagents, skills, scheduling, web search, messaging), plus Claude Code's own
-system prompt. `--lean-seats` (`lean_seats`) runs the critic and the tester in
-a smaller session. It adds three things to each seat's argv:
+system prompt. `--lean-seats` (`lean_seats`) runs the critic, the tester and
+the [prefilter](#the-critic-prefilter) in a smaller session. It adds three
+things to each seat's argv:
 
-- `--tools` with the seat's exact list: `Read,Grep,Glob` for the critic, plus
-  `Edit,Write` for the tester. The critic still holds no write tool and no
-  shell, and neither seat gets `Bash`.
+- `--tools` with the seat's exact list: `Read,Grep,Glob` for the critic and
+  the prefilter, plus `Edit,Write` for the tester. The critic and the
+  prefilter still hold no write tool and no shell, and no seat gets `Bash`.
 - `--strict-mcp-config --mcp-config '{"mcpServers":{}}'`, so no MCP server joins
   the session, the claude.ai connectors on your login included.
 - `--system-prompt` in place of `--append-system-prompt`: volley's seat prompt
@@ -494,8 +497,10 @@ lean critic's no-op session wrote 4,191 cache tokens where today's wrote 18,227
 (77% fewer). A lean tester's wrote 4,344 where today's wrote 18,376 (76%
 fewer). The saving is about 14,000 tokens a session whatever the prompt, so on
 a real review it is a smaller share: about half to two thirds of a 21,000 to
-29,000 token session. It wasn't measured on opus. The full record is in
-`research/lean-seats-measurement.md`.
+29,000 token session. It wasn't measured on opus. A lean prefilter's argv is
+the lean critic's on the prefilter's own model, and wasn't measured on its
+own; the hand-built lean critic argv wrote 4,185 on haiku. The full record is
+in `research/lean-seats-measurement.md`.
 
 What a lean seat gives up:
 
@@ -507,11 +512,12 @@ What a lean seat gives up:
 - **The tools it never used**: subagents (`Task`), skills, web fetch and web
   search, and the rest.
 
-Only a `claude_cli` seat has this session. The critic and the tester run on
-the critic's provider, so with the critic on `ollama`, `lmstudio` or
+Only a `claude_cli` seat has this session. The tester and the prefilter run
+on the critic's provider, so with the critic on `ollama`, `lmstudio` or
 `openrouter` the flag would change nothing. A run asking for it there is
 refused before any model call, rather than recorded as lean when it wasn't.
-A lean run that is interrupted resumes lean. `volley critique --lean-seats`
+`--dry-run` names the seats that will run lean. A lean run that is interrupted
+resumes lean. `volley critique --lean-seats`
 runs its critic in the same session, which makes a critique the cheapest way
 to compare a lean critic with today's on the same changes.
 
@@ -567,7 +573,7 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--tester` | `off` | `on` runs a tester before the first build, which writes a failing test from the criteria; needs a check (see [The tester seat](#the-tester-seat)). Or `VOLLEY_TESTER`, or `tester` in a config file. |
 | `--tester-model` | the critic's | The tester's model, with `--tester on`; refused with it off. Or `VOLLEY_TESTER_MODEL`, or `tester_model` in a config file. |
 | `--critic-prefilter` | off | A `model` or `model@effort` on the critic's provider that judges first after a green check, with the critic's prompt, tools and permission list: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides (see [The critic prefilter](#the-critic-prefilter)). Its effort is its own, never `--critic-effort`. Or `critic_prefilter` in a config file. Refused by `volley critique`. |
-| `--lean-seats` | off | Run the read-mostly `claude_cli` seats, the critic and the tester, in a smaller Claude Code session that holds only the tools each needs and volley's prompt as its whole system prompt; the builder is untouched (see [Lean seats](#lean-seats)). Refused when the critic isn't on `claude_cli`. `volley critique` takes it too, for its critic. Or `lean_seats` in a config file. |
+| `--lean-seats` | off | Run the read-mostly `claude_cli` seats, the critic, the tester and the prefilter, in a smaller Claude Code session that holds only the tools each needs and volley's prompt as its whole system prompt; the builder is untouched (see [Lean seats](#lean-seats)). Refused when the critic isn't on `claude_cli`. `volley critique` takes it too, for its critic. Or `lean_seats` in a config file. |
 | `--max-iterations` | `10` | Hard iteration cap. |
 | `--max-cost-usd` | none | Hard USD ceiling. Set it. |
 | `--git` | off | Commit after each phase (workspace must be a git repo). |

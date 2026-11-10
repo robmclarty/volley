@@ -891,6 +891,42 @@ describe('preflight — the critic prefilter', () => {
   });
 });
 
+describe('preflight — lean seats', () => {
+  it('names each read-mostly seat that runs lean, the prefilter and the tester among them', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const { renderer, output } = capturing_renderer();
+      const lean = resolve_config(
+        { ...base(workspace), lean_seats: true, critic_prefilter: 'haiku', tester: 'on', check: 'node --test' },
+        { env: {} },
+      );
+      expect(await preflight(lean, renderer, {}, ALL_GREEN)).toBe(EXIT_SUCCESS);
+      expect(output()).toContain(
+        'lean seats: the critic, prefilter and tester run in a smaller Claude Code session',
+      );
+      expect(output()).toContain("the builder's session is unchanged");
+
+      const critic_only = capturing_renderer();
+      const just_critic = resolve_config({ ...base(workspace), lean_seats: true }, { env: {} });
+      await preflight(just_critic, critic_only.renderer, {}, ALL_GREEN);
+      expect(critic_only.output()).toContain('lean seats: the critic runs in a smaller Claude Code session');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('says nothing of lean seats with the flag off', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const { renderer, output } = capturing_renderer();
+      await preflight(claude_config(workspace), renderer, {}, ALL_GREEN);
+      expect(output()).not.toContain('lean seats');
+    } finally {
+      cleanup();
+    }
+  });
+});
+
 describe('preflight — gate posture', () => {
   it('says the default posture: watched, reported, not refused', async () => {
     const { workspace, cleanup } = temp_workspace();
