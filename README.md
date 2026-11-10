@@ -226,12 +226,26 @@ tester. It measures, and never gates.
   run ended inside, on an error or an interrupt, isn't scored.
 - **How it runs.** `sh -c <command>` in a throwaway copy of the build root
   (the worktree under `--worktree`), git state and git-ignored files
-  included, made in the run's state directory and removed when it ends, with
-  the check's environment, volley's own less the seats' keys, plus
+  included, with the check's environment, volley's own less the seats' keys
+  (and, in a `--worktree` run whose `node_modules` is the workspace's, linked,
+  `pnpm_config_verify_deps_before_run=false`, as the check gets), plus
   `VOLLEY_BUILD_ROOT`, the copy's absolute path, which is also its working
-  directory. Files are cloned where the filesystem can (APFS, Btrfs, XFS) and
+  directory. The copy is made in a private directory of its own under the
+  OS's temporary directory (`volley-holdout-*`, mode 0700), away from the
+  workspace, the build root and the run's state, since the holdout runs the
+  builder's code; it is removed when the holdout ends, passed, failed, timed
+  out or stopped. Files are cloned where the filesystem can (APFS, Btrfs, XFS) and
   copied in full where it can't, so a large build root costs a copy per
-  scored iteration. Exit 0 is a pass. If the last non-empty line of its stdout
+  scored iteration.
+- **Links in the copy.** A link in the build root comes along only when its
+  real target is inside the build root, and then as a relative link to the
+  copy's own file, so what the holdout reads or writes through it stays in
+  the copy. The one exception is the top-level `node_modules` link volley
+  makes under `--worktree`, which still points at the workspace's install so
+  the holdout has the build's dependencies. Any other link, one that leads
+  outside the build root (by an absolute path or by `../`) or to nothing, is
+  left out, and `holdout.log` says how many and names each with its target.
+- **Its score.** Exit 0 is a pass. If the last non-empty line of its stdout
   is a JSON object with numeric `passed` and `total`, and optionally `by`, a
   map of category to `[passed, total]`, that's its score:
 
@@ -292,9 +306,11 @@ tester. It measures, and never gates.
   [sandbox](#local-builder) it's refused, since the holdout would sit in the
   container beside the builder's shell, and the builder can read and rewrite
   the run's state, score and all. A holdout that writes by absolute path to the
-  real build root, or through a link the copy keeps pointing there, writes
-  past the copy; under `--worktree`, the copy shares the worktree's git index
-  and refs, so one that changes git state changes the real one. `volley
+  real build root, or into the workspace's `node_modules` through the link a
+  `--worktree` copy keeps, writes past the copy; under `--worktree`, the copy
+  shares the worktree's git index and refs, so one that changes git state
+  changes the real one. A copy left behind by a volley killed outright
+  (`kill -9`) stays in the temporary directory until the OS clears it. `volley
   critique`, `volley acp` and protocol mode refuse it.
 
 ### The flow

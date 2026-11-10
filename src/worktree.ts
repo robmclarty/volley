@@ -75,14 +75,22 @@ const PNPM_VERIFY_DEPS_VAR = 'pnpm_config_verify_deps_before_run';
  * workspace's root.
  */
 export function linked_modules_env(workspace: string, worktree: boolean): Record<string, string> {
-  if (!worktree) return {};
+  return linked_modules(workspace, worktree) === null ? {} : { [PNPM_VERIFY_DEPS_VAR]: 'false' };
+}
+
+/** The real path of the workspace's `node_modules` when the worktree's
+ * `node_modules` is a link that resolves to it, as `create_worktree` makes
+ * one, and null otherwise: no `--worktree`, a real install in the worktree, or
+ * a link the builder pointed somewhere else. */
+export function linked_modules(workspace: string, worktree: boolean): string | null {
+  if (!worktree) return null;
   try {
     const link = join(worktree_path(workspace), 'node_modules');
-    if (!lstatSync(link).isSymbolicLink()) return {};
-    if (realpathSync(link) !== realpathSync(join(resolve(workspace), 'node_modules'))) return {};
-    return { [PNPM_VERIFY_DEPS_VAR]: 'false' };
+    if (!lstatSync(link).isSymbolicLink()) return null;
+    const real = realpathSync(join(resolve(workspace), 'node_modules'));
+    return realpathSync(link) === real ? real : null;
   } catch {
-    return {};
+    return null;
   }
 }
 

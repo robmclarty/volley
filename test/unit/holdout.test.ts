@@ -1,4 +1,15 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -142,45 +153,188 @@ describe('run_holdout', () => {
 });
 
 describe('score_build', () => {
-  it('runs the holdout in a throwaway copy, so the build root keeps nothing it wrote', async () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'volley-holdout-build-')));
-    const state = realpathSync(mkdtempSync(join(tmpdir(), 'volley-holdout-state-')));
+  /** A build root, a place outside it holding what a planted link would
+   * reach, a state directory, and the temporary root the copy is made under,
+   * each its own real directory. */
+  function places(): { root: string; outside: string; state: string; temp: string; cleanup: () => void } {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'volley-holdout-score-')));
+    const [root, outside, state, temp] = ['build', 'outside', 'state', 'temp'].map((name) => join(base, name)) as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    for (const dir of [root, outside, state, temp]) mkdirSync(dir);
+    mkdirSync(join(root, 'src'));
+    writeFileSync(join(root, 'src', 'ledger.txt'), 'balanced\n');
+    return { root, outside, state, temp, cleanup: () => rmSync(base, { recursive: true, force: true }) };
+  }
+
+  const abort = new AbortController().signal;
+
+  function score(
+    command: string,
+    at: ReturnType<typeof places>,
+    extra: { linked_modules?: string | null; signal?: AbortSignal } = {},
+  ): ReturnType<typeof score_build> {
+    return score_build({
+      command,
+      build_root: at.root,
+      linked_modules: extra.linked_modules ?? null,
+      keep_out: [at.state],
+      temp_root: at.temp,
+      env: command_env(process.env),
+      abort: extra.signal ?? abort,
+    });
+  }
+
+  it('runs the holdout in a throwaway copy in a private directory of its own, so the build root keeps nothing it wrote', async () => {
+    const at = places();
     try {
-      mkdirSync(join(root, 'src'));
-      writeFileSync(join(root, 'src', 'ledger.txt'), 'balanced\n');
-      writeFileSync(join(root, '.env.local'), 'ignored, and copied too\n');
-      symlinkSync('src/ledger.txt', join(root, 'link'));
-      const scratch = join(state, 'holdout-root');
-      const run = await score_build({
-        command:
-          'test "$(pwd -P)" = "$VOLLEY_BUILD_ROOT" && test "$(cat link)" = balanced && test -f .env.local && ' +
+      writeFileSync(join(at.root, '.env.local'), 'ignored, and copied too\n');
+      symlinkSync('src/ledger.txt', join(at.root, 'link'));
+      const run = await score(
+        'test "$(pwd -P)" = "$VOLLEY_BUILD_ROOT" && test "$(cat link)" = balanced && test -f .env.local && ' +
           'mkdir -p test .cache && echo dropped > test/dropped.test.txt && echo over > src/ledger.txt && ' +
-          'rm .env.local && echo \'{"passed": 1, "total": 1}\'',
-        build_root: root,
-        scratch,
-        env: command_env(process.env),
-        abort: new AbortController().signal,
-      });
+          'rm .env.local && echo "$(dirname "$VOLLEY_BUILD_ROOT")" > /dev/stderr && ' +
+          `node -e "console.log((require('node:fs').statSync('..').mode & 0o777).toString(8))" && ` +
+          'ls -A .. && echo \'{"passed": 1, "total": 1}\'',
+        at,
+      );
       expect(run.result).toMatchObject({ ran: true, ok: true, passed: 1, total: 1 });
-      expect(readFileSync(join(root, 'src', 'ledger.txt'), 'utf8')).toBe('balanced\n');
-      expect(existsSync(join(root, '.env.local'))).toBe(true);
-      expect(existsSync(join(root, 'test'))).toBe(false);
-      expect(existsSync(join(root, '.cache'))).toBe(false);
-      expect(existsSync(scratch)).toBe(false);
+      // Its directory is private, under the temporary root, and holds nothing
+      // but the copy: no earlier score sits one `../` away.
+      const [scratch] = run.log.split('\n').filter((line) => line.startsWith(at.temp));
+      expect(scratch).toBeDefined();
+      expect(run.log).toMatch(/^700\nbuild\n/);
+      expect(readFileSync(join(at.root, 'src', 'ledger.txt'), 'utf8')).toBe('balanced\n');
+      expect(existsSync(join(at.root, '.env.local'))).toBe(true);
+      expect(existsSync(join(at.root, 'test'))).toBe(false);
+      expect(existsSync(join(at.root, '.cache'))).toBe(false);
+      expect(readdirSync(at.temp)).toEqual([]);
+      expect(readdirSync(at.state)).toEqual([]);
 
       // A build root that can't be copied is a failed run of it, not a throw.
-      const lost = await score_build({
-        command: 'true',
-        build_root: join(root, 'missing'),
-        scratch,
-        env: command_env(process.env),
-        abort: new AbortController().signal,
-      });
+      const lost = await score('true', { ...at, root: join(at.root, 'missing') });
       expect(lost.result).toMatchObject({ ran: true, ok: false, passed: null });
       expect(lost.line).toContain('its copy of the build root could not be made');
+      expect(readdirSync(at.temp)).toEqual([]);
     } finally {
-      rmSync(root, { recursive: true, force: true });
-      rmSync(state, { recursive: true, force: true });
+      at.cleanup();
+    }
+  });
+
+  it('leaves out a planted link that leads outside the build root, so writing through it touches nothing there', async () => {
+    const at = places();
+    try {
+      const victim = join(at.outside, 'victim.txt');
+      const climbed = join(at.outside, 'climbed.txt');
+      writeFileSync(victim, 'untouched\n');
+      writeFileSync(climbed, 'untouched\n');
+      // An absolute link, a relative one that climbs out with `../`, a link to
+      // the run's state directory, and one to a file that doesn't exist yet.
+      symlinkSync(victim, join(at.root, 'absolute'));
+      symlinkSync(`${'../'.repeat(40)}${climbed.slice(1)}`, join(at.root, 'src', 'climb'));
+      symlinkSync(at.state, join(at.root, 'state'));
+      symlinkSync(join(at.outside, 'made.txt'), join(at.root, 'ghost'));
+      const run = await score(
+        'echo pwned > absolute; echo pwned > src/climb; mkdir -p state && echo pwned > state/planted; ' +
+          'echo pwned > ghost; test ! -L absolute && test ! -L src/climb && test ! -L state && test ! -L ghost',
+        at,
+      );
+      expect(run.result).toMatchObject({ ran: true, ok: true });
+      expect(readFileSync(victim, 'utf8')).toBe('untouched\n');
+      expect(readFileSync(climbed, 'utf8')).toBe('untouched\n');
+      expect(readdirSync(at.state)).toEqual([]);
+      expect(existsSync(join(at.outside, 'made.txt'))).toBe(false);
+      // The build root keeps its links as the builder left them.
+      expect(lstatSync(join(at.root, 'absolute')).isSymbolicLink()).toBe(true);
+      // The log, in the state directory and never shown to a seat, says how
+      // many were left out and names each.
+      expect(run.log).toContain("volley: left 4 link(s) out of the holdout's copy of the build root");
+      expect(run.log).toContain(`  absolute -> ${victim}\n`);
+      expect(run.log).toContain(`  src/climb -> ${'../'.repeat(40)}${climbed.slice(1)}\n`);
+      expect(run.log).toContain(`  state -> ${at.state}\n`);
+      expect(run.log).toContain(`  ghost -> ${join(at.outside, 'made.txt')}\n`);
+      expect(run.line).toContain('4 link(s) left out of its copy');
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it("carries a link that lands inside the build root as a link to the copy's own file", async () => {
+    const at = places();
+    try {
+      symlinkSync(join(at.root, 'src', 'ledger.txt'), join(at.root, 'absolute-inside'));
+      symlinkSync('../src', join(at.root, 'src', 'self'));
+      mkdirSync(join(at.root, 'lib'));
+      symlinkSync('../src', join(at.root, 'lib', 'src'));
+      const run = await score(
+        'test "$(cat absolute-inside)" = balanced && test "$(cat lib/src/ledger.txt)" = balanced && ' +
+          'test -L absolute-inside && test -L lib/src && ' +
+          'echo over > absolute-inside && echo new > lib/src/new.txt && test "$(cat src/ledger.txt)" = over && ' +
+          'test -f src/new.txt && readlink absolute-inside',
+        at,
+      );
+      expect(run.result).toMatchObject({ ran: true, ok: true });
+      // The absolute link now points, relatively, at the copy's file.
+      expect(run.log).toBe('src/ledger.txt\n');
+      expect(readFileSync(join(at.root, 'src', 'ledger.txt'), 'utf8')).toBe('balanced\n');
+      expect(existsSync(join(at.root, 'src', 'new.txt'))).toBe(false);
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it("keeps volley's own linked node_modules as it is, and no other link to it", async () => {
+    const at = places();
+    try {
+      const modules = join(at.outside, 'node_modules');
+      mkdirSync(join(modules, 'dep'), { recursive: true });
+      writeFileSync(join(modules, 'dep', 'index.js'), 'module.exports = 42;\n');
+      symlinkSync(modules, join(at.root, 'node_modules'), 'dir');
+      const command = `test -L node_modules && node -e "console.log(require('dep'))"`;
+      const kept = await score(command, at, { linked_modules: modules });
+      expect(kept.result).toMatchObject({ ran: true, ok: true });
+      expect(kept.log).toBe('42\n');
+      // Without --worktree's link, it's a link outside like any other.
+      const left = await score(command, at);
+      expect(left.result).toMatchObject({ ran: true, ok: false });
+      expect(left.log).toContain(`  node_modules -> ${modules}\n`);
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it('removes its copy when the holdout fails or the run is stopped, and refuses a copy where it must not be', async () => {
+    const at = places();
+    try {
+      const failed = await score('echo nope; exit 3', at);
+      expect(failed.result).toMatchObject({ ran: true, ok: false });
+      expect(readdirSync(at.temp)).toEqual([]);
+
+      const stop = new AbortController();
+      const stopped = score('sleep 30', at, { signal: stop.signal });
+      setTimeout(() => {
+        stop.abort();
+      }, 200);
+      await expect(stopped).rejects.toThrow();
+      expect(readdirSync(at.temp)).toEqual([]);
+
+      const fenced = await score_build({
+        command: 'true',
+        build_root: at.root,
+        linked_modules: null,
+        keep_out: [at.state],
+        temp_root: at.state,
+        env: command_env(process.env),
+        abort,
+      });
+      expect(fenced.result).toMatchObject({ ran: true, ok: false });
+      expect(fenced.line).toContain(`would be inside ${at.state}`);
+      expect(readdirSync(at.state)).toEqual([]);
+    } finally {
+      at.cleanup();
     }
   });
 });

@@ -1,5 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -386,6 +396,66 @@ describe('the hidden holdout', () => {
       ]);
       expect(existsSync(root)).toBe(false);
       expect(existsSync(join(workspace, 'src'))).toBe(false);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("runs under --worktree with the check's environment, the workspace's linked node_modules, and none of a planted link", async () => {
+    const { workspace, state_dir, holdout_dir, cleanup } = places();
+    try {
+      mkdirSync(join(workspace, 'node_modules', 'dep'), { recursive: true });
+      writeFileSync(join(workspace, 'node_modules', 'dep', 'index.js'), "module.exports = 'from the workspace';\n");
+      const victim = join(holdout_dir, 'victim.txt');
+      writeFileSync(victim, 'untouched\n');
+      const probe = join(holdout_dir, `probe-${SENTINEL}.cjs`);
+      writeFileSync(
+        probe,
+        [
+          "const { lstatSync, writeFileSync } = require('node:fs');",
+          "const { join } = require('node:path');",
+          'const root = process.env.VOLLEY_BUILD_ROOT;',
+          "console.log('verify=' + String(process.env.pnpm_config_verify_deps_before_run));",
+          "console.log('dep=' + require(join(root, 'node_modules', 'dep')));",
+          "console.log('linked=' + String(lstatSync(join(root, 'node_modules')).isSymbolicLink()));",
+          "writeFileSync(join(root, 'planted'), 'pwned');",
+          "console.log(JSON.stringify({ passed: 1, total: 1 }));",
+        ].join('\n'),
+      );
+      const config = test_config({
+        workspace,
+        state_dir,
+        worktree: true,
+        discard_worktree: true,
+        holdout: `node ${probe}`,
+        check: 'test -f src/ledger.txt',
+        check_resolved: 'command',
+        max_iterations: 1,
+      });
+      const root = worktree_path(workspace);
+      const engine = mock_engine((call) => {
+        if (call.role !== 'builder') return approve_reply();
+        return {
+          content: 'built, and planted a link',
+          cost_usd: 0,
+          effect: () => {
+            write(root, 'src/ledger.txt', 'balanced v2\n');
+            symlinkSync(victim, join(root, 'planted'));
+          },
+        };
+      });
+
+      const result = await run(config, engine);
+
+      expect(result.status).toBe('success');
+      const log = readFileSync(join(iteration_dir(config, 1), 'holdout.log'), 'utf8');
+      expect(log).toContain('verify=false\n');
+      expect(log).toContain('dep=from the workspace\n');
+      expect(log).toContain('linked=true\n');
+      expect(log).toContain(`  planted -> ${victim}\n`);
+      expect(archived(config, 1)['holdout']).toMatchObject({ ran: true, ok: true, passed: 1, total: 1 });
+      expect(readFileSync(victim, 'utf8')).toBe('untouched\n');
+      expect(readdirSync(state_dir).toSorted()).toEqual([config.run_id]);
     } finally {
       cleanup();
     }
