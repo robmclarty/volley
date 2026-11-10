@@ -1,4 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -278,6 +288,32 @@ describe('run_matrix with arms', () => {
       );
     } finally {
       rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a state root or an arms file that lands inside the workspace through a link, in another case, or as the workspace itself', async () => {
+    const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'volley-arms-linked-')));
+    const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'volley-arms-elsewhere-')));
+    try {
+      mkdirSync(join(workspace, '.state'));
+      symlinkSync(join(workspace, '.state'), join(elsewhere, 'state'));
+      symlinkSync(workspace, join(elsewhere, 'ws'));
+      const run_combo: ComboRunner = async () => arm_summary({});
+      const base = { ...base_config, workspace, holdout: 'node /elsewhere/h.mjs' };
+      const roots = [join(elsewhere, 'state'), workspace, ...(process.platform === 'darwin' ? [workspace.toUpperCase()] : [])];
+      for (const inside of roots) {
+        await expect(run_matrix(options({ base, state_root: inside, run_combo })), inside).rejects.toThrow(
+          /state root .* sits inside the workspace/,
+        );
+      }
+      const arms = parse_arms('{"task":"T1","arms":{"A":{"holdout":"node h.mjs"}}}');
+      await expect(
+        run_matrix(options({ base: { ...base_config, workspace }, arms, arms_path: join(elsewhere, 'ws', 'arms.json'), run_combo })),
+      ).rejects.toThrow(/arms file .* sits inside the workspace/);
+      expect(readdirSync(join(workspace, '.state'))).toEqual([]);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+      rmSync(elsewhere, { recursive: true, force: true });
     }
   });
 

@@ -7,12 +7,14 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { command_env } from './engine.js';
 import { sign_config } from './trust.js';
@@ -67,6 +69,56 @@ export function state_root_within(root: string, state_dir: string | null): strin
   const path = relative(resolve(root), resolve(state_dir));
   if (path === '' || path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) return null;
   return path.split(sep).join('/');
+}
+
+/** `path` spelled the one way the filesystem knows it: the real path of its
+ * nearest existing ancestor, symlinks followed and, where the filesystem
+ * folds case, its case as stored, with the segments that don't exist yet
+ * appended as written. */
+export function canonical_path(path: string, hops = 0): string {
+  const absolute = resolve(path);
+  try {
+    return realpathSync.native(absolute);
+  } catch {
+    // A link to what doesn't exist yet is judged by where it points, so a
+    // directory made through it later lands where this said it would.
+    const link = dangling_link(absolute);
+    if (link !== null && hops < MAX_LINK_HOPS) return canonical_path(resolve(dirname(absolute), link), hops + 1);
+    const parent = dirname(absolute);
+    return parent === absolute ? absolute : join(canonical_path(parent, hops), basename(absolute));
+  }
+}
+
+/** As many links as `canonical_path` follows before it stops, as the kernel
+ * does at a loop. */
+const MAX_LINK_HOPS = 40;
+
+/** What the link at `path` points at, or null when `path` isn't a link. */
+function dangling_link(path: string): string | null {
+  try {
+    return lstatSync(path).isSymbolicLink() ? readlinkSync(path) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The platforms whose usual filesystems fold case, where `/Work` and `/work`
+ * name one directory. */
+const CASE_FOLDING_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set(['darwin', 'win32']);
+
+/**
+ * Whether `path` is `root` or lies anywhere below it, as the filesystem sees
+ * them rather than as they are spelled: both are canonicalized
+ * (`canonical_path`), so a path reached through a symlink is judged by where
+ * it lands, and on darwin and win32 they are compared without regard to case.
+ * What every refusal to put something hidden (a holdout's files, its record,
+ * a sweep's holdout results) inside the workspace or the build root asks.
+ * Unlike `state_root_within`, equality counts as inside.
+ */
+export function path_inside(root: string, path: string, platform: NodeJS.Platform = process.platform): boolean {
+  const fold = CASE_FOLDING_PLATFORMS.has(platform) ? (p: string): string => p.toLowerCase() : (p: string): string => p;
+  const rel = relative(fold(canonical_path(root)), fold(canonical_path(path)));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 /** The pathspec that keeps a linked `node_modules` out of volley's own

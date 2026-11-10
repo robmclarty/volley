@@ -52,7 +52,7 @@ import { build_run_summary } from './summary.js';
 import type { HoldoutPoint, RunSummary } from './summary.js';
 import { config_error } from './types.js';
 import type { DegradeCause, ResolvedConfig, RunStatus, Verdict, VolleyConfig } from './types.js';
-import { default_state_root, RUN_ID_PATTERN, state_path, state_root_within } from './workspace.js';
+import { default_state_root, path_inside, RUN_ID_PATTERN, state_path } from './workspace.js';
 
 /** The sweep's nonzero exit: at least one attempt produced no summary at all.
  * Distinct from an attempt that merely did not converge — that is still a
@@ -952,13 +952,13 @@ function plan_sweep(options: RunMatrixOptions, repeat: number): SweepPlan {
   // The task name is folded because run ids are, so two spellings of one task
   // share one folder as they share their runs.
   const out_dir = holdout ? join(state_root, 'matrix', (task ?? 'sweep').toLowerCase()) : options.matrix_dir;
-  if (carries_holdout && state_root_within(base.workspace, state_root) !== null) {
+  if (carries_holdout && path_inside(base.workspace, state_root)) {
     throw config_error(
       `the sweep carries a holdout, but its state root ${state_root} sits inside the workspace ${base.workspace}, where a seat's shell could read the results: set state_dir to a path outside the workspace`,
     );
   }
   const arms_with_holdout = arms?.arms.some((arm) => sets_holdout(arm.overlay as VolleyConfig)) ?? false;
-  if (arms_with_holdout && options.arms_path !== undefined && state_root_within(base.workspace, options.arms_path) !== null) {
+  if (arms_with_holdout && options.arms_path !== undefined && path_inside(base.workspace, options.arms_path)) {
     throw config_error(
       `an arm sets a holdout command, but the arms file ${options.arms_path} sits inside the workspace ${base.workspace}, where a seat's shell could read it: keep the arms file outside the workspace`,
     );

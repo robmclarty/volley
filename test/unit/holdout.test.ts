@@ -226,6 +226,32 @@ describe('resolve_holdout', () => {
     return 'accepted';
   }
 
+  it('refuses a state directory that lands inside the workspace however it is spelled, and takes one outside', () => {
+    const { workspace, outside, place, cleanup } = places();
+    try {
+      const command = `node ${outside}/holdout.mjs`;
+      const refused = 'needs the run\'s state outside the workspace';
+      // Through a link outside that leads in, to a directory or to none yet.
+      mkdirSync(join(workspace, '.state'));
+      symlinkSync(join(workspace, '.state'), join(outside, 'state-link'));
+      symlinkSync(join(workspace, 'later'), join(outside, 'later-link'));
+      expect(refusal(command, { ...place, state_dir: join(outside, 'state-link') })).toContain(refused);
+      expect(refusal(command, { ...place, state_dir: join(outside, 'later-link', 'runs') })).toContain(refused);
+      // The workspace itself.
+      expect(refusal(command, { ...place, state_dir: workspace })).toContain(refused);
+      // Spelled in another case, which macOS's filesystem takes as the same.
+      if (process.platform === 'darwin') {
+        expect(refusal(command, { ...place, state_dir: join(workspace.toUpperCase(), 'state') })).toContain(refused);
+        expect(refusal(`node ${workspace.toUpperCase()}/hidden.py`, place)).toContain('inside the workspace, where a seat');
+      }
+      // A path outside, its temporary directory spelled either way.
+      expect(resolve_holdout(command, place)).toBe(command);
+      expect(resolve_holdout(command, { ...place, workspace: workspace.replace(/^\/private\//, '/') })).toBe(command);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('refuses each way of naming a path inside the workspace, from either working directory', () => {
     const { workspace, place, cleanup } = places();
     try {

@@ -25,17 +25,16 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, isAbsolute, join, resolve } from 'node:path';
 import { spawn_capture } from './check/checkride.js';
 import { config_error } from './types.js';
 import type { HoldoutResult, LoopState, ResolvedConfig } from './types.js';
-import { iteration_dir, state_path } from './workspace.js';
+import { iteration_dir, path_inside, state_path } from './workspace.js';
 import { worktree_path } from './worktree.js';
 
 /** How long one holdout may run before it's stopped and recorded as failed:
@@ -240,18 +239,10 @@ export function archive_holdout_log(config: ResolvedConfig, iteration: number, l
   return path;
 }
 
-/** `path` with its symlinks followed, as far up as it exists, so a path and
- * the root it's checked against are spelled one way. */
-function real(path: string): string {
-  if (existsSync(path)) return realpathSync(path);
-  const parent = dirname(path);
-  return parent === path ? path : join(real(parent), basename(path));
-}
-
-/** Whether `path` lies inside `root`, below it rather than at it. */
-function inside(root: string, path: string): boolean {
-  const rel = relative(real(root), real(path));
-  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+/** Whether `path` lies below `root`, rather than at it: the workspace itself
+ * may be named, since the build is there for every seat to see. */
+function below(root: string, path: string): boolean {
+  return path_inside(root, path) && !path_inside(path, root);
 }
 
 /** One shell word, as the shell would hand it to a program: quotes removed,
@@ -554,7 +545,7 @@ function spellings(text: string): string[] {
  * The first that exists inside a root, file or directory, or null. */
 function named_path(spelling: string, cwd: string, workspace: string, roots: string[]): string | null {
   const candidates = isAbsolute(spelling) ? [spelling] : [resolve(cwd, spelling), resolve(workspace, spelling)];
-  return candidates.find((path) => existsSync(path) && roots.some((root) => inside(root, path))) ?? null;
+  return candidates.find((path) => existsSync(path) && roots.some((root) => below(root, path))) ?? null;
 }
 
 /** Whether `name` is a program on `search_path`. */
@@ -605,7 +596,9 @@ export type HoldoutPlace = {
  * `--holdout` (config `holdout`), resolved before any spend: a command, or
  * null when unset. Refused inside the sandbox, where the builder can read and
  * rewrite the run's state; when the run's state directory, where its output is
- * archived, lies inside the workspace or the build root; when any word of the
+ * archived, is the workspace or the build root or lies inside either, as
+ * `path_inside` judges it, through links and, on darwin and win32, without
+ * regard to case; when any word of the
  * command names an existing path inside either; and when the program it runs,
  * or an interpreter's script given by absolute path, isn't there.
  *
@@ -641,7 +634,7 @@ export function resolve_holdout(value: unknown, place: HoldoutPlace): string | n
   }
   const roots = place.worktree ? [workspace, worktree_path(workspace)] : [workspace];
   const state = place.state_dir ?? join(workspace, '.volley');
-  if (roots.some((root) => inside(root, state))) {
+  if (roots.some((root) => path_inside(root, state))) {
     throw config_error(
       `--holdout (holdout) needs the run's state outside the workspace, since the holdout's output ` +
         `is archived there and a seat can read the workspace: ${state} is inside ${workspace}. ` +

@@ -261,9 +261,11 @@ tester. It measures, and never gates.
   recorded, and `--trust-config` names that command before it resumes.
 - **Kept out of the workspace.** Every seat can read the workspace, so the
   holdout's files go elsewhere, named by a path outside it. Before any spend,
-  volley refuses a holdout (exit 5) when the run's state directory is inside
-  the workspace, or when the command names an existing file or directory
-  inside it. It reads the command as `sh` would: words split on whitespace and
+  volley refuses a holdout (exit 5) when the run's state directory is the
+  workspace or the build root or is inside either, or when the command names
+  an existing file or directory inside the workspace. Paths are compared as
+  the filesystem sees them: through any link, and on macOS and Windows without
+  regard to case. It reads the command as `sh` would: words split on whitespace and
   on `; & | ( ) < >`, quotes honoured, `$NAME` filled in from volley's
   environment. Each word, the value after an `=` in it, and each path that
   starts inside it (`/`, `~/`, `./`, `../`, as in code handed to `python3 -c`)
@@ -688,9 +690,10 @@ are printed only where the sweep fixes ids, which is with `--arms`.
 `holdout`, the sweep writes under the state root, not the workspace:
 `<state root>/matrix/<task>/` (`<state root>/matrix/sweep/` for a holdout sweep
 without arms), with the task name lowercased as the run ids are. A sweep that
-carries a holdout refuses a state root inside the workspace, and an arms file
-inside the workspace when an arm in it sets a holdout command, since a seat's
-shell could read either; set `state_dir` outside the workspace and keep the arms
+carries a holdout refuses a state root that is the workspace or inside it, and
+an arms file inside the workspace when an arm in it sets a holdout command,
+judged through links and, on macOS and Windows, without regard to case, since
+a seat's shell could read either; set `state_dir` outside the workspace and keep the arms
 file elsewhere. Each run's summary is copied to `<arm>/run-NN/summary.json`
 there and the aggregate to `matrix.json`, or, under `--shard`,
 `matrix.shard-<i>-of-<n>.json`. The summaries carry the hidden holdout's results,
