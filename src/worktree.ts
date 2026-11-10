@@ -68,9 +68,11 @@ const PNPM_VERIFY_DEPS_VAR = 'pnpm_config_verify_deps_before_run';
  * install as it stands.
  *
  * Asked of the disk, after the worktree exists: only a link that resolves to
- * the workspace's own `node_modules` counts, so a worktree with a real install,
- * or a workspace whose `node_modules` is its own link elsewhere, is left alone,
- * and so is every run without `--worktree`.
+ * the workspace's own `node_modules` counts, so a worktree with a real install
+ * is left alone, and so is every run without `--worktree`. A workspace whose
+ * `node_modules` is itself a link elsewhere counts too: the worktree's link
+ * resolves to the same place, and pnpm's state file still records the
+ * workspace's root.
  */
 export function linked_modules_env(workspace: string, worktree: boolean): Record<string, string> {
   if (!worktree) return {};

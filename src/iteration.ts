@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { PATCH_CAP_BYTES } from './changes.js';
 import type { RunPatch } from './changes.js';
 import { read_failing_artifacts } from './check/checkride.js';
 import type { CheckrideSummary, CheckrideSummaryCheck } from './check/checkride.js';
@@ -123,13 +124,31 @@ function check_summary(check: CheckResult | null): Record<string, unknown> | nul
       };
 }
 
+/** The suffix every archived tester file carries. The state directory can sit
+ * inside the build root (`state_dir` null is the legacy `<workspace>/.volley/`,
+ * and `--state-dir` may name a path in the tree), and a runner that scans the
+ * tree would otherwise find the copy of a test at `.../tester/test/a.test.mjs`
+ * and run it, with its relative imports resolving to nothing. A name no test
+ * glob, package manifest or module loader reads keeps the copy inert wherever
+ * the state directory is. */
+const ARCHIVED_SUFFIX = '.archived';
+
+/** What `tester/` keeps at most, in file bytes: the patch's cap, so the archive
+ * stays small for the disk whatever the tester wrote. */
+export const TESTER_CAP_BYTES = PATCH_CAP_BYTES;
+
+/** Where an iteration's `tester/` marker lists what the cap left out. */
+export const TESTER_TRUNCATED_FILE = 'TRUNCATED.txt';
+
 /** Keep a copy of each file the tester wrote in iteration `iteration`'s
- * archive, under `tester/` at its path relative to the build root. A Claude
- * seat's trajectory doesn't record tool inputs, and a worktree is gone when
- * the run ends, so this is the one place the test survives as written. It
- * reads `root` and writes only the state directory. A path that is gone (the
- * tester deleted it), isn't a regular file, or would land outside `tester/`
- * is left out. Returns the paths it kept. */
+ * archive, under `tester/` at its path relative to the build root plus
+ * `ARCHIVED_SUFFIX`. A Claude seat's trajectory doesn't record tool inputs, and
+ * a worktree is gone when the run ends, so this is the one place the test
+ * survives as written. It reads `root` and writes only the state directory. A
+ * path that is gone (the tester deleted it), isn't a regular file, or would
+ * land outside `tester/` is left out. Files are kept whole, in order, until
+ * `TESTER_CAP_BYTES` is spent; a file that would pass it is not kept, and
+ * `TRUNCATED.txt` says which and at what size. Returns the paths it kept. */
 export function archive_tester_files(
   config: ResolvedConfig,
   iteration: number,
@@ -138,17 +157,36 @@ export function archive_tester_files(
 ): string[] {
   const target = join(iteration_dir(config, iteration), 'tester');
   const kept: string[] = [];
+  const left_out: string[] = [];
+  let size = 0;
   for (const path of paths) {
-    const destination = join(target, path);
+    const destination = join(target, `${path}${ARCHIVED_SUFFIX}`);
     if (relative(target, destination).startsWith('..')) continue;
     try {
       const source = join(root, path);
-      if (!lstatSync(source).isFile()) continue;
+      const stat = lstatSync(source);
+      if (!stat.isFile()) continue;
+      if (size + stat.size > TESTER_CAP_BYTES) {
+        left_out.push(path);
+        continue;
+      }
       mkdirSync(dirname(destination), { recursive: true });
       copyFileSync(source, destination);
+      size += stat.size;
       kept.push(path);
     } catch {
       // Evidence, never a precondition: a file that can't be copied is left out.
+    }
+  }
+  if (left_out.length > 0) {
+    try {
+      mkdirSync(target, { recursive: true });
+      writeFileSync(
+        join(target, TESTER_TRUNCATED_FILE),
+        `# volley: tester files past the ${String(TESTER_CAP_BYTES)}-byte cap were not kept\n${left_out.join('\n')}\n`,
+      );
+    } catch {
+      // Same: the marker is evidence too.
     }
   }
   return kept;

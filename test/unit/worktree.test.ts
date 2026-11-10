@@ -556,6 +556,25 @@ describe('linked_modules_env (pnpm 11 in a worktree)', () => {
     }
   });
 
+  it('still sets the variable when the workspace\'s own node_modules is a link', () => {
+    // The worktree's link resolves to the same place, and pnpm's state file
+    // still records the workspace's root.
+    const { workspace, cleanup } = temp_git_workspace();
+    const store = temp_workspace();
+    try {
+      mkdirSync(join(store.workspace, 'real'));
+      writeFileSync(join(store.workspace, 'real', '.pnpm-workspace-state-v1.json'), '{}');
+      symlinkSync(join(store.workspace, 'real'), join(workspace, 'node_modules'), 'dir');
+      create_worktree({ workspace, branch: worktree_branch('run1') });
+      expect(linked_modules_env(workspace, true)).toEqual({
+        pnpm_config_verify_deps_before_run: 'false',
+      });
+    } finally {
+      store.cleanup();
+      cleanup();
+    }
+  });
+
   it('sets nothing when there is no worktree at all', () => {
     const { workspace, cleanup } = temp_git_workspace();
     try {

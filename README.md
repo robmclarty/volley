@@ -1214,7 +1214,7 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   feedback.md          # current critic feedback (harness-written)
   verdict              # approved | changes_requested (harness-written)
   iterations/NNN/      # per-iteration archive: feedback, verdict, check artifacts and digest, changes.patch, summary
-    tester/            # iteration 1 with --tester on: a copy of each file the tester wrote
+    tester/            # iteration 1 with --tester on: a copy of each file the tester wrote (name + .archived)
 ```
 
 - **Why outside.** Some checks read every file in the tree, dot-directories
@@ -1237,14 +1237,21 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   against the run's baseline commit as a unified diff, untracked files
   included, taken after the iteration's critic and so holding every build so
   far, not just that round's. It leaves out what the change report leaves out
-  (volley's own state, `.check/`, and a `node_modules` linked in by
-  `--worktree`). A patch is capped at 512 KB: past that it is cut at a line,
+  (volley's own state, `.check/`, and a top-level `node_modules` that is a
+  link, as `--worktree` makes one; this holds in any run, so a non-worktree
+  workspace whose `node_modules` is itself a link leaves it out too). A patch is capped at 512 KB: past that it is cut at a line,
   its last line says it was truncated and at what size, and the iteration's
   `summary.json` has `patch_truncated: true` (`false` for a whole one). A binary
   file is named in the patch but its bytes aren't carried. Iteration 1 of a run
   with `--tester on` also keeps `tester/`, a copy of each file the tester
-  wrote, at its path relative to the build root and as the tester left it,
-  before any build touched it. Both are written to the state directory
+  wrote, at its path relative to the build root with `.archived` added to the
+  name (`test/a.test.mjs` is kept as `tester/test/a.test.mjs.archived`) and as
+  the tester left it, before any build touched it. The suffix keeps a test
+  runner that scans a build root holding the state directory (the legacy
+  `<workspace>/.volley/`, or a `--state-dir` inside the workspace) from finding
+  and running the copies. `tester/` is capped at the patch's 512 KB: files are
+  kept whole in order, and one that would pass the cap is left out and named in
+  `tester/TRUNCATED.txt`. Both are written to the state directory
   alone, whether or not you asked for anything, and take no model call. Where
   the build root isn't a git repository there is no `changes.patch` and no
   `patch_truncated`, and nothing fails.
