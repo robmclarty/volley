@@ -892,7 +892,15 @@ export function resolve_config(
   // A legacy `.volley/` lives in the workspace, already checked writable.
   if (state_dir !== null) validate_run_state_dir(join(state_dir, run_id), contained);
   // A critique refused it above, with the builder's settings.
-  const holdout = resolve_holdout(raw.holdout, { workspace, worktree, state_dir, cwd });
+  // The holdout runs with volley's own environment, as the check does.
+  const holdout = resolve_holdout(raw.holdout, {
+    workspace,
+    worktree,
+    state_dir,
+    cwd,
+    contained,
+    env: process.env,
+  });
 
   return {
     version: 2,

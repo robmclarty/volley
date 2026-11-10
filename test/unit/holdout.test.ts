@@ -1,9 +1,11 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { command_env } from '../../src/engine.js';
-import { holdout_score, run_holdout } from '../../src/holdout.js';
+import { holdout_score, resolve_holdout, run_holdout, score_build } from '../../src/holdout.js';
+import type { HoldoutPlace } from '../../src/holdout.js';
+import { error_kind } from '../../src/types.js';
 
 describe('holdout_score', () => {
   it('reads the score off the last non-empty line of stdout', () => {
@@ -133,6 +135,174 @@ describe('run_holdout', () => {
       });
       setTimeout(() => stop.abort(), 50);
       await expect(running).rejects.toThrow('aborted');
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('score_build', () => {
+  it('runs the holdout in a throwaway copy, so the build root keeps nothing it wrote', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'volley-holdout-build-')));
+    const state = realpathSync(mkdtempSync(join(tmpdir(), 'volley-holdout-state-')));
+    try {
+      mkdirSync(join(root, 'src'));
+      writeFileSync(join(root, 'src', 'ledger.txt'), 'balanced\n');
+      writeFileSync(join(root, '.env.local'), 'ignored, and copied too\n');
+      symlinkSync('src/ledger.txt', join(root, 'link'));
+      const scratch = join(state, 'holdout-root');
+      const run = await score_build({
+        command:
+          'test "$(pwd -P)" = "$VOLLEY_BUILD_ROOT" && test "$(cat link)" = balanced && test -f .env.local && ' +
+          'mkdir -p test .cache && echo dropped > test/dropped.test.txt && echo over > src/ledger.txt && ' +
+          'rm .env.local && echo \'{"passed": 1, "total": 1}\'',
+        build_root: root,
+        scratch,
+        env: command_env(process.env),
+        abort: new AbortController().signal,
+      });
+      expect(run.result).toMatchObject({ ran: true, ok: true, passed: 1, total: 1 });
+      expect(readFileSync(join(root, 'src', 'ledger.txt'), 'utf8')).toBe('balanced\n');
+      expect(existsSync(join(root, '.env.local'))).toBe(true);
+      expect(existsSync(join(root, 'test'))).toBe(false);
+      expect(existsSync(join(root, '.cache'))).toBe(false);
+      expect(existsSync(scratch)).toBe(false);
+
+      // A build root that can't be copied is a failed run of it, not a throw.
+      const lost = await score_build({
+        command: 'true',
+        build_root: join(root, 'missing'),
+        scratch,
+        env: command_env(process.env),
+        abort: new AbortController().signal,
+      });
+      expect(lost.result).toMatchObject({ ran: true, ok: false, passed: null });
+      expect(lost.line).toContain('its copy of the build root could not be made');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(state, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('resolve_holdout', () => {
+  /** A workspace holding a holdout someone left in it, and a place outside. */
+  function places(): { workspace: string; outside: string; place: HoldoutPlace; cleanup: () => void } {
+    const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'volley-holdout-ws-')));
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'volley-holdout-out-')));
+    mkdirSync(join(workspace, 'holdout'));
+    writeFileSync(join(workspace, 'holdout', 'cases.py'), '');
+    mkdirSync(join(workspace, 'my dir'));
+    writeFileSync(join(workspace, 'my dir', 'run.js'), '');
+    writeFileSync(join(workspace, 'hidden.py'), '');
+    mkdirSync(join(workspace, 'test'));
+    writeFileSync(join(outside, 'holdout.mjs'), '');
+    mkdirSync(join(outside, 'cases'));
+    return {
+      workspace,
+      outside,
+      place: {
+        workspace,
+        worktree: false,
+        state_dir: join(outside, 'state'),
+        cwd: outside,
+        contained: false,
+        env: { PATH: process.env['PATH'], WS: workspace, OUT: outside },
+      },
+      cleanup: () => {
+        rmSync(workspace, { recursive: true, force: true });
+        rmSync(outside, { recursive: true, force: true });
+      },
+    };
+  }
+
+  function refusal(command: string, place: HoldoutPlace): string {
+    try {
+      resolve_holdout(command, place);
+    } catch (err) {
+      expect(error_kind(err)).toBe('config_error');
+      return String(err);
+    }
+    return 'accepted';
+  }
+
+  it('refuses each way of naming a path inside the workspace, from either working directory', () => {
+    const { workspace, place, cleanup } = places();
+    try {
+      for (const cwd of [workspace, place.cwd]) {
+        for (const command of [
+          // A bare word that names a directory.
+          'pytest holdout',
+          'cd $WS && pytest holdout',
+          // A quoted path with a space in it.
+          'node "$WS/my dir/run.js"',
+          "node '" + workspace + "/my dir/run.js'",
+          // Shell punctuation stuck to the word.
+          'node $WS/hidden.py;echo',
+          '(python3 $WS/hidden.py)',
+          'python3<hidden.py',
+          'cat hidden.py|python3',
+          // A path inside code handed to an interpreter.
+          `python3 -c "exec(open('$WS/hidden.py').read())"`,
+          // An option's value, an assignment, a program by path.
+          'node $OUT/holdout.mjs --cases=holdout',
+          'CASES=${WS}/holdout node $OUT/holdout.mjs',
+          '$WS/hidden.py',
+          // A path inside a command substitution is still a path it names.
+          'node $(echo $WS/hidden.py)',
+        ]) {
+          expect(refusal(command, { ...place, cwd }), command).toContain('inside the workspace, where a seat');
+        }
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('takes the program a command runs, a runner\'s script, and the build by $VOLLEY_BUILD_ROOT', () => {
+    const { workspace, outside, place, cleanup } = places();
+    try {
+      for (const command of [
+        // `test` is a program and a script name here, not the workspace's test/.
+        `test -d ${workspace} && node ${outside}/holdout.mjs`,
+        `cd ${outside} && npm test`,
+        `cd ${outside} && pnpm run test`,
+        `node ${outside}/holdout.mjs --root="$VOLLEY_BUILD_ROOT" "$VOLLEY_BUILD_ROOT/src" > /dev/null 2>&1`,
+        `python3 -m pytest ${outside}/cases -q --rootdir=$VOLLEY_BUILD_ROOT`,
+        `f() { node ${outside}/holdout.mjs; }; f`,
+        `for f in ${outside}/cases/*; do echo $f; done`,
+      ]) {
+        expect(resolve_holdout(command, place), command).toBe(command);
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('refuses a program that is not on PATH, or a script that is not there, before any spend', () => {
+    const { outside, place, cleanup } = places();
+    try {
+      expect(refusal('volley-no-such-holdout-runner --all', place)).toContain(
+        "runs volley-no-such-holdout-runner, which isn't a program on PATH",
+      );
+      expect(refusal(`node ${outside}/typo/holdout.mjs`, place)).toContain(
+        `runs ${outside}/typo/holdout.mjs, which doesn't exist`,
+      );
+      expect(refusal(`cd ${outside} && /no/such/bin/holdout`, place)).toContain("which doesn't exist");
+      expect(refusal(`node ${outside}/typo.mjs`, place)).toContain('Check the command');
+      // A script relative to the build may be the builder's to make.
+      expect(resolve_holdout('node holdout-made-by-the-build.mjs', place)).not.toBeNull();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('refuses any holdout inside the sandbox, where the builder can reach its record', () => {
+    const { outside, place, cleanup } = places();
+    try {
+      expect(refusal(`node ${outside}/holdout.mjs`, { ...place, contained: true })).toContain(
+        '--holdout (holdout) is refused inside the sandbox',
+      );
     } finally {
       cleanup();
     }

@@ -420,7 +420,8 @@ function warn_trusted_config(config: ResolvedConfig, renderer: Renderer): void {
       `${shown(config.check)} (resolved: ${config.check_resolved}), builder ` +
       `${config.builder_provider} ${shown(config.builder_model)} (${config.builder_permission_mode}), ` +
       `critic ${config.critic_provider} ${shown(config.critic_model)}, workspace ${shown(config.workspace)}` +
-      trusted_ladder(config),
+      trusted_ladder(config) +
+      (config.holdout === null ? '' : `, holdout ${shown(config.holdout)}`),
   );
 }
 
@@ -478,7 +479,7 @@ async function main(argv: string[]): Promise<number> {
     .option('--workspace <path>', 'Workspace directory (must exist and be writable)')
     .option('--criteria <criteria>', 'Acceptance criteria (string or @file)')
     .option('--check <check>', `auto | none | shell command (default: ${DEFAULT_CHECK})`)
-    .option('--holdout <command>', "A hidden check: run in the build root after every iteration that built and recorded with the run, while its command, files, output and result reach no seat and never change the run's status or exit code (default: none)");
+    .option('--holdout <command>', "A hidden check: run over a throwaway copy of the build root after every iteration that built and recorded with the run, while its command, files, output and result reach no seat and never change the run's status or exit code (default: none)");
   with_seat_options(run_command)
     .option('--builder-permission-mode <mode>', 'acceptEdits | bypassPermissions')
     .option('--critic <critic>', 'reviewer | optimizer | researcher | path to prompt file')

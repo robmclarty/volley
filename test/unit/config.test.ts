@@ -1880,6 +1880,21 @@ describe('resolve_config: the hidden holdout', () => {
     }
   });
 
+  it('refuses a holdout in a contained run, before any spend', () => {
+    const { workspace, state_dir, outside, cleanup } = places();
+    try {
+      writeFileSync(join(outside, 'holdout.mjs'), '');
+      const holdout = `node ${join(outside, 'holdout.mjs')}`;
+      const contained = { ...base(workspace), state_dir, holdout, builder_provider: 'ollama', critic_provider: 'ollama' } as const;
+      expect(() => resolve_config(contained, { env: { VOLLEY_CONTAINED: '1' } })).toThrow(
+        '--holdout (holdout) is refused inside the sandbox',
+      );
+      expect(resolve_config({ ...base(workspace), state_dir, holdout }, { env: {} }).holdout).toBe(holdout);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('refuses a holdout that is no command', () => {
     const { workspace, state_dir, cleanup } = places();
     try {

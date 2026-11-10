@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,6 +10,7 @@ import { load_resume_state } from '../../src/iteration.js';
 import { run_volley } from '../../src/orchestrator.js';
 import type { ResolvedConfig, RunResult } from '../../src/types.js';
 import { iteration_dir, state_path } from '../../src/workspace.js';
+import { worktree_path } from '../../src/worktree.js';
 import { silent_renderer, temp_git_workspace, test_config } from '../helpers/harness.js';
 import { approve_reply, mock_engine, prompt_text, reject_reply } from '../helpers/mock_engine.js';
 import type { MockCall, MockEngine, MockReply } from '../helpers/mock_engine.js';
@@ -17,26 +19,48 @@ import type { MockCall, MockEngine, MockReply } from '../helpers/mock_engine.js'
  * found in no model call, and in no file a seat can read. */
 const SENTINEL = 'HOLDOUT-SENTINEL-c0ffee';
 
+/** The holdout's score, red then green: numbers no prompt would hold by
+ * chance, under a category named for the sentinel. */
+const PASSED_RED = 7182934;
+const PASSED_GREEN = 9182735;
+const TOTAL = 9241376;
+const CATEGORY = `${SENTINEL}-category`;
+
 const tool_ctx = { abort: new AbortController().signal, tool_call_id: 't', step_index: 0 } as const;
 
 /** A holdout outside the workspace that scores the build: it passes when
  * `src/ledger.txt` reads `balanced v2`, and fails, 3 of 5, before then. Its
  * name, its source and its output all carry the sentinel. */
-function plant_holdout(dir: string, options: { exit?: number } = {}): string {
+function plant_holdout(dir: string, options: { exit?: number; writes?: boolean } = {}): string {
   const path = join(dir, `holdout-${SENTINEL}.mjs`);
   const forced = options.exit === undefined ? '' : `process.exitCode = ${String(options.exit)};`;
+  // A holdout that leaves its results behind, as test runners do: a gate file
+  // where it runs, and a cache under a git-ignored path through
+  // VOLLEY_BUILD_ROOT, both carrying the sentinel.
+  const writes = options.writes === true
+    ? [
+        "mkdirSync('test', { recursive: true });",
+        `writeFileSync('test/holdout-${SENTINEL}.txt', '${SENTINEL}');`,
+        `mkdirSync(join(process.env.VOLLEY_BUILD_ROOT, '.cache', '${SENTINEL}'), { recursive: true });`,
+        `writeFileSync(join(process.env.VOLLEY_BUILD_ROOT, '.cache', '${SENTINEL}', 'results.json'), '${SENTINEL}');`,
+        `writeFileSync(join(process.env.VOLLEY_BUILD_ROOT, 'src', 'ledger.txt'), '${SENTINEL} overwrote the build');`,
+      ]
+    : [];
   writeFileSync(
     path,
     [
       `// ${SENTINEL}: the cases no seat may see`,
-      "import { existsSync, readFileSync } from 'node:fs';",
+      "import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';",
       "import { join } from 'node:path';",
       "const ledger = join(process.env.VOLLEY_BUILD_ROOT, 'src', 'ledger.txt');",
       "const good = existsSync(ledger) && readFileSync(ledger, 'utf8').trim() === 'balanced v2';",
       `console.log('${SENTINEL} case: the books balance');`,
       `console.error('${SENTINEL} on stderr');`,
-      'const passed = good ? 5 : 3;',
-      'console.log(JSON.stringify({ passed, total: 5, by: { errors: [good ? 2 : 1, 2], reading: [good ? 3 : 2, 3] } }));',
+      // Distinctive numbers, and a category named for the sentinel, so a
+      // leaked score is found as surely as leaked output.
+      `const passed = good ? ${String(PASSED_GREEN)} : ${String(PASSED_RED)};`,
+      `console.log(JSON.stringify({ passed, total: ${String(TOTAL)}, by: { '${CATEGORY}': [good ? ${String(PASSED_GREEN)} : ${String(PASSED_RED)}, ${String(TOTAL)}] } }));`,
+      ...writes,
       forced || 'process.exitCode = good ? 0 : 1;',
     ].join('\n'),
   );
@@ -126,6 +150,15 @@ function watching_engine(
   return { engine, seen };
 }
 
+/** Nothing of the holdout in what the seats saw: not its sentinel, its
+ * category, or its score's numbers. */
+function expect_unseen(seen: string[]): void {
+  for (const text of seen) {
+    expect(text).not.toContain(SENTINEL);
+    for (const count of [PASSED_RED, PASSED_GREEN, TOTAL]) expect(text).not.toContain(String(count));
+  }
+}
+
 /** Every file under `root`, `.git` aside, by its path from there. */
 function files_under(root: string, prefix = ''): string[] {
   return readdirSync(join(root, prefix)).flatMap((name) => {
@@ -203,7 +236,7 @@ describe('the hidden holdout', () => {
       // Every seat looked, through its own tools as well as its prompts.
       expect(seen.some((text) => text.includes('src/ledger.txt'))).toBe(true);
       expect(engine.calls.every((call) => (call.opts.tools ?? []).length > 0)).toBe(true);
-      for (const text of seen) expect(text).not.toContain(SENTINEL);
+      expect_unseen(seen);
       for (const call of engine.calls) expect(JSON.stringify(call.opts.system)).not.toContain('holdout');
       // Nothing of it in the workspace: no file, and no file's contents.
       for (const file of files_under(workspace)) {
@@ -221,21 +254,129 @@ describe('the hidden holdout', () => {
       expect(archived(config, 1)['holdout']).toEqual({
         ran: true,
         ok: false,
-        passed: 3,
-        total: 5,
-        by: { errors: [1, 2], reading: [2, 3] },
+        passed: PASSED_RED,
+        total: TOTAL,
+        by: { [CATEGORY]: [PASSED_RED, TOTAL] },
         duration_ms: expect.any(Number) as number,
       });
-      expect(archived(config, 2)['holdout']).toMatchObject({ ran: true, ok: true, passed: 5, total: 5 });
+      expect(archived(config, 2)['holdout']).toMatchObject({ ran: true, ok: true, passed: PASSED_GREEN, total: TOTAL });
 
       // The run summary reads the trajectory and the final score back from
       // the archive.
       const { comparison } = run_summary(config);
       expect(comparison['holdout_trajectory']).toEqual([
-        { iteration: 1, ran: true, ok: false, passed: 3, total: 5, by: { errors: [1, 2], reading: [2, 3] } },
-        { iteration: 2, ran: true, ok: true, passed: 5, total: 5, by: { errors: [2, 2], reading: [3, 3] } },
+        { iteration: 1, ran: true, ok: false, passed: PASSED_RED, total: TOTAL, by: { [CATEGORY]: [PASSED_RED, TOTAL] } },
+        { iteration: 2, ran: true, ok: true, passed: PASSED_GREEN, total: TOTAL, by: { [CATEGORY]: [PASSED_GREEN, TOTAL] } },
       ]);
-      expect(comparison['holdout_final']).toMatchObject({ iteration: 2, ok: true, passed: 5 });
+      expect(comparison['holdout_final']).toMatchObject({ iteration: 2, ok: true, passed: PASSED_GREEN });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('throws away what it writes, so its files reach no seat, no gate-edit guard and no checkpoint', async () => {
+    const { workspace, state_dir, holdout_dir, cleanup } = places();
+    try {
+      // A git-ignored cache, which a change list doesn't show, is thrown away
+      // as surely as a tracked file.
+      writeFileSync(join(workspace, '.gitignore'), '.cache/\n');
+      spawnSync('git', ['add', '-A'], { cwd: workspace });
+      spawnSync('git', ['commit', '-q', '-m', 'ignore the cache'], { cwd: workspace });
+      const config = test_config({
+        workspace,
+        state_dir,
+        holdout: plant_holdout(holdout_dir, { writes: true }),
+        check: 'test -f src/ledger.txt',
+        check_resolved: 'command',
+        git_checkpoints: true,
+        fail_on_gate_edit: true,
+        builder_provider: 'ollama',
+        builder_model: 'qwen3-coder:30b',
+        allow_unsandboxed_builder: true,
+        critic_provider: 'ollama',
+        critic_model: 'qwen3:8b',
+      });
+      let builds = 0;
+      let critiques = 0;
+      const { engine, seen } = watching_engine((call) => {
+        if (call.role === 'builder') {
+          builds += 1;
+          return writes_ledger(workspace, builds);
+        }
+        critiques += 1;
+        return critiques === 1 ? reject_reply('the ledger is still v1', ['v2']) : approve_reply();
+      });
+
+      const result = await run(config, engine);
+
+      // No gate edit was the builder's, so the guard has nothing to block.
+      expect(result.status).toBe('success');
+      expect(exit_code_for_status(result.status)).toBe(0);
+      expect(engine.calls.map(seat)).toEqual(['builder', 'critic', 'builder', 'critic']);
+      expect_unseen(seen);
+      for (const call of engine.calls) expect(prompt_text(call)).not.toContain(SENTINEL);
+      // The build it scored is the builder's, and it wrote over none of it.
+      expect(readFileSync(join(workspace, 'src', 'ledger.txt'), 'utf8')).toBe('balanced v2\n');
+      expect(archived(config, 2)['holdout']).toMatchObject({ ok: true, passed: PASSED_GREEN });
+      expect(archived(config, 1)['changes']).toMatchObject({ gate_edits: [] });
+      expect(archived(config, 2)['changes']).toMatchObject({ gate_edits: [] });
+      // Nothing of it in the build root, ignored paths included, or in any
+      // checkpoint's tree.
+      expect(existsSync(join(workspace, '.cache'))).toBe(false);
+      expect(existsSync(join(workspace, 'test'))).toBe(false);
+      const history = spawnSync('git', ['log', '--all', '--name-only', '--format=%s'], {
+        cwd: workspace,
+        encoding: 'utf8',
+      }).stdout;
+      expect(history).toContain('volley iter 2');
+      expect(history).not.toContain(SENTINEL);
+      expect(history).not.toContain('test/');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('scores the worktree under --worktree, before it is torn down, and reaches no seat there', async () => {
+    const { workspace, state_dir, holdout_dir, cleanup } = places();
+    try {
+      const config = test_config({
+        workspace,
+        state_dir,
+        worktree: true,
+        discard_worktree: true,
+        holdout: plant_holdout(holdout_dir, { writes: true }),
+        check: 'test -f src/ledger.txt',
+        check_resolved: 'command',
+        builder_provider: 'ollama',
+        builder_model: 'qwen3-coder:30b',
+        allow_unsandboxed_builder: true,
+        critic_provider: 'ollama',
+        critic_model: 'qwen3:8b',
+      });
+      const root = worktree_path(workspace);
+      let builds = 0;
+      let critiques = 0;
+      const { engine, seen } = watching_engine((call) => {
+        if (call.role === 'builder') {
+          builds += 1;
+          return writes_ledger(root, builds);
+        }
+        critiques += 1;
+        return critiques === 1 ? reject_reply('the ledger is still v1', ['v2']) : approve_reply();
+      });
+
+      const result = await run(config, engine);
+
+      expect(result.status).toBe('success');
+      expect_unseen(seen);
+      expect(seen.some((text) => text.includes('src/ledger.txt'))).toBe(true);
+      // It read the build in the worktree: red on v1, green on v2.
+      expect(run_summary(config).comparison['holdout_trajectory']).toMatchObject([
+        { iteration: 1, ok: false, passed: PASSED_RED },
+        { iteration: 2, ok: true, passed: PASSED_GREEN },
+      ]);
+      expect(existsSync(root)).toBe(false);
+      expect(existsSync(join(workspace, 'src'))).toBe(false);
     } finally {
       cleanup();
     }
@@ -310,7 +451,7 @@ describe('the hidden holdout', () => {
       expect(result.status).toBe('cost_cap_reached');
       expect(engine.calls.map((call) => call.role)).toEqual(['builder']);
       expect(archived(capped, 1)['check']).toMatchObject({ ran: false });
-      expect(archived(capped, 1)['holdout']).toMatchObject({ ran: true, ok: true, passed: 5 });
+      expect(archived(capped, 1)['holdout']).toMatchObject({ ran: true, ok: true, passed: PASSED_GREEN });
 
       const exhausted = test_config({
         workspace,
@@ -386,8 +527,8 @@ describe('the hidden holdout', () => {
       const result = await run(resumed, second, resume.state);
       expect(result.status).toBe('success');
       expect(run_summary(resumed).comparison['holdout_trajectory']).toMatchObject([
-        { iteration: 1, ok: false, passed: 3 },
-        { iteration: 2, ok: true, passed: 5 },
+        { iteration: 1, ok: false, passed: PASSED_RED },
+        { iteration: 2, ok: true, passed: PASSED_GREEN },
       ]);
     } finally {
       cleanup();

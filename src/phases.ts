@@ -19,7 +19,7 @@ import { builder_rungs } from './config.js';
 import { run_critic } from './critic/run.js';
 import { command_env } from './engine.js';
 import type { CriticStep } from './critic/run.js';
-import { archive_holdout_log, run_holdout } from './holdout.js';
+import { archive_holdout_log, holdout_scratch, score_build } from './holdout.js';
 import { archive_iteration, archive_tester_files, run_result_from_state } from './iteration.js';
 import { climb_reason, rung_for_build, tester_opened } from './loop_state.js';
 import type { Renderer } from './render/renderer.js';
@@ -541,35 +541,27 @@ export async function critique_phase(
   return critiqued;
 }
 
-/** `holdout`: the hidden holdout over the build root, after an iteration
- * that built, whatever its check and critic said, and before `record` and any
- * worktree teardown. It runs with the check's environment plus
- * `VOLLEY_BUILD_ROOT`. Its raw output goes to the iteration's archive in the
- * state directory and its result to the carry state, which no prompt reads;
- * the operator gets one line on stderr, and a warning if it left files where a
- * seat would find them. It emits no progress event, so nothing of it reaches
- * a stream a host shows. */
+/** `holdout`: the hidden holdout over the build, after an iteration that
+ * built, whatever its check and critic said, and before `record` and any
+ * worktree teardown. It runs in a throwaway copy of the build root, with the
+ * check's environment plus `VOLLEY_BUILD_ROOT`, so nothing it writes reaches
+ * a seat, a change list, the gate-edit guard or a checkpoint. Its raw output
+ * goes to the iteration's archive in the state directory and its result to
+ * the carry state, which no prompt reads; the operator gets one line on
+ * stderr. It emits no progress event, so nothing of it reaches a stream a
+ * host shows. */
 export async function holdout_phase(deps: PhaseDeps, s: LoopState, ctx: RunContext): Promise<LoopState> {
   const { config, renderer } = deps;
   if (config.holdout === null) return s;
-  const root = build_root(config.workspace, config.worktree);
-  const before = snapshot_changes(change_options(deps, root));
-  const run = await run_holdout({
+  const run = await score_build({
     command: config.holdout,
-    build_root: resolve(root),
+    build_root: resolve(build_root(config.workspace, config.worktree)),
+    scratch: holdout_scratch(config),
     env: deps.check?.env ?? command_env(process.env),
     abort: ctx.abort,
   });
   const log = archive_holdout_log(config, s.iteration, run.log);
   renderer.info(`${run.line}; output in ${log}`);
-  const written = tester_written(change_options(deps, root), before).changes?.files ?? [];
-  if (written.length > 0) {
-    renderer.warn(
-      `the holdout changed ${String(written.length)} file(s) in the build root, where the seats ` +
-        `would read them: ${written.map((file) => file.path).join(', ')}. Have it write outside ` +
-        'the build root.',
-    );
-  }
   return { ...s, holdout: run.result };
 }
 

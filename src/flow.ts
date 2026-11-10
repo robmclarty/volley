@@ -51,7 +51,7 @@
  *   │  │                 └─ pipe                mark the verdict degraded
  *   │  │                    └─ critic_toolless  model call judging from the check output and a file list
  *   │  ├─ score                                 branch: did this iteration build, with --holdout set?
- *   │  │  ├─ then  holdout                      run the hidden holdout in the build root and archive its output; no seat sees either
+ *   │  │  ├─ then  holdout                      run the hidden holdout in a copy of the build root and archive its output; no seat sees either
  *   │  │  └─ else  no_holdout                   nothing to score this iteration
  *   │  └─ record                                archive the iteration and rewrite the run summary
  *   └─ guard  gate                              stop on approval over a green check, the cost cap, a gate edit, or a green check before any build
@@ -229,7 +229,7 @@ function score_step(deps: PhaseDeps): Step<LoopState, LoopState> {
     when: (s: LoopState) => holdout_due(deps.config, s),
     // oxlint-disable-next-line unicorn/no-thenable
     then: step('holdout', (s: LoopState, ctx) => holdout_phase(deps, s, ctx), {
-      description: 'run the hidden holdout in the build root and archive its output; no seat sees either',
+      description: 'run the hidden holdout in a copy of the build root and archive its output; no seat sees either',
     }),
     otherwise: step('no_holdout', (s: LoopState) => s, { description: 'nothing to score this iteration' }),
   });

@@ -224,24 +224,31 @@ tester. It measures, and never gates.
   archived, and before a `--worktree` run's worktree is torn down. An iteration
   the tester ended before any build has nothing to score, and an iteration the
   run ended inside, on an error or an interrupt, isn't scored.
-- **How it runs.** `sh -c <command>` in the build root (the worktree under
-  `--worktree`), with the check's environment, volley's own less the seats'
-  keys, plus `VOLLEY_BUILD_ROOT`, the build root's absolute path. Exit 0 is a
-  pass. If the last non-empty line of its stdout is a JSON object with numeric
-  `passed` and `total`, and optionally `by`, a map of category to
-  `[passed, total]`, that's its score:
+- **How it runs.** `sh -c <command>` in a throwaway copy of the build root
+  (the worktree under `--worktree`), git state and git-ignored files
+  included, made in the run's state directory and removed when it ends, with
+  the check's environment, volley's own less the seats' keys, plus
+  `VOLLEY_BUILD_ROOT`, the copy's absolute path, which is also its working
+  directory. Files are cloned where the filesystem can (APFS, Btrfs, XFS) and
+  copied in full where it can't, so a large build root costs a copy per
+  scored iteration. Exit 0 is a pass. If the last non-empty line of its stdout
+  is a JSON object with numeric `passed` and `total`, and optionally `by`, a
+  map of category to `[passed, total]`, that's its score:
 
   ```json
   {"passed": 212, "total": 240, "by": {"errors": [40, 48], "reading": [31, 32]}}
   ```
 
-- **It can't end a run.** One that can't start, or runs longer than 20 minutes,
-  is recorded as run and failed (`ok: false`, no score), and the run goes on. A
-  stop (Ctrl-C) stops it with the run.
+- **It can't end a run.** One that can't start, can't have its copy made, or
+  runs longer than 20 minutes, is recorded as run and failed (`ok: false`, no
+  score), and the run goes on. A stop (Ctrl-C) stops it with the run.
 - **It changes nothing.** Its result never changes the run's status or exit
   code. Nothing of it, not the command, its files, its output or its score, goes
   into a prompt, the critic's feedback, a tool result, the workspace, or a
-  progress event. You get one line on stderr each time it runs, such as
+  progress event. Whatever it writes lands in the copy and goes with it, so a
+  cache, a results file or a test it leaves behind never shows up in the
+  builder's changes, the gate-edit guard or a `--git` checkpoint. You get one
+  line on stderr each time it runs, such as
   `holdout: 212/240 passed (exit 1, 3.2s); output in <path>`, unless `--json`
   silences it.
 - **What's recorded.** Each iteration's `summary.json` carries `holdout`,
@@ -251,27 +258,42 @@ tester. It measures, and never gates.
   `comparison.holdout_trajectory`, each scored iteration's result in order, and
   `comparison.holdout_final`, the last iteration's, or null when the last
   iteration wasn't scored. A resumed run keeps scoring with the command it
-  recorded.
+  recorded, and `--trust-config` names that command before it resumes.
 - **Kept out of the workspace.** Every seat can read the workspace, so the
-  holdout's files go elsewhere. Before any spend, volley refuses a holdout
-  (exit 5) when the run's state directory is inside the workspace, or when a
-  word of the command names an existing path inside it: a word taken as
-  written (`~` as your home), or resolved against the working directory or the
-  workspace, that is a file there, or, for a word with a `/` in it, a file or a
-  directory. A bare word such as `test` never counts as a directory, and the
-  workspace itself may be named. Reach the build through `$VOLLEY_BUILD_ROOT` or
-  the working directory. If the holdout changes files in a git build root,
-  volley warns with their paths, since the seats would read them next: have it
-  write to a temp directory.
+  holdout's files go elsewhere, named by a path outside it. Before any spend,
+  volley refuses a holdout (exit 5) when the run's state directory is inside
+  the workspace, or when the command names an existing file or directory
+  inside it. It reads the command as `sh` would: words split on whitespace and
+  on `; & | ( ) < >`, quotes honoured, `$NAME` filled in from volley's
+  environment. Each word, the value after an `=` in it, and each path that
+  starts inside it (`/`, `~/`, `./`, `../`, as in code handed to `python3 -c`)
+  is taken as written when absolute, else against the working directory and
+  against the workspace. The workspace itself may be named, and two kinds of
+  bare word aren't read as paths: the program a command runs (`test` in
+  `test -f …`), and the script or task after `npm`, `pnpm`, `yarn`, `bun`,
+  `deno`, `make`, `just`, `cargo` or `go` (`npm test`). So `pytest holdout`
+  is refused when the workspace has a `holdout/`; write the holdout's own
+  path. Reach the build through `$VOLLEY_BUILD_ROOT` or the working directory:
+  a word through `$VOLLEY_BUILD_ROOT` names the build and isn't checked.
+- **Checked before any spend.** A program that isn't on PATH, or a program or
+  an interpreter's script (`node /path/holdout.mjs`) given by an absolute path
+  that doesn't exist, is refused too (exit 5), since every iteration would
+  record a failed holdout with no score. A relative script isn't judged, since
+  the build may yet make it, and neither is a command with a loop, a `case`
+  or a function in it.
 - **Limits.** Hidden means volley never hands it to a seat. A seat with a shell,
   or the Claude CLI's own file tools, that goes looking can still read files
   elsewhere on the machine, so keep the holdout where the task gives no hint of
-  it, and read the trajectory for a seat reaching for it. Under the
-  [sandbox](#local-builder) it runs inside the container, beside the builder's
-  shell, so it must be mounted in there and isn't hidden at all. Files it
-  writes under a git-ignored path in the build root go unreported. The command
-  words that hold a `$` or a backquote aren't checked, since they can't be read
-  before they run. `volley critique`, `volley acp` and protocol mode refuse it.
+  it, and read the trajectory for a seat reaching for it. The path check reads
+  what the command says, so it catches a holdout left in the workspace by
+  mistake, not one a script reaches by a path it builds itself. Under the
+  [sandbox](#local-builder) it's refused, since the holdout would sit in the
+  container beside the builder's shell, and the builder can read and rewrite
+  the run's state, score and all. A holdout that writes by absolute path to the
+  real build root, or through a link the copy keeps pointing there, writes
+  past the copy; under `--worktree`, the copy shares the worktree's git index
+  and refs, so one that changes git state changes the real one. `volley
+  critique`, `volley acp` and protocol mode refuse it.
 
 ### The flow
 
@@ -311,7 +333,7 @@ volley                                      loop: one round per iteration, up to
 │  │                 └─ pipe                mark the verdict degraded
 │  │                    └─ critic_toolless  model call judging from the check output and a file list
 │  ├─ score                                 branch: did this iteration build, with --holdout set?
-│  │  ├─ then  holdout                      run the hidden holdout in the build root and archive its output; no seat sees either
+│  │  ├─ then  holdout                      run the hidden holdout in a copy of the build root and archive its output; no seat sees either
 │  │  └─ else  no_holdout                   nothing to score this iteration
 │  └─ record                                archive the iteration and rewrite the run summary
 └─ guard  gate                              stop on approval over a green check, the cost cap, a gate edit, or a green check before any build
@@ -387,7 +409,7 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--workspace` | (required) | Workspace directory. Must exist and be writable. |
 | `--criteria` | (required) | Acceptance criteria. Literal string or `@path`. |
 | `--check` | `auto` | `auto` (checkride if detected, else none), `none`, or a shell command. |
-| `--holdout` | none | A hidden check: a command run in the build root after every iteration that built, scored and recorded with the run, while its command, files, output and result reach no seat and never change the run's status or exit code. Its files must sit outside the workspace, and so must the run's state (see [The hidden holdout](#the-hidden-holdout)). Or `holdout` in a config file. |
+| `--holdout` | none | A hidden check: a command run over a throwaway copy of the build root after every iteration that built, scored and recorded with the run, while its command, files, output and result reach no seat and never change the run's status or exit code. Its files must sit outside the workspace, and so must the run's state (see [The hidden holdout](#the-hidden-holdout)). Or `holdout` in a config file. |
 | `--builder-model` | `opus` | `opus`/`sonnet`/`haiku` or a full model id. |
 | `--builder-provider` | `claude_cli` | `claude_cli`, `ollama`, `lmstudio`, or `openrouter` (see [Local builder](#local-builder) and [OpenRouter](#openrouter)). |
 | `--builder-url` | the provider's env var | The builder's model server base URL, for `ollama`, `lmstudio`, or `openrouter` only. Lets the builder and critic run on different machines with the same provider (see [Seats on different machines](#seats-on-different-machines)). |
