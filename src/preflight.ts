@@ -59,6 +59,7 @@ import { writable_gate_patterns } from './tester/tools.js';
 import { command_env, create_volley_engine, seat_base_url, takes_seat_url } from './engine.js';
 import type { Engine } from './engine.js';
 import { EXIT_CONFIG_ERROR, EXIT_SUCCESS } from './exit_codes.js';
+import { escaped } from './render/format.js';
 import type { Renderer } from './render/renderer.js';
 import type { BuilderProvider, CriticProvider, ResolvedConfig } from './types.js';
 import { run_state_dir } from './workspace.js';
@@ -282,7 +283,8 @@ function seat_line(
 /** The builder's ladder, one line a rung, when the run set one: each rung as
  * `--ladder` names it, with the model and effort it runs at, so a rung's model
  * is named where the builder's is. Every rung is on the builder's provider and
- * endpoint, which the builder's line names and the endpoint probe reaches. */
+ * endpoint, which the builder's line names and the endpoint probe reaches.
+ * A resumed run's rungs come from its config.json, so their text is escaped. */
 function report_ladder(config: ResolvedConfig, renderer: Renderer): void {
   const rungs = builder_rungs(config);
   if (rungs === null) return;
@@ -291,8 +293,8 @@ function report_ladder(config: ResolvedConfig, renderer: Renderer): void {
     const effort = rung.effort === null ? "the provider's" : `${rung.effort}${ignored}`;
     const top = index === rungs.length - 1 ? '; the top rung, repeating' : '';
     renderer.info(
-      `builder rung ${String(index + 1)}: ${ladder_rung_text(rung)} ` +
-        `(model: ${rung.model ?? config.builder_model}, effort: ${effort}${top})`,
+      `builder rung ${String(index + 1)}: ${escaped(ladder_rung_text(rung))} ` +
+        `(model: ${rung.model === null ? config.builder_model : escaped(rung.model)}, effort: ${effort}${top})`,
     );
   }
 }

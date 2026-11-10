@@ -1361,6 +1361,9 @@ describe('resolve_config: the model and effort ladder', () => {
         ['haiku@', 'got: '],
         ['@high', 'rung @high names no model before the @'],
         [',', '--ladder (ladder) / VOLLEY_LADDER names no rung'],
+        ['High', "rung High reads as a model, but it's the effort high in another case"],
+        ['haiku,MAX', "rung MAX reads as a model, but it's the effort max in another case"],
+        ['None', "rung None reads as a model, but it's the effort none in another case"],
       ];
       for (const [ladder, message] of refused) {
         const raw = merge_flags(base(workspace), { ladder });
@@ -1372,6 +1375,9 @@ describe('resolve_config: the model and effort ladder', () => {
           expect((err as Error).message).toContain(message);
         }
       }
+      expect(resolve_config(merge_flags(base(workspace), { ladder: 'High@high' }), { env: {} }).ladder).toEqual([
+        { model: 'High', effort: 'high' },
+      ]);
       expect(() => resolve_config({ ...base(workspace), ladder: [] }, { env: {} })).toThrow('names no rung');
       expect(() => resolve_config({ ...base(workspace), ladder: 3 as never }, { env: {} })).toThrow(
         'must be a list of rungs; got a number',
@@ -1985,6 +1991,23 @@ describe('warn_flat_ladder', () => {
       expect(efforts.match(/warning:/g)).toHaveLength(1);
       expect(capture(local('qwen3:8b,qwen3:32b@high'))).toBe('');
       expect(capture(local('low,qwen3:32b'))).toBe('');
+      const own = (ladder: string) =>
+        resolve_config(
+          merge_flags(
+            {
+              ...base(workspace),
+              builder_provider: 'ollama',
+              builder_model: 'qwen3:32b',
+              allow_unsandboxed_builder: true,
+            },
+            { ladder },
+          ),
+          { env: {} },
+        );
+      for (const ladder of ['qwen3:32b@low,qwen3:32b@high', 'low,qwen3:32b@high']) {
+        expect(capture(own(ladder)), ladder).toContain(`--ladder ${ladder}: the ollama provider ignores effort`);
+      }
+      expect(capture(own('qwen3:8b@low,high'))).toBe('');
       const claude = resolve_config(merge_flags(base(workspace), { ladder: 'low,high' }), { env: {} });
       expect(capture(claude)).toBe('');
     } finally {

@@ -442,7 +442,9 @@ describe("volley resume and a config this machine didn't sign", () => {
       const config_path = join(root, 'tampered', 'config.json');
       const planted = join(workspace, 'pwned');
       const check = `touch ${planted}; true \u001b[2K\rcheck: pnpm test`;
-      writeFileSync(config_path, `${JSON.stringify({ ...read_json(config_path), check }, null, 2)}\n`);
+      // And a ladder, whose rung's model the run builds on, carrying an escape.
+      const ladder = [{ model: 'vendor/builder-model\u001b[2K', effort: null }];
+      writeFileSync(config_path, `${JSON.stringify({ ...read_json(config_path), check, ladder }, null, 2)}\n`);
 
       const refused = await run_cli(['resume', 'tampered', '--state-dir', root, '--json']);
       expect(refused.status).toBe(EXIT_CONFIG_ERROR);
@@ -460,6 +462,8 @@ describe("volley resume and a config this machine didn't sign", () => {
         "resuming on a config volley on this machine didn't sign (--trust-config): check " +
           `"touch ${planted}; true \\u001b[2K\\rcheck: pnpm test"`,
       );
+      expect(trusted.stderr).toContain(', ladder "vendor/builder-model\\u001b[2K"');
+      expect(trusted.stderr).toContain('rung vendor/builder-model\\u{1b}[2K\n');
       expect(trusted.stderr).not.toContain('\u001b');
       expect(trusted.stderr).not.toContain('\r');
       expect(existsSync(planted)).toBe(true);

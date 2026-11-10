@@ -104,6 +104,12 @@ describe('renderer', () => {
     );
   });
 
+  it("escapes a rung model's control characters, which a resumed config.json can carry", () => {
+    const { renderer, output } = capture('quiet');
+    renderer.rung(2, { model: 'evil\u001b[2J\nmodel', effort: 'high' }, 'check_failed');
+    expect(output()).toBe('  [iter 2] rung evil\\u{1b}[2J\\u{a}model@high (climbed: check_failed)\n');
+  });
+
   it('json mode emits nothing except errors', () => {
     const { renderer, output } = capture('json');
     for (const chunk of CHUNKS) renderer.builder_chunk(chunk);

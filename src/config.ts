@@ -370,7 +370,8 @@ const LADDER: EffortSetting = {
 /** One `--ladder` rung from its text: `model@effort`, or a bare token, which
  * is an effort when it names one of the five and a model otherwise. A bare
  * `none` is refused rather than read as a model of that name, since it's
- * fascicle's effort level and the likeliest to be meant as one. */
+ * fascicle's effort level and the likeliest to be meant as one, and so is an
+ * effort in another case. */
 function ladder_rung(value: unknown): LadderRung {
   if (typeof value !== 'string') {
     throw config_error(
@@ -381,9 +382,9 @@ function ladder_rung(value: unknown): LadderRung {
   const at = text.lastIndexOf('@');
   if (at === -1) {
     if (text === 'none') return { model: null, effort: effort_rung(text, LADDER) };
-    return (EFFORT_RUNGS as ReadonlyArray<string>).includes(text)
-      ? { model: null, effort: text as EffortRung }
-      : { model: text, effort: null };
+    if ((EFFORT_RUNGS as ReadonlyArray<string>).includes(text)) return { model: null, effort: text as EffortRung };
+    refuse_effort_lookalike(text);
+    return { model: text, effort: null };
   }
   const model = text.slice(0, at).trim();
   if (model.length === 0) {
@@ -393,6 +394,20 @@ function ladder_rung(value: unknown): LadderRung {
     );
   }
   return { model, effort: effort_rung(text.slice(at + 1), LADDER) };
+}
+
+/** A bare rung that is an effort but for its case (`High`, `MAX`, `None`) is
+ * refused rather than read as a model of that name, which would fail only at
+ * its build, after the rungs below it had spent (P1). A model named so is
+ * still given as `model@effort`. */
+function refuse_effort_lookalike(text: string): void {
+  const folded = text.toLowerCase();
+  if (folded !== 'none' && !(EFFORT_RUNGS as ReadonlyArray<string>).includes(folded)) return;
+  throw config_error(
+    `${LADDER.flag} (${LADDER.field}) / ${LADDER.env_var} rung ${text} reads as a model, but it's the ` +
+      `effort ${folded} in another case: efforts are lowercase (${EFFORT_RUNGS.join(', ')}), so write ` +
+      `${folded}, or ${text}@<effort> for a model of that name`,
+  );
 }
 
 /** A rung as `--ladder` takes it: `model@effort`, the model alone, or the

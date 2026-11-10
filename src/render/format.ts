@@ -66,7 +66,14 @@ const UNSAFE_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
  * quoting escapes the C0 controls, the quote, and the backslash; the rest are
  * written as `\u{…}`. */
 export function shown(value: string): string {
-  return JSON.stringify(value).replace(
+  return escaped(JSON.stringify(value));
+}
+
+/** A value from a file volley can't vouch for, unquoted, where a line names
+ * it in place (a resumed run's rung): every character that could redraw or
+ * reorder the line written as `\u{…}`, the rest as given. */
+export function escaped(value: string): string {
+  return value.replace(
     UNSAFE_CHARACTERS,
     (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`,
   );
@@ -74,9 +81,10 @@ export function shown(value: string): string {
 
 /** The rung a build runs at, as `--ladder` names it, and why it's above the
  * last build's when it is: `rung medium (climbed: check_failed)`, or
- * `rung sonnet@high (climbed: check_failed)` for a rung that names a model. */
+ * `rung sonnet@high (climbed: check_failed)` for a rung that names a model.
+ * A resumed run's rungs come from its config.json, so the text is escaped. */
 export function format_rung(rung: LadderRung, climbed: ClimbReason | null): string {
-  return `rung ${ladder_rung_text(rung)}${climbed === null ? '' : ` (climbed: ${climbed})`}`;
+  return `rung ${escaped(ladder_rung_text(rung))}${climbed === null ? '' : ` (climbed: ${climbed})`}`;
 }
 
 export function format_usd(value: number | null): string {

@@ -13,6 +13,7 @@ import { ACP_MAX_ITERATIONS, acp_base_config, acp_serve_config } from './acp.js'
 import {
   DEFAULT_CHECK,
   DEFAULT_SANDBOX_IMAGE,
+  builder_rungs,
   ignores_effort,
   ladder_rung_text,
   load_config_file,
@@ -33,7 +34,7 @@ import {
 import { run_critique, run_volley } from './orchestrator.js';
 import { preflight } from './preflight.js';
 import { process_io, RUN_PROTOCOL, serve_protocol } from './protocol/index.js';
-import { colors_enabled, shown } from './render/format.js';
+import { colors_enabled, escaped, shown } from './render/format.js';
 import { create_renderer } from './render/renderer.js';
 import type { Renderer, RenderMode } from './render/renderer.js';
 import { config_error, error_kind } from './types.js';
@@ -238,12 +239,12 @@ export function warn_unsandboxed_builder(config: ResolvedConfig, renderer: Rende
 }
 
 /** One warning when a ladder is set on a builder whose provider drops effort
- * (ollama, lmstudio) and no rung names a model: every build there runs at the
- * same effort on the same model, so the ladder is flat, and the run goes on
- * rather than refusing a setting that does no harm. A rung that names a model
- * still climbs there. */
+ * (ollama, lmstudio) and every rung builds on one model, its own or the
+ * builder's: every build there runs at the same effort on the same model, so
+ * the ladder is flat, and the run goes on rather than refusing a setting that
+ * does no harm. A ladder that changes model still climbs there. */
 export function warn_flat_ladder(config: ResolvedConfig, renderer: Renderer): void {
-  const flag = effort_only_ladder(config);
+  const flag = one_model_ladder(config);
   if (flag !== null && ignores_effort(config.builder_provider)) {
     renderer.warn(
       `${flag}: the ${config.builder_provider} provider ` +
@@ -252,12 +253,33 @@ export function warn_flat_ladder(config: ResolvedConfig, renderer: Renderer): vo
   }
 }
 
-/** The run's ladder as its flag was given, when no rung names a model, else
- * null: no ladder, or one that changes model. */
-function effort_only_ladder(config: ResolvedConfig): string | null {
+/** The run's ladder as its flag was given, when every rung builds on one
+ * model (a rung's own, else `builder_model`), else null: no ladder, or one
+ * that changes model. */
+function one_model_ladder(config: ResolvedConfig): string | null {
   if (config.effort_ladder !== null) return `--effort-ladder ${config.effort_ladder.join(',')}`;
-  if (config.ladder === null || config.ladder.some((rung) => rung.model !== null)) return null;
-  return `--ladder ${config.ladder.map(ladder_rung_text).join(',')}`;
+  if (config.ladder === null) return null;
+  const models = new Set(config.ladder.map((rung) => rung.model ?? config.builder_model));
+  if (models.size > 1) return null;
+  return `--ladder ${escaped(config.ladder.map(ladder_rung_text).join(','))}`;
+}
+
+/** A matrix sweeps the builder's model with `--builders`, and each pairing
+ * runs on the base config, so a base whose ladder names a model would build
+ * every pairing on the rung's model while the table names the pairing's:
+ * refused before any seat spends (P1). An effort-only ladder climbs on each
+ * pairing's model and is kept, and with no `--builders` (arms alone) there is
+ * no swept model to override. An arm's own ladder is the arm's treatment and is
+ * not refused: arms are laid over the base and never reach a pairing. */
+export function refuse_model_ladder_sweep(config: ResolvedConfig, builders: readonly string[]): void {
+  if (builders.length === 0) return;
+  const named = config.ladder?.find((rung) => rung.model !== null);
+  if (named === undefined) return;
+  throw config_error(
+    `volley matrix sweeps the builder's model with --builders, but the base config's ladder (ladder) ` +
+      `rung ${shown(ladder_rung_text(named))} names a model, which every seat would build on instead: ` +
+      'give the base config effort-only rungs, or run the model ladder with volley run',
+  );
 }
 
 /** The critic seat's options: its model, provider, and URL. `required` marks
@@ -397,8 +419,16 @@ function warn_trusted_config(config: ResolvedConfig, renderer: Renderer): void {
     `resuming on a config volley on this machine didn't sign (--trust-config): check ` +
       `${shown(config.check)} (resolved: ${config.check_resolved}), builder ` +
       `${config.builder_provider} ${shown(config.builder_model)} (${config.builder_permission_mode}), ` +
-      `critic ${config.critic_provider} ${shown(config.critic_model)}, workspace ${shown(config.workspace)}`,
+      `critic ${config.critic_provider} ${shown(config.critic_model)}, workspace ${shown(config.workspace)}` +
+      trusted_ladder(config),
   );
+}
+
+/** The builder's ladder for `warn_trusted_config`, as `--ladder` names it,
+ * since a rung's model is a model the run builds on; empty with no ladder. */
+function trusted_ladder(config: ResolvedConfig): string {
+  const rungs = builder_rungs(config);
+  return rungs === null ? '' : `, ladder ${shown(rungs.map(ladder_rung_text).join(','))}`;
 }
 
 /** A flag's value as typed. cac reads an all-digit value as a number, which
@@ -647,6 +677,7 @@ async function main(argv: string[]): Promise<number> {
       // output. Matches what `default_run_combo` resolves per seat.
       const base_config = resolve_config({ ...merged, worktree: true, discard_worktree: true });
       const renderer = make_renderer(base_config, '<run id>');
+      refuse_model_ladder_sweep(base_config, builders);
       // An arm can turn on what the base did not (an unsandboxed builder, a
       // flat ladder), so each arm is warned about on its own resolved config;
       // a warning the base already gave is not repeated. The base is warned

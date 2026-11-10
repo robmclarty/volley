@@ -3,13 +3,13 @@
  * with `--dry-run` so nothing past config resolution and preflight runs.
  */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { EXIT_CONFIG_ERROR, EXIT_SUCCESS } from '../../src/exit_codes.js';
-import { temp_workspace } from '../helpers/harness.js';
+import { temp_git_workspace, temp_workspace } from '../helpers/harness.js';
 
 const CLI = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 
@@ -131,6 +131,32 @@ describe('volley --ladder', () => {
     const { status, stderr } = dry_run(['--ladder', 'haiku,opus', '--effort-ladder', 'low,high']);
     expect(status).toBe(EXIT_CONFIG_ERROR);
     expect(stderr).toContain('set one ladder, not both');
+  });
+
+  it("refuses a base config's model ladder under volley matrix, which sweeps the model, before any seat", () => {
+    const { workspace, cleanup } = temp_git_workspace();
+    try {
+      const config_path = join(workspace, 'volley.config.mjs');
+      const config = (ladder: string[]) =>
+        writeFileSync(
+          config_path,
+          `export default ${JSON.stringify({ prompt: 'p', workspace, criteria: 'c', check: 'none', ladder })};\n`,
+        );
+      config(['low', 'sonnet@high']);
+      const result = spawnSync(
+        process.execPath,
+        ['--import', 'tsx', CLI, 'matrix', '--config', config_path, '--builders', 'a,b', '--critics', 'c'],
+        { encoding: 'utf8', env: child_env({}) },
+      );
+      expect(result.status).toBe(EXIT_CONFIG_ERROR);
+      expect(result.stderr).toContain(
+        `volley matrix sweeps the builder's model with --builders, but the base config's ladder (ladder) ` +
+          'rung "sonnet@high" names a model',
+      );
+      expect(existsSync(join(workspace, '.volley-matrix'))).toBe(false);
+    } finally {
+      cleanup();
+    }
   });
 });
 

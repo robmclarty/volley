@@ -285,6 +285,12 @@ describe('the effort ladder in the summaries', () => {
         true,
       ],
       ['an archive older than the rung model', [{ rung: 'low' }, { rung: 'low' }], [null, null], true],
+      [
+        "a rung naming the builder's own model, beside a bare effort at the same effort",
+        [{ rung: 'high' }, { rung: 'high', rung_model: 'opus' }],
+        [null, 'opus'],
+        true,
+      ],
     ];
     for (const [name, archives, models, flat] of cases) {
       const { workspace, cleanup } = temp_workspace();

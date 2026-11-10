@@ -238,13 +238,14 @@ function archived_rung_model(archive: IterationArchive): string | null {
   return typeof archive.rung_model === 'string' ? archive.rung_model : null;
 }
 
-/** Whether every build ran on one model at one effort: each build's rung
- * model, and its effort or the provider's own where the provider ignored it,
- * taking one value across the run. */
-function ladder_flat(archives: IterationArchive[]): boolean {
+/** Whether every build ran on one model at one effort: each build's model,
+ * its rung's or else `builder_model`, so a rung naming the builder's own model
+ * is no climb, and its effort or the provider's own where the provider ignored
+ * it, taking one value across the run. */
+function ladder_flat(archives: IterationArchive[], builder_model: string): boolean {
   const rungs = archives.map((archive) =>
     JSON.stringify([
-      archived_rung_model(archive),
+      archived_rung_model(archive) ?? builder_model,
       archive.effort_ignored === true ? 'ignored' : archived_rung(archive),
     ]),
   );
@@ -348,10 +349,10 @@ export function build_run_summary(config: ResolvedConfig, result: RunResult): Ru
       rung_models:
         config.mode === 'critique'
           ? []
-          : archives.map((archive) => (typeof archive.rung_model === 'string' ? archive.rung_model : null)),
+          : archives.map(archived_rung_model),
       holdout_trajectory: holdout_points,
       holdout_final: holdout_final(archives, holdout_points),
-      ladder_flat: config.mode === 'critique' || ladder_flat(archives),
+      ladder_flat: config.mode === 'critique' || ladder_flat(archives, config.builder_model),
     },
   };
 }
