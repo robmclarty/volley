@@ -292,10 +292,25 @@ function climb(config: ResolvedConfig, s: LoopState, next: LoopState): LoopState
 /** `baseline`: with the tester on, iteration 1 opens with the check, once,
  * before the tester writes anything, so its red check after can be read
  * against what the gate said before it. It costs no tokens. It's recorded
- * apart from the check after the build, and its result goes to no seat. */
-export async function baseline_phase(deps: PhaseDeps, s: LoopState, ctx: RunContext): Promise<LoopState> {
+ * apart from the check after the build, and its result goes to no seat. A run
+ * resumed before iteration 1 finished runs no baseline: an earlier attempt's
+ * test, or its build, may be in the build root already, so a check now isn't
+ * one from before the tester, and no `tester_proof` is recorded. */
+export async function baseline_phase(
+  deps: PhaseDeps,
+  s: LoopState,
+  ctx: RunContext,
+  resumed = false,
+): Promise<LoopState> {
   const next = next_iteration(s);
   emit(ctx, { volley: 'test_start', round: next.iteration });
+  if (resumed) {
+    deps.renderer.warn(
+      'resumed before iteration 1 finished: an earlier attempt may have written to the build root ' +
+        'already, so no baseline check runs and no tester_proof is recorded',
+    );
+    return { ...next, baseline_check: null };
+  }
   const checked = await check_phase(deps, next, ctx);
   const result = checked.check;
   deps.renderer.info(

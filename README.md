@@ -205,7 +205,10 @@ with the test already in place. It's off by default.
   builds. A command check is one slot, so over a red baseline it always reads
   `baseline_red`. The baseline is a check, not a seat: it costs no tokens,
   nothing of it reaches a prompt, and under `volley acp` it asks before it
-  runs, as every check does.
+  runs, as every check does. A run resumed before iteration 1 finished runs
+  no baseline and records no proof, with one warning: an earlier attempt may
+  have written to the build root already, so a check then isn't one from
+  before the tester.
 - **Its test is its own.** Each file the tester wrote is hashed after it runs.
   A build that leaves one at that hash isn't reported as a gate edit there, and
   a build that changes it is, as any gate edit is. Under `--git`, a
@@ -1602,8 +1605,8 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   `tester` (its session, as `builder` and `critic` are), `baseline_check` (the
   check run once before it), `tester_check` (the check run right after it,
   which must fail), `tester_proof` (`newly_red`, `baseline_red`, or null when
-  that check passed or didn't run), and `tester_changes` (what it wrote,
-  measured as `changes` is); every other iteration has them null. The run's
+  that check passed or didn't run, or on a resume before iteration 1
+  finished), and `tester_changes` (what it wrote, measured as `changes` is); every other iteration has them null. The run's
   `comparison.tester_proof` reads the proof back. Every iteration carries `tester_hashes`,
   each file the tester wrote by its content hash after it ran: a build that
   leaves one at that hash isn't counted as a gate edit there, and one that

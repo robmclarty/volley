@@ -53,6 +53,22 @@ writeFileSync('.check/summary.json', JSON.stringify(summary));
 process.stdout.write(JSON.stringify(summary));
 `;
 
+/** A stand-in checkride with two slots: `lint` fails while LINT_RED exists,
+ * and `test` fails while the tester's `new.test.txt` exists without the
+ * build's `work.txt`. */
+const TWO_SLOT_CHECKRIDE = `#!/usr/bin/env node
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+const lint = !existsSync('LINT_RED');
+const test = !existsSync('new.test.txt') || existsSync('work.txt');
+mkdirSync('.check', { recursive: true });
+const slot = (name, ok) => ({ name, adapter: name, description: name, ok, exit_code: ok ? 0 : 1, duration_ms: 1 });
+const checks = [slot('lint', lint), slot('test', test)];
+const summary = { schema_version: 1, timestamp: new Date().toISOString(), ok: lint && test, total_duration_ms: 2, checks };
+writeFileSync('.check/summary.json', JSON.stringify(summary, null, 2));
+process.stdout.write(JSON.stringify(summary));
+process.exit(lint && test ? 0 : 1);
+`;
+
 function install_checkride(workspace: string, script: string): void {
   writeFileSync(
     join(workspace, 'package.json'),
@@ -291,6 +307,62 @@ describe('the check under a caller\'s gate', () => {
     expect(result.status).toBe('budget_exhausted');
     expect(critic_prompt).toContain('result: FAILED');
     expect(critic_prompt).toContain(CHECK_REJECTED);
+  });
+
+  it("proves the tester's test newly red by a slot that passed in the baseline and fails after it", async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      install_checkride(workspace, TWO_SLOT_CHECKRIDE);
+      // The gate is red before the tester, on lint alone.
+      writeFileSync(join(workspace, 'LINT_RED'), 'lint fails while this exists\n');
+      const config = test_config({
+        workspace,
+        check: 'auto',
+        check_resolved: 'checkride',
+        tester: true,
+        max_iterations: 1,
+      });
+      const engine = mock_engine((call) => {
+        const system = typeof call.opts.system === 'string' ? call.opts.system : '';
+        if (system.includes('You are the tester')) {
+          return {
+            content: 'wrote new.test.txt',
+            cost_usd: 0.1,
+            effect: () => writeFileSync(join(workspace, 'new.test.txt'), 'the widget spins\n'),
+          };
+        }
+        if (call.role === 'builder') {
+          return {
+            content: 'did the work',
+            cost_usd: 0.1,
+            effect: () => {
+              writeFileSync(join(workspace, 'work.txt'), 'spins\n');
+              rmSync(join(workspace, 'LINT_RED'), { force: true });
+            },
+          };
+        }
+        return approve_reply();
+      });
+
+      const result = await run_volley(config, {
+        renderer: silent_renderer(),
+        engine,
+        install_signal_handlers: false,
+      });
+      expect(result.status).toBe('success');
+      const first = JSON.parse(
+        readFileSync(join(workspace, '.volley', 'iterations', '001', 'summary.json'), 'utf8'),
+      ) as Record<string, unknown>;
+      expect(first['baseline_check']).toMatchObject({ ran: true, runner: 'checkride', ok: false, failing_slots: ['lint'] });
+      expect(first['tester_check']).toMatchObject({ ran: true, ok: false, failing_slots: ['lint', 'test'] });
+      expect(first['tester_proof']).toBe('newly_red');
+      const summary = JSON.parse(readFileSync(join(workspace, '.volley', 'summary.json'), 'utf8')) as {
+        comparison: { tester_proof: unknown };
+      };
+      expect(summary.comparison.tester_proof).toBe('newly_red');
+    } finally {
+      cleanup();
+    }
   });
 
   it('ends the run as stopped, not as a rejected check, when it is stopped while it asks', async () => {

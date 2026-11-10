@@ -381,6 +381,40 @@ describe('the tester seat', () => {
       }
     });
 
+    it('runs no baseline, and records no proof, on a resume before iteration 1 finished', async () => {
+      const { workspace, cleanup } = temp_git_workspace();
+      try {
+        const config = tester_config(workspace, { run_id: 'baseline-resume' });
+        // Iteration 1's build is interrupted after the tester wrote its test.
+        const first = mock_engine((call) => {
+          if (is_tester(call)) return writes_test(workspace);
+          return { content: '', error: new aborted_error('sigint') };
+        });
+        await expect(run(config, first)).rejects.toThrow();
+        const resume = load_resume_state(workspace, 'baseline-resume');
+        expect(resume.iterations_completed).toBe(0);
+
+        // A check now would read the first attempt's test as the gate's own red.
+        const second = done_engine(workspace);
+        const { renderer, lines } = listening_renderer();
+        const result = await run_volley(
+          config,
+          { renderer, engine: second, install_signal_handlers: false },
+          resume.state,
+        );
+        expect(result.status).toBe('success');
+        expect(second.calls.map(seat)).toEqual(['tester', 'builder', 'critic']);
+        expect(archived(workspace, 1)).toMatchObject({ baseline_check: null, tester_proof: null });
+        expect(archived(workspace, 1)['tester_check']).toMatchObject({ ran: true, ok: false });
+        expect(run_summary(workspace)).toMatchObject({ comparison: { tester_proof: null } });
+        const warnings = lines.join('').split('\n').filter((line) => line.startsWith('warning: '));
+        expect(warnings.join('\n')).toContain('resumed before iteration 1 finished');
+        expect(lines.join('')).not.toContain('baseline: the check');
+      } finally {
+        cleanup();
+      }
+    });
+
     it('opens iteration 2 with no baseline or proof, which belong to iteration 1', async () => {
       const { workspace, cleanup } = temp_git_workspace();
       try {

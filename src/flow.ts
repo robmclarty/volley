@@ -248,14 +248,14 @@ function record_step(deps: PhaseDeps): Step<LoopState, LoopState> {
  * first iteration opens with the check as a baseline, then the tester writing
  * a failing test, then the check, which must fail on it, unless the tester
  * alone crossed the cost cap. Every other iteration passes straight through. */
-function test_step(deps: FlowDeps): Step<LoopState, LoopState> {
+function test_step(deps: FlowDeps, resumed: boolean): Step<LoopState, LoopState> {
   const { config } = deps;
   const tester = make_tester_step({
     ...(deps.seats.tester ?? { engine: deps.seats.critic.engine }),
     config,
     on_chunk: deps.renderer.tester_chunk,
   });
-  const baseline = step('baseline', (s: LoopState, ctx) => baseline_phase(deps, s, ctx), {
+  const baseline = step('baseline', (s: LoopState, ctx) => baseline_phase(deps, s, ctx, resumed), {
     description: 'open the iteration, then the check once before the tester writes anything (no model call)',
   });
   const write_test = step('write_test', (s: LoopState, ctx) => test_phase(deps, tester, s, ctx), {
@@ -358,7 +358,9 @@ export function build_flow(
     otherwise: sequence([build, verify]),
   });
 
-  const iteration: Step<LoopState, LoopState> = sequence([test_step(deps), work, score_step(deps), record], {
+  // A resume reruns the test phase only when iteration 1 hadn't finished.
+  const test = test_step(deps, resume_from !== null);
+  const iteration: Step<LoopState, LoopState> = sequence([test, work, score_step(deps), record], {
     name: 'iteration',
   });
 
