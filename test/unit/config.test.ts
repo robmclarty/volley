@@ -1713,7 +1713,6 @@ describe('resolve_config: a critique', () => {
         [{ tester: 'on' }, '--tester (tester)'],
         [{ tester_model: 'haiku' }, '--tester-model (tester_model)'],
         [{ critic_prefilter: 'haiku' }, '--critic-prefilter (critic_prefilter)'],
-        [{ lean_seats: true }, '--lean-seats (lean_seats)'],
         [{ holdout: 'node holdout.mjs' }, '--holdout (holdout)'],
         [{ builder_permission_mode: 'acceptEdits' }, '--builder-permission-mode (builder_permission_mode)'],
         [{ allow_unsandboxed_builder: true }, '--allow-unsandboxed-builder (allow_unsandboxed_builder)'],
@@ -1859,6 +1858,54 @@ describe('resolve_config: lean seats', () => {
             `run the critic on claude_cli (--critic-provider claude_cli)`,
         );
       }
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('lets a critique run its critic lean, refused as a run is when the critic is off claude_cli', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const critique = { mode: 'critique' as const, env: {} };
+      expect(resolve_config({ ...base(workspace), lean_seats: true }, critique).lean_seats).toBe(true);
+      expect(resolve_config(base(workspace), critique).lean_seats).toBe(false);
+      expect(() =>
+        resolve_config(
+          { ...base(workspace), lean_seats: true, critic_provider: 'ollama', critic_model: 'qwen3:8b' },
+          critique,
+        ),
+      ).toThrow("--lean-seats (lean_seats) changes only claude_cli seats, and the critic, whose provider ");
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('keeps a lean run lean across a resume, and a run without it records nothing new', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const lean = resolve_config({ ...base(workspace), lean_seats: true }, { run_id: 'lean-run', state_dir: null, env: {} });
+      initialize_run_state(lean);
+      write_resolved_config(lean);
+      const recorded = JSON.parse(readFileSync(join(workspace, '.volley', 'config.json'), 'utf8'));
+      expect(recorded.lean_seats).toBe(true);
+      const restored = resolve_config(load_resume_state(workspace, 'lean-run').raw_config, {
+        run_id: 'lean-run',
+        state_dir: null,
+        env: {},
+      });
+      expect(restored.lean_seats).toBe(true);
+
+      const plain = resolve_config(base(workspace), { run_id: 'plain-run', state_dir: null, env: {} });
+      initialize_run_state(plain);
+      write_resolved_config(plain);
+      const plain_record = JSON.parse(readFileSync(join(workspace, '.volley', 'config.json'), 'utf8'));
+      expect('lean_seats' in plain_record).toBe(false);
+      const resumed = resolve_config(load_resume_state(workspace, 'plain-run').raw_config, {
+        run_id: 'plain-run',
+        state_dir: null,
+        env: {},
+      });
+      expect(resumed.lean_seats).toBe(false);
     } finally {
       cleanup();
     }

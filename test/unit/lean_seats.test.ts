@@ -124,8 +124,6 @@ describe('a lean critic', () => {
       }
       expect(tools[0]!.split(',')).not.toContain('Write');
       expect(flag_values(argv, '--disallowedTools')).toEqual([CRITIC_DISALLOWED_TOOLS]);
-      // Nothing else this session adds hands a tool back.
-      expect(argv).not.toContain('--allowedTools');
     } finally {
       cleanup();
     }

@@ -333,7 +333,6 @@ const CRITIQUE_REFUSED_OPTIONS = [
   '--tester <on|off>',
   '--tester-model <model>',
   '--critic-prefilter <model[@effort]>',
-  '--lean-seats',
   '--holdout <command>',
   '--builder-permission-mode <mode>',
   '--allow-unsandboxed-builder',
@@ -603,6 +602,7 @@ async function main(argv: string[]): Promise<number> {
     .option('--check <check>', `auto | none | shell command (default: ${DEFAULT_CHECK})`);
   with_critic_options(critique_command)
     .option('--critic <critic>', 'reviewer | optimizer | researcher | path to prompt file')
+    .option('--lean-seats', 'Run the critic in a smaller Claude Code session, claude_cli only (default: off)')
     .option('--gate-paths <globs>', 'Comma-separated globs naming the gate (tests, fixtures, check config); replaces the defaults')
     .option('--state-dir <path>', STATE_DIR_HELP)
     .option('--run-id <id>', "The run's id, naming its state directory (default: a fresh UUID)")

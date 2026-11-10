@@ -5,7 +5,7 @@
  * what it was spawned with.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { run_volley } from '../../src/orchestrator.js';
+import { run_critique, run_volley } from '../../src/orchestrator.js';
 import { install_fake_claude } from '../helpers/fake_claude.js';
 import type { FakeClaudeCall } from '../helpers/fake_claude.js';
 import { silent_renderer, temp_git_workspace, test_config } from '../helpers/harness.js';
@@ -186,6 +186,49 @@ describe('claude_cli seat argv under --lean-seats', () => {
     expect(lean_builder).toEqual(builder);
     expect(lean_critic).toEqual(as_lean(critic!, 'Read,Grep,Glob'));
     expect(lean_critic).not.toContain('--append-system-prompt');
+  });
+
+  it('gives a lean critic only its read rule, and no write tool or shell in its tools [C1]', async () => {
+    const [, lean_critic] = await run_argv({ lean_seats: true });
+    expect(flag_values(lean_critic!, '--allowedTools')).toEqual(['Read(/**)']);
+    const tools = flag_values(lean_critic!, '--tools');
+    expect(tools).toEqual(['Read,Grep,Glob']);
+    for (const value of tools) {
+      for (const denied of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash']) {
+        expect(value.split(','), denied).not.toContain(denied);
+      }
+    }
+    expect(flag_values(lean_critic!, '--disallowedTools')).toEqual([
+      'Write,Edit,MultiEdit,NotebookEdit,Bash',
+    ]);
+  });
+
+  it('runs a critique\'s critic in the same lean session as a run\'s', async () => {
+    const [, lean_critic] = await run_argv({ lean_seats: true });
+    const { workspace, cleanup } = temp_git_workspace();
+    const fake = install_fake_claude();
+    try {
+      vi.stubEnv('VOLLEY_CLAUDE_BIN', fake.bin);
+      vi.stubEnv('VOLLEY_AUTH_MODE', 'auto');
+      const result = await run_critique(test_config({ workspace, mode: 'critique', lean_seats: true }), {
+        renderer: silent_renderer(),
+        install_signal_handlers: false,
+      });
+      expect(result.status).toBe('success');
+      const calls = fake.calls();
+      expect(calls.map((call) => call.role)).toEqual(['critic']);
+      const argv = calls[0]!.argv.map((arg) => arg.split(workspace).join('<ws>'));
+      expect(flag_values(argv, '--tools')).toEqual(['Read,Grep,Glob']);
+      expect(flag_values(argv, '--mcp-config')).toEqual(flag_values(lean_critic!, '--mcp-config'));
+      expect(flag_values(argv, '--system-prompt')).toEqual(flag_values(lean_critic!, '--system-prompt'));
+      expect(argv).not.toContain('--append-system-prompt');
+      // The critique's prompt differs from a run's critic's; its flags don't.
+      const flags = (args: string[]) => args.filter((arg) => arg.startsWith('--'));
+      expect(flags(argv)).toEqual(flags(lean_critic!));
+    } finally {
+      fake.remove();
+      cleanup();
+    }
   });
 
   it('changes the tester and the critic by their lean flags, and leaves the builder byte-for-byte', async () => {

@@ -199,7 +199,6 @@ const CRITIQUE_REFUSED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
   ['tester', '--tester'],
   ['tester_model', '--tester-model'],
   ['critic_prefilter', '--critic-prefilter'],
-  ['lean_seats', '--lean-seats'],
   ['holdout', '--holdout'],
   ['builder_permission_mode', '--builder-permission-mode'],
   ['allow_unsandboxed_builder', '--allow-unsandboxed-builder'],

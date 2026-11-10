@@ -511,6 +511,9 @@ Only a `claude_cli` seat has this session. The critic and the tester run on
 the critic's provider, so with the critic on `ollama`, `lmstudio` or
 `openrouter` the flag would change nothing. A run asking for it there is
 refused before any model call, rather than recorded as lean when it wasn't.
+A lean run that is interrupted resumes lean. `volley critique --lean-seats`
+runs its critic in the same session, which makes a critique the cheapest way
+to compare a lean critic with today's on the same changes.
 
 ### Subscription seats and bare mode
 
@@ -564,7 +567,7 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--tester` | `off` | `on` runs a tester before the first build, which writes a failing test from the criteria; needs a check (see [The tester seat](#the-tester-seat)). Or `VOLLEY_TESTER`, or `tester` in a config file. |
 | `--tester-model` | the critic's | The tester's model, with `--tester on`; refused with it off. Or `VOLLEY_TESTER_MODEL`, or `tester_model` in a config file. |
 | `--critic-prefilter` | off | A `model` or `model@effort` on the critic's provider that judges first after a green check, with the critic's prompt, tools and permission list: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides (see [The critic prefilter](#the-critic-prefilter)). Its effort is its own, never `--critic-effort`. Or `critic_prefilter` in a config file. Refused by `volley critique`. |
-| `--lean-seats` | off | Run the read-mostly `claude_cli` seats, the critic and the tester, in a smaller Claude Code session that holds only the tools each needs and volley's prompt as its whole system prompt; the builder is untouched (see [Lean seats](#lean-seats)). Refused when the critic isn't on `claude_cli`, and by `volley critique`. Or `lean_seats` in a config file. |
+| `--lean-seats` | off | Run the read-mostly `claude_cli` seats, the critic and the tester, in a smaller Claude Code session that holds only the tools each needs and volley's prompt as its whole system prompt; the builder is untouched (see [Lean seats](#lean-seats)). Refused when the critic isn't on `claude_cli`. `volley critique` takes it too, for its critic. Or `lean_seats` in a config file. |
 | `--max-iterations` | `10` | Hard iteration cap. |
 | `--max-cost-usd` | none | Hard USD ceiling. Set it. |
 | `--git` | off | Commit after each phase (workspace must be a git repo). |
@@ -880,9 +883,9 @@ volley critique --workspace ./repo --baseline <rev> \
 - **Exit codes**: 0 when the critic approves over a green check, 2 when it asks
   for changes or the check is red (`status: "rejected"`), and the usual codes
   for provider, check-pipeline, configuration, and critic errors.
-- **Flags**: the critic's seat flags, `--check`, `--critic`, `--gate-paths`,
-  `--state-dir`, `--run-id`, `--dry-run` (with the critic-seat canary),
-  `--json`, and the output flags work as they do for a run. Every flag only a
+- **Flags**: the critic's seat flags, `--check`, `--critic`, `--lean-seats`,
+  `--gate-paths`, `--state-dir`, `--run-id`, `--dry-run` (with the critic-seat
+  canary), `--json`, and the output flags work as they do for a run. Every flag only a
   builder or its loop uses, from `--builder-model` and `--max-iterations` to
   `--worktree`, `--git`, and `--fail-on-gate-edit`, is refused by name (exit
   5), and so is `--config`, since a run's config file sets a builder.
