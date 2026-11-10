@@ -14,6 +14,7 @@ import {
   DEFAULT_CHECK,
   DEFAULT_SANDBOX_IMAGE,
   ignores_effort,
+  ladder_rung_text,
   load_config_file,
   resolve_config,
 } from './config.js';
@@ -237,16 +238,26 @@ export function warn_unsandboxed_builder(config: ResolvedConfig, renderer: Rende
 }
 
 /** One warning when a ladder is set on a builder whose provider drops effort
- * (ollama, lmstudio): every build there runs at the same effort, so the ladder
- * is flat, and the run goes on rather than refusing a setting that does no
- * harm. */
+ * (ollama, lmstudio) and no rung names a model: every build there runs at the
+ * same effort on the same model, so the ladder is flat, and the run goes on
+ * rather than refusing a setting that does no harm. A rung that names a model
+ * still climbs there. */
 export function warn_flat_ladder(config: ResolvedConfig, renderer: Renderer): void {
-  if (config.effort_ladder !== null && ignores_effort(config.builder_provider)) {
+  const flag = effort_only_ladder(config);
+  if (flag !== null && ignores_effort(config.builder_provider)) {
     renderer.warn(
-      `--effort-ladder ${config.effort_ladder.join(',')}: the ${config.builder_provider} provider ` +
+      `${flag}: the ${config.builder_provider} provider ` +
         'ignores effort, so every build runs at the same effort and the ladder is flat.',
     );
   }
+}
+
+/** The run's ladder as its flag was given, when no rung names a model, else
+ * null: no ladder, or one that changes model. */
+function effort_only_ladder(config: ResolvedConfig): string | null {
+  if (config.effort_ladder !== null) return `--effort-ladder ${config.effort_ladder.join(',')}`;
+  if (config.ladder === null || config.ladder.some((rung) => rung.model !== null)) return null;
+  return `--ladder ${config.ladder.map(ladder_rung_text).join(',')}`;
 }
 
 /** The critic seat's options: its model, provider, and URL. `required` marks
@@ -258,7 +269,7 @@ function with_critic_options(command: Command, required = false): Command {
     .option('--critic-model <model>', `Critic model${model_note}`)
     .option('--critic-provider <name>', `claude_cli | ollama | lmstudio | openrouter (${provider_note})`)
     .option('--critic-url <url>', "Critic's model server base URL, ollama, lmstudio, or openrouter only (default: VOLLEY_OLLAMA_URL / VOLLEY_LMSTUDIO_URL / VOLLEY_OPENROUTER_URL)")
-    .option('--critic-effort <effort>', "Critic's effort on every call: low | medium | high | xhigh | max (default: high with --effort-ladder, else the provider's)");
+    .option('--critic-effort <effort>', "Critic's effort on every call: low | medium | high | xhigh | max (default: high with --effort-ladder or --ladder, else the provider's)");
 }
 
 /** The seat options, declared once for every command that runs seats: each

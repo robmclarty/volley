@@ -481,7 +481,8 @@ describe('the effort ladder', () => {
       const rung_lines: string[] = [];
       const renderer: Renderer = {
         ...silent_renderer(),
-        rung: (iteration, rung, climbed) => rung_lines.push(`${String(iteration)} ${rung} ${String(climbed)}`),
+        rung: (iteration, rung, climbed) =>
+          rung_lines.push(`${String(iteration)} ${String(rung.effort)} ${String(climbed)}`),
       };
       const result = await run_volley(config, { renderer, engine, install_signal_handlers: false });
       expect(result.status).toBe('success');

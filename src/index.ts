@@ -45,6 +45,7 @@ export type {
   CriticPreset,
   CriticProvider,
   HaltReason,
+  LadderRung,
   LoopState,
   PhaseRecord,
   ResolvedConfig,

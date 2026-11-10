@@ -139,10 +139,10 @@ export type ComparisonSummary = {
   /** The last iteration's holdout, or null when it ran none: the score of the
    * work the run ended on. Additive. */
   holdout_final: HoldoutPoint | null;
-  /** Every build ran at one effort, counting a build whose provider ignored
-   * its effort as running at the provider's own: the ladder never climbed, or
-   * climbed on a seat where it changes nothing, or there was no ladder.
-   * Additive. */
+  /** Every build ran on one model at one effort, counting a build whose
+   * provider ignored its effort as running at the provider's own: the ladder
+   * never climbed, or climbed on a seat where it changes nothing, or there was
+   * no ladder. A change of model is a climb wherever it runs. Additive. */
   ladder_flat: boolean;
 };
 
@@ -233,13 +233,22 @@ function archived_rung(archive: IterationArchive): EffortRung | null {
   return (EFFORT_RUNGS as ReadonlyArray<unknown>).includes(rung) ? (rung as EffortRung) : null;
 }
 
-/** Whether every build ran at one effort: each build's rung, or the provider's
- * own where the provider ignored it, taking one value across the run. */
+/** An archived build's rung model, or null for the builder's own. */
+function archived_rung_model(archive: IterationArchive): string | null {
+  return typeof archive.rung_model === 'string' ? archive.rung_model : null;
+}
+
+/** Whether every build ran on one model at one effort: each build's rung
+ * model, and its effort or the provider's own where the provider ignored it,
+ * taking one value across the run. */
 function ladder_flat(archives: IterationArchive[]): boolean {
-  const efforts = archives.map((archive) =>
-    archive.effort_ignored === true ? 'ignored' : archived_rung(archive),
+  const rungs = archives.map((archive) =>
+    JSON.stringify([
+      archived_rung_model(archive),
+      archive.effort_ignored === true ? 'ignored' : archived_rung(archive),
+    ]),
   );
-  return new Set(efforts).size <= 1;
+  return new Set(rungs).size <= 1;
 }
 
 /** A holdout score's `by` map as archived: each category to `[passed, total]`,

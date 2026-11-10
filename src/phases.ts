@@ -14,6 +14,7 @@ import { collect_changes, collect_patch, snapshot_changes, tester_written, witho
 import type { CollectChangesOptions } from './changes.js';
 import { run_checkride } from './check/checkride.js';
 import { CHECK_REJECTED, rejected_check, run_command_check, skipped_check } from './check/command.js';
+import { builder_rungs } from './config.js';
 import { run_critic } from './critic/run.js';
 import { command_env } from './engine.js';
 import type { CriticStep } from './critic/run.js';
@@ -268,11 +269,14 @@ function change_options(deps: PhaseDeps, root: string): CollectChangesOptions {
  * above the last build's, read off the state the last build left. */
 function climb(config: ResolvedConfig, s: LoopState, next: LoopState): LoopState {
   const builds = s.builds + 1;
+  const rungs = builder_rungs(config);
+  const rung = rung_for_build(rungs, builds);
   return {
     ...next,
     builds,
-    rung: rung_for_build(config.effort_ladder, builds),
-    climbed: climb_reason(config.effort_ladder, builds, s),
+    rung: rung?.effort ?? null,
+    rung_model: rung?.model ?? null,
+    climbed: climb_reason(rungs, builds, s),
   };
 }
 
@@ -368,9 +372,10 @@ export async function build_phase(
   const next = climb(config, s, opened ? s : next_iteration(s));
   emit(ctx, { volley: 'round_start', round: next.iteration, ...(opened ? { after_test: true as const } : {}) });
   renderer.phase_start(next.iteration, 'builder');
-  if (next.rung !== null) renderer.rung(next.iteration, next.rung, next.climbed);
+  const rung = { model: next.rung_model, effort: next.rung };
+  if (rung.model !== null || rung.effort !== null) renderer.rung(next.iteration, rung, next.climbed);
   const built = await run_builder(
-    { builder: builders.at(next.rung), config, warn: renderer.warn },
+    { builder: builders.at(rung), config, warn: renderer.warn },
     next,
     previous_round(config, s),
     ctx,

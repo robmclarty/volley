@@ -51,6 +51,7 @@ import {
   uses_claude_cli,
   version_below,
 } from './claude_cli_permissions.js';
+import { builder_rungs, ignores_effort, ladder_rung_text } from './config.js';
 import { detect_containment } from './containment.js';
 import { critic_canary } from './critic/run.js';
 import { tester_canary, tester_model } from './tester/run.js';
@@ -278,6 +279,24 @@ function seat_line(
   return `${seat} model: ${model} (provider: ${provider}${endpoint})`;
 }
 
+/** The builder's ladder, one line a rung, when the run set one: each rung as
+ * `--ladder` names it, with the model and effort it runs at, so a rung's model
+ * is named where the builder's is. Every rung is on the builder's provider and
+ * endpoint, which the builder's line names and the endpoint probe reaches. */
+function report_ladder(config: ResolvedConfig, renderer: Renderer): void {
+  const rungs = builder_rungs(config);
+  if (rungs === null) return;
+  const ignored = ignores_effort(config.builder_provider) ? ', ignored on this provider' : '';
+  for (const [index, rung] of rungs.entries()) {
+    const effort = rung.effort === null ? "the provider's" : `${rung.effort}${ignored}`;
+    const top = index === rungs.length - 1 ? '; the top rung, repeating' : '';
+    renderer.info(
+      `builder rung ${String(index + 1)}: ${ladder_rung_text(rung)} ` +
+        `(model: ${rung.model ?? config.builder_model}, effort: ${effort}${top})`,
+    );
+  }
+}
+
 /**
  * What this run will do about a builder that edits its own gate, said before any
  * spend — the same predict-then-warn shape as the worktree fate and the
@@ -399,6 +418,7 @@ export async function preflight(
     renderer.info(
       `builder history trim: ${config.builder_trim_history === null ? 'off' : `above ${String(config.builder_trim_history)} estimated tokens`}`,
     );
+    report_ladder(config, renderer);
   }
   if (tool_loop_builder) {
     const contained = detect_containment(env);

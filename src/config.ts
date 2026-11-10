@@ -22,6 +22,7 @@ import type {
   CriticPreset,
   CriticProvider,
   EffortRung,
+  LadderRung,
   ResolvedConfig,
   VolleyConfig,
 } from './types.js';
@@ -329,23 +330,97 @@ function resolve_effort_ladder(
   value: unknown,
   env: Record<string, string | undefined>,
 ): EffortRung[] | null {
-  const env_value = env[EFFORT_LADDER.env_var];
+  const named = ladder_items(value, env, EFFORT_LADDER, EFFORT_RUNGS.join(', '));
+  return named === null ? null : named.map((item) => effort_rung(item, EFFORT_LADDER));
+}
+
+/** A ladder setting's rungs as given, before each is read: its value, as a
+ * list or the flag's comma-separated form, else its env var, an empty one
+ * counting as unset. Null when unset. Empty rungs in the comma-separated form
+ * are skipped, and a ladder that names none is refused, naming `choices`. */
+function ladder_items(
+  value: unknown,
+  env: Record<string, string | undefined>,
+  setting: EffortSetting,
+  choices: string,
+): unknown[] | null {
+  const env_value = env[setting.env_var];
   const given = value ?? (env_value === '' ? undefined : env_value);
   if (given === undefined || given === null) return null;
-  const items = typeof given === 'string' ? given.split(',') : given;
+  const items: unknown = typeof given === 'string' ? given.split(',') : given;
   if (!Array.isArray(items)) {
-    throw config_error(
-      `${EFFORT_LADDER.flag} (${EFFORT_LADDER.field}) must be a list of rungs; got a ${typeof given}`,
-    );
+    throw config_error(`${setting.flag} (${setting.field}) must be a list of rungs; got a ${typeof given}`);
   }
   const named = items.filter((item) => typeof item !== 'string' || item.trim() !== '');
   if (named.length === 0) {
     throw config_error(
-      `${EFFORT_LADDER.flag} (${EFFORT_LADDER.field}) / ${EFFORT_LADDER.env_var} names no rung; ` +
-        `give one or more of ${EFFORT_RUNGS.join(', ')}, comma-separated`,
+      `${setting.flag} (${setting.field}) / ${setting.env_var} names no rung; ` +
+        `give one or more of ${choices}, comma-separated`,
     );
   }
-  return named.map((item) => effort_rung(item, EFFORT_LADDER));
+  return named;
+}
+
+const LADDER: EffortSetting = {
+  flag: '--ladder',
+  field: 'ladder',
+  env_var: 'VOLLEY_LADDER',
+};
+
+/** One `--ladder` rung from its text: `model@effort`, or a bare token, which
+ * is an effort when it names one of the five and a model otherwise. A bare
+ * `none` is refused rather than read as a model of that name, since it's
+ * fascicle's effort level and the likeliest to be meant as one. */
+function ladder_rung(value: unknown): LadderRung {
+  if (typeof value !== 'string') {
+    throw config_error(
+      `${LADDER.flag} (${LADDER.field}) rungs are strings (model, effort, or model@effort); got a ${typeof value}`,
+    );
+  }
+  const text = value.trim();
+  const at = text.lastIndexOf('@');
+  if (at === -1) {
+    if (text === 'none') return { model: null, effort: effort_rung(text, LADDER) };
+    return (EFFORT_RUNGS as ReadonlyArray<string>).includes(text)
+      ? { model: null, effort: text as EffortRung }
+      : { model: text, effort: null };
+  }
+  const model = text.slice(0, at).trim();
+  if (model.length === 0) {
+    throw config_error(
+      `${LADDER.flag} (${LADDER.field}) / ${LADDER.env_var} rung ${text} names no model before the @; ` +
+        'write model@effort, or the effort alone',
+    );
+  }
+  return { model, effort: effort_rung(text.slice(at + 1), LADDER) };
+}
+
+/** A rung as `--ladder` takes it: `model@effort`, the model alone, or the
+ * effort alone. The inverse of `ladder_rung`, so a recorded ladder reads back
+ * as the one the run was given. */
+export function ladder_rung_text(rung: LadderRung): string {
+  if (rung.model !== null && rung.effort !== null) return `${rung.model}@${rung.effort}`;
+  return rung.model ?? rung.effort ?? '';
+}
+
+/** `--ladder` (`ladder`), as a list or the flag's comma-separated form, wins
+ * over `VOLLEY_LADDER`; an empty variable counts as unset. Unset is null. A
+ * value that names no rung is refused rather than read as unset, since it was
+ * asked for. */
+function resolve_ladder(value: unknown, env: Record<string, string | undefined>): LadderRung[] | null {
+  const choices = `a model, an effort (${EFFORT_RUNGS.join(', ')}), or model@effort`;
+  return ladder_items(value, env, LADDER, choices)?.map(ladder_rung) ?? null;
+}
+
+/** The builder's rungs, from whichever ladder the run set: `--ladder`'s as
+ * given, or `--effort-ladder`'s as effort-only rungs, which run every build
+ * on `builder_model`. Null with neither, which passes no effort and keeps the
+ * builder's model. Config refuses both at once. */
+export function builder_rungs(
+  config: Pick<ResolvedConfig, 'ladder' | 'effort_ladder'>,
+): LadderRung[] | null {
+  if (config.ladder !== null) return config.ladder;
+  return config.effort_ladder?.map((effort) => ({ model: null, effort })) ?? null;
 }
 
 /** `--critic-effort` (`critic_effort`) wins over `VOLLEY_CRITIC_EFFORT`; an
@@ -354,7 +429,7 @@ function resolve_effort_ladder(
 function resolve_critic_effort(
   value: unknown,
   env: Record<string, string | undefined>,
-  ladder: EffortRung[] | null,
+  ladder: unknown[] | null,
 ): EffortRung | null {
   const env_value = env[CRITIC_EFFORT.env_var];
   const given = value ?? (env_value === '' ? undefined : env_value);
@@ -435,7 +510,6 @@ function refuse_unready_tester(
  * change that builds it. Naming one is refused before any spend (P1), since a
  * flag that quietly did nothing would read as a treatment the run never had. */
 const RESERVED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
-  ['ladder', '--ladder'],
   ['critic_prefilter', '--critic-prefilter'],
   ['lean_seats', '--lean-seats'],
   ['holdout', '--holdout'],
@@ -711,7 +785,14 @@ export function resolve_config(
   // no builder, so it reads no ladder, but its critic takes an effort as a
   // run's does.
   const effort_ladder = resolve_effort_ladder(raw.effort_ladder, builder_env);
-  const critic_effort = resolve_critic_effort(raw.critic_effort, env, effort_ladder);
+  const ladder = resolve_ladder(raw.ladder, builder_env);
+  if (effort_ladder !== null && ladder !== null) {
+    throw config_error(
+      'set one ladder, not both: --ladder (ladder) / VOLLEY_LADDER takes effort-only rungs too, so ' +
+        'move the efforts there, or unset it and keep --effort-ladder (effort_ladder) / VOLLEY_EFFORT_LADDER',
+    );
+  }
+  const critic_effort = resolve_critic_effort(raw.critic_effort, env, effort_ladder ?? ladder);
 
   // An openrouter seat sends `OPENROUTER_API_KEY`, so an unset key is refused
   // here, naming the variable, before any work rather than at the first call.
@@ -813,7 +894,7 @@ export function resolve_config(
     builder_max_output_tokens,
     builder_trim_history,
     effort_ladder,
-    ladder: null,
+    ladder,
     allow_unsandboxed_builder,
     critic_model,
     critic_provider,

@@ -3,7 +3,8 @@
  * All human output goes to stderr; these helpers only build strings.
  */
 import pc from 'picocolors';
-import type { ClimbReason, EffortRung } from '../types.js';
+import { ladder_rung_text } from '../config.js';
+import type { ClimbReason, LadderRung } from '../types.js';
 
 export const GLYPH_TOOL = '🔧';
 export const GLYPH_OK = '✅';
@@ -71,10 +72,11 @@ export function shown(value: string): string {
   );
 }
 
-/** The rung a build runs at, and why it's above the last build's when it is:
- * `rung medium (climbed: check_failed)`. */
-export function format_rung(rung: EffortRung, climbed: ClimbReason | null): string {
-  return `rung ${rung}${climbed === null ? '' : ` (climbed: ${climbed})`}`;
+/** The rung a build runs at, as `--ladder` names it, and why it's above the
+ * last build's when it is: `rung medium (climbed: check_failed)`, or
+ * `rung sonnet@high (climbed: check_failed)` for a rung that names a model. */
+export function format_rung(rung: LadderRung, climbed: ClimbReason | null): string {
+  return `rung ${ladder_rung_text(rung)}${climbed === null ? '' : ` (climbed: ${climbed})`}`;
 }
 
 export function format_usd(value: number | null): string {

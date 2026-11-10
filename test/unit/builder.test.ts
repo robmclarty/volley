@@ -72,14 +72,46 @@ describe('make_builder_ladder', () => {
 
   it('builds one leaf per rung, each with the id builder, and reuses it', () => {
     const ladder = make_builder_ladder({ ...deps(), config: test_config({ workspace: '/tmp', effort_ladder: LADDER }) });
-    const low = ladder.at('low');
-    const high = ladder.at('high');
+    const low = ladder.at({ model: null, effort: 'low' });
+    const high = ladder.at({ model: null, effort: 'high' });
     expect(low).not.toBe(high);
-    expect(ladder.at('low')).toBe(low);
+    expect(ladder.at({ model: null, effort: 'low' })).toBe(low);
     expect(ladder.arm).toBe(low);
     expect([low.id, high.id]).toEqual(['builder', 'builder']);
     expect((low as { config?: { effort?: unknown } }).config?.effort).toBe('low');
     expect((high as { config?: { effort?: unknown } }).config?.effort).toBe('high');
+  });
+
+  it("puts a model rung's leaf on that model, on the builder's provider, and leaves the rest alone", () => {
+    const config = test_config({
+      workspace: '/tmp',
+      builder_model: 'opus',
+      ladder: [
+        { model: 'haiku', effort: 'high' },
+        { model: 'sonnet', effort: null },
+        { model: null, effort: 'max' },
+      ],
+    });
+    const ladder = make_builder_ladder({ ...deps(), config });
+    const leaf = (rung: Parameters<typeof ladder.at>[0]) =>
+      (ladder.at(rung) as { config?: Record<string, unknown> }).config ?? {};
+    const plain = (make_builder_step({ ...deps(), config }) as { config?: Record<string, unknown> }).config ?? {};
+    const haiku = leaf({ model: 'haiku', effort: 'high' });
+    const sonnet = leaf({ model: 'sonnet', effort: null });
+    const max = leaf({ model: null, effort: 'max' });
+    expect(ladder.arm).toBe(ladder.at({ model: 'haiku', effort: 'high' }));
+    expect([haiku['model'], haiku['effort'], haiku['provider']]).toEqual(['haiku', 'high', 'claude_cli']);
+    expect(sonnet['model']).toBe('sonnet');
+    expect(sonnet).not.toHaveProperty('effort');
+    expect([max['model'], max['effort']]).toEqual(['opus', 'max']);
+    // Only the model and the effort differ from the plain leaf.
+    for (const rung of [haiku, sonnet, max]) {
+      const { model: _model, effort: _effort, ...rest } = rung;
+      const { model: _plain_model, ...plain_rest } = plain;
+      expect(Object.keys(rest).toSorted()).toEqual(Object.keys(plain_rest).toSorted());
+      expect(rest['system']).toBe(plain_rest['system']);
+      expect(rest['provider_options']).toEqual(plain_rest['provider_options']);
+    }
   });
 
   it('builds the leaf with no effort at all when there is no ladder', () => {

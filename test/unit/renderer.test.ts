@@ -79,17 +79,29 @@ describe('renderer', () => {
 
   it("prints one line for each build's rung, and why it climbed when it did", () => {
     const { renderer, output } = capture('quiet');
-    renderer.rung(1, 'low', null);
-    renderer.rung(2, 'medium', 'check_failed');
-    renderer.rung(3, 'high', 'critic_rejected');
+    renderer.rung(1, { model: null, effort: 'low' }, null);
+    renderer.rung(2, { model: null, effort: 'medium' }, 'check_failed');
+    renderer.rung(3, { model: null, effort: 'high' }, 'critic_rejected');
     expect(output()).toBe(
       '  [iter 1] rung low\n' +
         '  [iter 2] rung medium (climbed: check_failed)\n' +
         '  [iter 3] rung high (climbed: critic_rejected)\n',
     );
     const json = capture('json');
-    json.renderer.rung(1, 'low', null);
+    json.renderer.rung(1, { model: null, effort: 'low' }, null);
     expect(json.output()).toBe('');
+  });
+
+  it('names a rung by its model and effort, as --ladder takes it', () => {
+    const { renderer, output } = capture('quiet');
+    renderer.rung(1, { model: 'haiku', effort: 'high' }, null);
+    renderer.rung(2, { model: 'sonnet', effort: 'high' }, 'check_failed');
+    renderer.rung(3, { model: 'opus', effort: null }, 'prefilter_rejected');
+    expect(output()).toBe(
+      '  [iter 1] rung haiku@high\n' +
+        '  [iter 2] rung sonnet@high (climbed: check_failed)\n' +
+        '  [iter 3] rung opus (climbed: prefilter_rejected)\n',
+    );
   });
 
   it('json mode emits nothing except errors', () => {

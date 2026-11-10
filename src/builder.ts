@@ -26,12 +26,12 @@ import { step_trim } from './builder/trim.js';
 import { builder_tools, type BashExecutor } from './builder/tools.js';
 import { CHECK_REJECTED } from './check/command.js';
 import { BUILDER_ALLOWED_TOOLS, settings_args } from './claude_cli_permissions.js';
-import { ignores_effort } from './config.js';
+import { builder_rungs, ignores_effort } from './config.js';
 import { accumulate } from './cost.js';
 import { seat_base_url } from './engine.js';
 import { prewarm_ollama_model } from './prewarm.js';
 import { config_error, phase_error } from './types.js';
-import type { CheckResult, EffortRung, LoopState, ResolvedConfig } from './types.js';
+import type { CheckResult, LadderRung, LoopState, ResolvedConfig } from './types.js';
 import type { ToolSet } from './workspace_tools.js';
 import { build_root, linked_modules_env } from './worktree.js';
 
@@ -427,19 +427,22 @@ export type BuilderDeps = {
  * phase records usage, cost, timing, and tool calls from it. */
 export type BuilderStep = Step<ModelCallInput, GenerateResult>;
 
-/** Build the builder leaf for this run at `effort`. Everything but the prompt
+/** Build the builder leaf for this run at `rung`. Everything but the prompt
  * is fixed for the whole run, so it is wired once here: the provider's system
  * prompt, its tool surface, the live chunk stream to the renderer, and the
- * effort, which fascicle's `model_call` takes only as it's built. Null passes
- * no effort at all, so a run with no ladder makes the call it always has. */
-export function make_builder_step(deps: BuilderDeps, effort: EffortRung | null = null): BuilderStep {
+ * rung's model and effort, which fascicle's `model_call` takes only as it's
+ * built. A rung's null model is `builder_model`, on the builder's provider
+ * whatever the rung, and its null effort passes none, so a run with no ladder
+ * makes the call it always has. */
+export function make_builder_step(deps: BuilderDeps, rung: LadderRung | null = null): BuilderStep {
   const { config } = deps;
+  const effort = rung?.effort ?? null;
   return model_call({
     engine: deps.engine,
     id: 'builder',
     description: 'model call: one agentic session in the build root',
     provider: config.builder_provider,
-    model: config.builder_model,
+    model: rung?.model ?? config.builder_model,
     system: resolve_builder_system(config, deps.tool_set),
     on_chunk: deps.on_chunk,
     ...(effort !== null ? { effort } : {}),
@@ -448,24 +451,27 @@ export function make_builder_step(deps: BuilderDeps, effort: EffortRung | null =
 }
 
 /** The builder leaf at each rung of the run's ladder: `at(rung)` is the leaf a
- * build at that effort calls, built the first time it's asked for and reused
+ * build on that rung calls, built the first time it's asked for and reused
  * after, and `arm` is the first build's, which the flow declares. Every leaf
  * keeps the id `builder`, so the stream routes each the same way. */
 export type BuilderLadder = {
   arm: BuilderStep;
-  at: (rung: EffortRung | null) => BuilderStep;
+  at: (rung: LadderRung | null) => BuilderStep;
 };
 
 export function make_builder_ladder(deps: BuilderDeps): BuilderLadder {
-  const built = new Map<EffortRung | null, BuilderStep>();
-  const at = (rung: EffortRung | null): BuilderStep => {
-    const cached = built.get(rung);
+  const built = new Map<string, BuilderStep>();
+  const at = (rung: LadderRung | null): BuilderStep => {
+    // A rung with neither part set is the plain leaf, as no rung is.
+    const plain = rung === null || (rung.model === null && rung.effort === null);
+    const key = plain ? '' : JSON.stringify([rung.model, rung.effort]);
+    const cached = built.get(key);
     if (cached !== undefined) return cached;
-    const leaf = make_builder_step(deps, rung);
-    built.set(rung, leaf);
+    const leaf = make_builder_step(deps, plain ? null : rung);
+    built.set(key, leaf);
     return leaf;
   };
-  return { arm: at(deps.config.effort_ladder?.[0] ?? null), at };
+  return { arm: at(builder_rungs(deps.config)?.[0] ?? null), at };
 }
 
 /** The tester's test as `state` carries it, or null when no tester ran: its
@@ -502,17 +508,13 @@ export async function run_builder(
     // it silently truncates tool schemas (the #1 local tool-calling failure) —
     // then pre-load the model so a cold multi-GB load doesn't blow the real
     // call's first-byte timeout. Both best-effort and Ollama-only; neither
-    // blocks the build. Both go to the builder seat's own server.
+    // blocks the build. Both go to the builder seat's own server, for the
+    // model this build's rung put it on, or the builder's own.
+    const model = state.rung_model ?? config.builder_model;
     if (config.builder_provider === 'ollama') {
       const base_url = seat_base_url('ollama', config.builder_url, process.env);
-      await warn_small_local_context(
-        config.builder_provider,
-        config.builder_model,
-        base_url,
-        deps.warn,
-        ctx.abort,
-      );
-      await prewarm_ollama_model(base_url, config.builder_model, ctx.abort);
+      await warn_small_local_context(config.builder_provider, model, base_url, deps.warn, ctx.abort);
+      await prewarm_ollama_model(base_url, model, ctx.abort);
     }
     const result = await ctx.call(
       deps.builder,
@@ -527,7 +529,7 @@ export async function run_builder(
       }),
     );
     const built = with_effort_ignored(
-      accumulate(state, 'builder', result, config.builder_model),
+      accumulate(state, 'builder', result, model),
       state.rung !== null && ignores_effort(config.builder_provider),
     );
     // `max_steps` is a backstop, not a failure — surface it, count it, and

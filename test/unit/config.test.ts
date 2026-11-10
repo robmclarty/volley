@@ -18,8 +18,10 @@ import {
   DEFAULT_BUILDER_MODEL,
   DEFAULT_MAX_ITERATIONS,
   DEFAULT_SANDBOX_IMAGE,
+  builder_rungs,
   EFFORT_RUNGS,
   expand_at_file,
+  ladder_rung_text,
   load_config_file,
   resolve_config,
   unguarded_builder,
@@ -1263,6 +1265,184 @@ describe('resolve_config: the effort ladder and the critic effort', () => {
   });
 });
 
+describe('resolve_config: the model and effort ladder', () => {
+  it('leaves it unset by default', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const config = resolve_config(base(workspace), { env: {} });
+      expect(config.ladder).toBeNull();
+      expect(builder_rungs(config)).toBeNull();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('reads each rung as a model, an effort, or model@effort, and the critic to high', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const raw = merge_flags(base(workspace), {
+        ladder: 'haiku@high, sonnet ,max,openai/gpt-5@low,qwen3:32b@xhigh',
+      });
+      const config = resolve_config(raw, { env: {} });
+      expect(config.ladder).toEqual([
+        { model: 'haiku', effort: 'high' },
+        { model: 'sonnet', effort: null },
+        { model: null, effort: 'max' },
+        { model: 'openai/gpt-5', effort: 'low' },
+        { model: 'qwen3:32b', effort: 'xhigh' },
+      ]);
+      expect(config.effort_ladder).toBeNull();
+      expect(config.critic_effort).toBe('high');
+      expect(builder_rungs(config)).toBe(config.ladder);
+      expect(config.ladder?.map(ladder_rung_text)).toEqual([
+        'haiku@high',
+        'sonnet',
+        'max',
+        'openai/gpt-5@low',
+        'qwen3:32b@xhigh',
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('gives an effort-only ladder the rungs --effort-ladder gives', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const ladder = resolve_config(merge_flags(base(workspace), { ladder: 'low,high' }), { env: {} });
+      const effort = resolve_config(merge_flags(base(workspace), { effortLadder: 'low,high' }), { env: {} });
+      expect(builder_rungs(ladder)).toEqual(builder_rungs(effort));
+      expect(builder_rungs(effort)).toEqual([
+        { model: null, effort: 'low' },
+        { model: null, effort: 'high' },
+      ]);
+      expect(ladder.critic_effort).toBe(effort.critic_effort);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('reads VOLLEY_LADDER and a config file, the flag winning, an empty variable unset', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const env = { VOLLEY_LADDER: 'haiku,opus' };
+      expect(resolve_config(base(workspace), { env }).ladder).toEqual([
+        { model: 'haiku', effort: null },
+        { model: 'opus', effort: null },
+      ]);
+      expect(resolve_config(base(workspace), { env }).critic_effort).toBe('high');
+      expect(resolve_config(merge_flags(base(workspace), { ladder: 'sonnet' }), { env }).ladder).toEqual([
+        { model: 'sonnet', effort: null },
+      ]);
+      expect(resolve_config(base(workspace), { env: { VOLLEY_LADDER: '' } }).ladder).toBeNull();
+
+      const path = join(workspace, 'volley.config.ts');
+      writeFileSync(
+        path,
+        `export default { prompt: 'p', workspace: '.', criteria: 'c', ladder: ['haiku@low', 'opus@max'] };\n`,
+      );
+      const loaded = await load_config_file(path);
+      expect(resolve_config(loaded, { cwd: workspace, env }).ladder).toEqual([
+        { model: 'haiku', effort: 'low' },
+        { model: 'opus', effort: 'max' },
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('refuses a rung that is neither, and a ladder that names none, before any spend', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const refused: ReadonlyArray<readonly [string, string]> = [
+        ['none', 'got: none (none sets no effort'],
+        ['haiku@none', 'got: none (none sets no effort'],
+        ['haiku@turbo', '--ladder (ladder) / VOLLEY_LADDER takes low, medium, high, xhigh, max; got: turbo'],
+        ['haiku@', 'got: '],
+        ['@high', 'rung @high names no model before the @'],
+        [',', '--ladder (ladder) / VOLLEY_LADDER names no rung'],
+      ];
+      for (const [ladder, message] of refused) {
+        const raw = merge_flags(base(workspace), { ladder });
+        try {
+          resolve_config(raw, { env: {} });
+          expect.unreachable(`should have refused ${ladder}`);
+        } catch (err) {
+          expect(error_kind(err)).toBe('config_error');
+          expect((err as Error).message).toContain(message);
+        }
+      }
+      expect(() => resolve_config({ ...base(workspace), ladder: [] }, { env: {} })).toThrow('names no rung');
+      expect(() => resolve_config({ ...base(workspace), ladder: 3 as never }, { env: {} })).toThrow(
+        'must be a list of rungs; got a number',
+      );
+      expect(() => resolve_config({ ...base(workspace), ladder: [3] as never }, { env: {} })).toThrow(
+        'rungs are strings',
+      );
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('refuses both ladders at once, however each was set', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const both: ReadonlyArray<readonly [VolleyConfig, Record<string, string>]> = [
+        [merge_flags(base(workspace), { ladder: 'haiku,opus', effortLadder: 'low,high' }), {}],
+        [merge_flags(base(workspace), { ladder: 'haiku,opus' }), { VOLLEY_EFFORT_LADDER: 'low' }],
+        [merge_flags(base(workspace), { effortLadder: 'low' }), { VOLLEY_LADDER: 'opus' }],
+      ];
+      for (const [raw, env] of both) {
+        try {
+          resolve_config(raw, { env });
+          expect.unreachable('should have refused both ladders');
+        } catch (err) {
+          expect(error_kind(err)).toBe('config_error');
+          expect((err as Error).message).toContain('set one ladder, not both');
+          expect((err as Error).message).toContain('--effort-ladder (effort_ladder) / VOLLEY_EFFORT_LADDER');
+        }
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('reads no VOLLEY_LADDER for a critique, whose critic takes no ladder default', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const config = resolve_config(base(workspace), { mode: 'critique', env: { VOLLEY_LADDER: 'haiku' } });
+      expect(config.ladder).toBeNull();
+      expect(config.critic_effort).toBeNull();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('records the ladder in config.json, and a resume reads it back as given', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const config = resolve_config(merge_flags(base(workspace), { ladder: 'haiku@high,sonnet,max' }), {
+        env: {},
+        run_id: 'ladder-run',
+        state_dir: null,
+      });
+      initialize_run_state(config);
+      write_resolved_config(config);
+      const recorded = JSON.parse(readFileSync(join(workspace, '.volley', 'config.json'), 'utf8')) as Record<
+        string,
+        unknown
+      >;
+      expect(recorded['ladder']).toEqual(config.ladder);
+      expect(recorded['effort_ladder']).toBeNull();
+      const resume = load_resume_state(workspace, 'ladder-run');
+      expect(resume.raw_config.ladder).toEqual(['haiku@high', 'sonnet', 'max']);
+      expect(resolve_config(resume.raw_config, { env: {}, state_dir: null }).ladder).toEqual(config.ladder);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
 describe('resolve_config: the tester', () => {
   /** A run with a check for the tester's test to fail. */
   function checked(workspace: string) {
@@ -1579,7 +1759,6 @@ describe('resolve_config: reserved settings', () => {
     const { workspace, cleanup } = temp_workspace();
     try {
       const config = resolve_config(base(workspace), { env: {} });
-      expect(config.ladder).toBeNull();
       expect(config.critic_prefilter).toBeNull();
       expect(config.lean_seats).toBe(false);
       expect(config.holdout).toBeNull();
@@ -1592,7 +1771,6 @@ describe('resolve_config: reserved settings', () => {
     const { workspace, cleanup } = temp_workspace();
     try {
       const reserved: ReadonlyArray<readonly [Partial<VolleyConfig>, string]> = [
-        [{ ladder: ['haiku@high', 'sonnet@high'] }, '--ladder (ladder)'],
         [{ critic_prefilter: 'haiku@low' }, '--critic-prefilter (critic_prefilter)'],
         [{ lean_seats: true }, '--lean-seats (lean_seats)'],
         [{ holdout: 'node /elsewhere/holdout.mjs' }, '--holdout (holdout)'],
@@ -1786,6 +1964,29 @@ describe('warn_flat_ladder', () => {
         expect(output).toContain('the ladder is flat');
         expect(output.match(/warning:/g)).toHaveLength(1);
       }
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('warns for an effort-only --ladder, and not once a rung names a model', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const local = (ladder: string) =>
+        resolve_config(
+          merge_flags(
+            { ...base(workspace), builder_provider: 'ollama', allow_unsandboxed_builder: true },
+            { ladder },
+          ),
+          { env: {} },
+        );
+      const efforts = capture(local('low,high'));
+      expect(efforts).toContain('--ladder low,high: the ollama provider ignores effort');
+      expect(efforts.match(/warning:/g)).toHaveLength(1);
+      expect(capture(local('qwen3:8b,qwen3:32b@high'))).toBe('');
+      expect(capture(local('low,qwen3:32b'))).toBe('');
+      const claude = resolve_config(merge_flags(base(workspace), { ladder: 'low,high' }), { env: {} });
+      expect(capture(claude)).toBe('');
     } finally {
       cleanup();
     }

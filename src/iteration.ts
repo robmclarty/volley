@@ -18,7 +18,7 @@ import { PATCH_CAP_BYTES } from './changes.js';
 import type { RunPatch } from './changes.js';
 import { read_failing_artifacts } from './check/checkride.js';
 import type { CheckrideSummary, CheckrideSummaryCheck } from './check/checkride.js';
-import { EFFORT_RUNGS } from './config.js';
+import { EFFORT_RUNGS, ladder_rung_text } from './config.js';
 import { EMPTY_USAGE } from './cost.js';
 import { shown } from './render/format.js';
 import { config_error } from './types.js';
@@ -246,6 +246,9 @@ export function archive_iteration(
     // Additive.
     builds: state.builds,
     rung: state.rung,
+    // The model a `--ladder` rung put this build on, or null for the
+    // builder's own. Additive.
+    rung_model: state.rung_model,
     climbed: state.climbed,
     // This build asked for an effort its provider drops (ollama, lmstudio), so
     // it ran at the provider's own whatever its rung. Additive.
@@ -417,6 +420,7 @@ function refuse_symlinks(dir: string): void {
 type ArchivedRound = {
   builds?: unknown;
   rung?: unknown;
+  rung_model?: unknown;
   climbed?: unknown;
   builder?: unknown;
   tester_hashes?: unknown;
@@ -524,6 +528,25 @@ function archived_hashes(recorded: unknown): Record<string, string> {
   );
 }
 
+/** A recorded `--ladder` rung's model, or null for the builder's own. */
+function archived_rung_model(recorded: unknown): string | null {
+  return typeof recorded === 'string' ? recorded : null;
+}
+
+/** A `config.json` ladder as `--ladder` text, one rung each. Resolving it
+ * checks each rung again, so an effort that isn't one is kept as written, to
+ * be refused there rather than dropped here. */
+function recorded_ladder(recorded: unknown[]): string[] {
+  return recorded.map((rung) => {
+    if (typeof rung !== 'object' || rung === null) return String(rung);
+    const { model, effort } = rung as Record<string, unknown>;
+    return ladder_rung_text({
+      model: typeof model === 'string' ? model : null,
+      effort: typeof effort === 'string' ? (effort as EffortRung) : null,
+    });
+  });
+}
+
 function archived_climb(recorded: unknown): ClimbReason | null {
   return recorded === 'check_failed' || recorded === 'critic_rejected' || recorded === 'prefilter_rejected'
     ? recorded
@@ -539,9 +562,9 @@ function archived_climb(recorded: unknown): ClimbReason | null {
 function archived_round(
   run: StateLocation,
   completed: number,
-): Pick<LoopState, 'check' | 'builder' | 'builds' | 'rung' | 'climbed' | 'tester_hashes'> {
+): Pick<LoopState, 'check' | 'builder' | 'builds' | 'rung' | 'rung_model' | 'climbed' | 'tester_hashes'> {
   if (completed === 0) {
-    return { check: null, builder: null, builds: 0, rung: null, climbed: null, tester_hashes: {} };
+    return { check: null, builder: null, builds: 0, rung: null, rung_model: null, climbed: null, tester_hashes: {} };
   }
   const dir = iteration_dir(run, completed);
   const recorded = read_json(join(dir, 'summary.json')) as ArchivedRound | null;
@@ -551,6 +574,7 @@ function archived_round(
     builder: archived_builder(recorded?.builder),
     builds: typeof builds === 'number' && Number.isInteger(builds) && builds >= 0 ? builds : completed,
     rung: archived_rung(recorded?.rung),
+    rung_model: archived_rung_model(recorded?.rung_model),
     climbed: archived_climb(recorded?.climbed),
     tester_hashes: archived_hashes(recorded?.tester_hashes),
   };
@@ -645,6 +669,9 @@ export function load_resume_state(
     ...(Array.isArray(recorded['effort_ladder'])
       ? { effort_ladder: recorded['effort_ladder'] as EffortRung[] }
       : {}),
+    // The same for a model and effort ladder, recorded as its rungs and read
+    // back as the text `--ladder` takes.
+    ...(Array.isArray(recorded['ladder']) ? { ladder: recorded_ladder(recorded['ladder']) } : {}),
     critic_model: String(recorded['critic_model']),
     critic_provider: (recorded['critic_provider'] ?? 'claude_cli') as CriticProvider,
     ...(typeof recorded['critic_url'] === 'string' ? { critic_url: recorded['critic_url'] } : {}),
@@ -699,7 +726,6 @@ export function load_resume_state(
     // A resumed iteration runs its own prefilter and holdout.
     prefilter: null,
     holdout: null,
-    rung_model: null,
     total_usage: summary?.total_usage ?? EMPTY_USAGE,
     total_cost_usd: summary?.total_cost_usd ?? 0,
     builder_cost_usd: summary?.builder_cost_usd ?? 0,

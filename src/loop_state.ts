@@ -5,7 +5,7 @@
  * flow (`./flow.ts`) plugs them in.
  */
 import { cost_cap_hit, EMPTY_USAGE } from './cost.js';
-import type { ClimbReason, EffortRung, LoopState, ResolvedConfig, RunStatus } from './types.js';
+import type { ClimbReason, LoopState, ResolvedConfig, RunStatus } from './types.js';
 
 export function initial_state(): LoopState {
   return {
@@ -44,10 +44,11 @@ export function initial_state(): LoopState {
   };
 }
 
-/** The effort build `build` (counted from 1) runs at: one rung further up the
+/** The rung build `build` (counted from 1) runs at: one rung further up the
  * ladder per build before it, the top rung repeating once it's reached. Null
- * with no ladder, which passes no effort at all. */
-export function rung_for_build(ladder: ReadonlyArray<EffortRung> | null, build: number): EffortRung | null {
+ * with no ladder, which passes no effort and keeps the builder's model. An
+ * effort ladder's rungs and a model and effort ladder's climb the same way. */
+export function rung_for_build<Rung>(ladder: ReadonlyArray<Rung> | null, build: number): Rung | null {
   if (ladder === null || ladder.length === 0) return null;
   return ladder[Math.min(Math.max(build, 1), ladder.length) - 1] ?? null;
 }
@@ -59,7 +60,7 @@ export function rung_for_build(ladder: ReadonlyArray<EffortRung> | null, build: 
  * check but not the last verdict. Null when it doesn't climb, because it's the
  * first build, the ladder's top has been reached, or there is no ladder. */
 export function climb_reason(
-  ladder: ReadonlyArray<EffortRung> | null,
+  ladder: ReadonlyArray<unknown> | null,
   build: number,
   previous: LoopState,
 ): ClimbReason | null {

@@ -5,7 +5,7 @@
  * jsonl is the durable record.
  */
 import type { StreamChunk } from 'fascicle';
-import type { ClimbReason, EffortRung, RunResult } from '../types.js';
+import type { ClimbReason, LadderRung, RunResult } from '../types.js';
 import {
   GLYPH_COST,
   GLYPH_ERR,
@@ -50,9 +50,9 @@ export type Renderer = {
   tester_chunk: (chunk: StreamChunk) => void;
   phase_start: (iteration: number, phase: Role) => void;
   phase_end: (iteration: number, phase: Role, ok: boolean, detail?: string) => void;
-  /** The effort this iteration's build runs at, one line per build when a
-   * ladder is set. */
-  rung: (iteration: number, rung: EffortRung, climbed: ClimbReason | null) => void;
+  /** The rung this iteration's build runs at, its model, its effort or both,
+   * one line per build when a ladder is set. */
+  rung: (iteration: number, rung: LadderRung, climbed: ClimbReason | null) => void;
   cost_line: (iteration: number, phase: Role, phase_cost: number | null, run_total: number) => void;
   info: (message: string) => void;
   warn: (message: string) => void;

@@ -26,6 +26,7 @@ function archive(
     failing_slots?: string[];
     gate_edits?: string[];
     rung?: EffortRung | null;
+    rung_model?: string | null;
     climbed?: ClimbReason | null;
     effort_ignored?: boolean;
   },
@@ -37,6 +38,7 @@ function archive(
     JSON.stringify({
       iteration,
       ...(fields.rung !== undefined ? { rung: fields.rung } : {}),
+      ...(fields.rung_model !== undefined ? { rung_model: fields.rung_model } : {}),
       ...(fields.climbed !== undefined ? { climbed: fields.climbed } : {}),
       ...(fields.effort_ignored !== undefined ? { effort_ignored: fields.effort_ignored } : {}),
       builder:
@@ -244,6 +246,56 @@ describe('the effort ladder in the summaries', () => {
       expect(comparison.ladder_flat).toBe(false);
     } finally {
       cleanup();
+    }
+  });
+
+  it("lists each build's rung model beside its effort, and counts a change of model as a climb", () => {
+    const cases: Array<[string, Parameters<typeof archive>[2][], Array<string | null>, boolean]> = [
+      [
+        'a model ladder at one effort',
+        [
+          { rung: 'high', rung_model: 'haiku' },
+          { rung: 'high', rung_model: 'sonnet' },
+        ],
+        ['haiku', 'sonnet'],
+        false,
+      ],
+      [
+        "a provider that ignored every effort, the model changing",
+        [
+          { rung: 'low', rung_model: 'qwen3:8b', effort_ignored: true },
+          { rung: 'low', rung_model: 'qwen3:32b', effort_ignored: true },
+        ],
+        ['qwen3:8b', 'qwen3:32b'],
+        false,
+      ],
+      [
+        "a model rung, then the builder's own",
+        [{ rung: null, rung_model: 'haiku' }, { rung: null }],
+        ['haiku', null],
+        false,
+      ],
+      [
+        'one model rung repeated',
+        [
+          { rung: 'high', rung_model: 'opus' },
+          { rung: 'high', rung_model: 'opus' },
+        ],
+        ['opus', 'opus'],
+        true,
+      ],
+      ['an archive older than the rung model', [{ rung: 'low' }, { rung: 'low' }], [null, null], true],
+    ];
+    for (const [name, archives, models, flat] of cases) {
+      const { workspace, cleanup } = temp_workspace();
+      try {
+        archives.forEach((fields, index) => archive(workspace, index + 1, fields));
+        const { comparison } = build_run_summary(test_config({ workspace }), run_result());
+        expect(comparison.rung_models, name).toEqual(models);
+        expect(comparison.ladder_flat, name).toBe(flat);
+      } finally {
+        cleanup();
+      }
     }
   });
 

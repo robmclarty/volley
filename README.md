@@ -108,9 +108,10 @@ last: build 1 at `low`, build 2 at `medium`, and every build from the third on
 at `high`, the top rung repeating to `--max-iterations`. A build climbs only
 because the one before it didn't end the run: its check failed, or the critic
 sent it back. So an easy task converges on a cheap first build, and a hard one
-spends more only after a cheap attempt failed. A rung sets the call's effort,
-never its model, so the seat stays the same seat on every rung; on `claude_cli`
-it reaches Claude Code as `CLAUDE_CODE_EFFORT_LEVEL`. The rungs are `low`,
+spends more only after a cheap attempt failed. A rung here sets the call's
+effort, never its model, so the seat stays the same seat on every rung (to
+change model as well, see [The model and effort ladder](#the-model-and-effort-ladder));
+on `claude_cli` it reaches Claude Code as `CLAUDE_CODE_EFFORT_LEVEL`. The rungs are `low`,
 `medium`, `high`, `xhigh`, and `max`. `none` is refused, since on `claude_cli`
 it sets nothing and leaves Claude Code at its own default, which can sit above
 `low`.
@@ -126,7 +127,35 @@ them (see [Run artifacts](#run-artifacts)).
 **The ladder is flat on Ollama and LM Studio.** Their transports drop effort, so
 every rung runs the same there: volley warns when a ladder is set on such a
 builder, marks each iteration `effort_ignored`, and the summary reads
-`ladder_flat: true`. No rung means anything on a local model yet.
+`ladder_flat: true`. No effort rung means anything on a local model yet.
+
+### The model and effort ladder
+
+`--ladder haiku@high,sonnet@high,opus@high` climbs by model as well as effort:
+build 1 on `haiku`, build 2 on `sonnet`, and every build from the third on
+`opus`, each at `high`. A rung is a model, an effort, or `model@effort`. A bare
+`low`, `medium`, `high`, `xhigh` or `max` is an effort, run on
+`--builder-model`; anything else is a model, sent no effort, as a build with no
+ladder is. So `--ladder low,high` is `--effort-ladder low,high`, and makes the
+same calls. The model's text is passed through as `--builder-model`'s is, and
+nothing checks it against the provider before the build that reaches it. A
+`none` rung, or an effort after the `@` that isn't one of the five, is refused.
+
+A build climbs as on the effort ladder: one rung per build that didn't end the
+run, the top rung repeating, and a resumed run picks up at the rung it had
+reached. A model rung stays on the builder's provider, its URL, its tools and
+its prompts; only the model and the effort change. The critic is never on the
+ladder: its effort defaults to `high` with either ladder set, and its model is
+`--critic-model`. Setting `--ladder` and `--effort-ladder` together is refused
+before any spend.
+
+Each build prints its rung as `--ladder` names it
+(`[iter 2] rung sonnet@high (climbed: check_failed)`), and `--dry-run` lists each
+rung's model and effort under the builder's seat. Its record names the model
+the build ran on, and each iteration records the rung's model beside its
+effort ([Run artifacts](#run-artifacts)). On Ollama and LM Studio an effort
+does nothing, but a model rung still climbs: volley warns that the ladder is
+flat only when no rung names a model.
 
 ### The tester seat
 
@@ -293,13 +322,13 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--builder-max-tool-calls` | `1` | Tool calls a tool-loop builder may make per turn, not counting reads (`read_file`, `search_files`, `list_files`); past it, fascicle runs the calls before the first one over, drops the rest, and tells the model which it dropped. Raise it for a model and runtime that return parallel calls well. Or `VOLLEY_BUILDER_MAX_TOOL_CALLS`. Ignored for `claude_cli`. |
 | `--builder-max-output-tokens` | `16384` (ollama, lmstudio), the provider's (openrouter) | Output tokens a tool-loop builder may generate per turn, reasoning included (`num_predict` on Ollama). A turn cut off at it before it calls a tool costs that step, not the session. Or `VOLLEY_BUILDER_MAX_OUTPUT_TOKENS`. Ignored for `claude_cli`. |
 | `--builder-trim-history` | off | Experimental. Above this estimated request size, in tokens, a tool-loop builder's turns send older tool results as one-line stubs (see [Local builder](#local-builder)). Or `VOLLEY_BUILDER_TRIM_HISTORY`. Ignored for `claude_cli`. |
-| `--effort-ladder` | off | Comma-separated builder efforts from `low`, `medium`, `high`, `xhigh`, and `max`: each build runs one rung further up than the last, and the top rung repeats (see [The effort ladder](#the-effort-ladder)). Or `VOLLEY_EFFORT_LADDER`, or `effort_ladder` in a config file. Flat on `ollama` and `lmstudio`, which ignore effort. |
-| `--ladder` | off | Reserved, not built yet. Comma-separated builder rungs, each a model, an effort, or `model@effort` (`haiku@high,sonnet@high,opus@high`): each build runs one rung further up than the last, and the top rung repeats. A model rung stays on the builder's provider. Or `ladder` in a config file. |
+| `--effort-ladder` | off | Comma-separated builder efforts from `low`, `medium`, `high`, `xhigh`, and `max`: each build runs one rung further up than the last, and the top rung repeats (see [The effort ladder](#the-effort-ladder)). Or `VOLLEY_EFFORT_LADDER`, or `effort_ladder` in a config file. Flat on `ollama` and `lmstudio`, which ignore effort. Refused with `--ladder`. |
+| `--ladder` | off | Comma-separated builder rungs, each a model, an effort, or `model@effort` (`haiku@high,sonnet@high,opus@high`): each build runs one rung further up than the last, and the top rung repeats. A model rung stays on the builder's provider; an effort-only ladder is `--effort-ladder` (see [The model and effort ladder](#the-model-and-effort-ladder)). Or `VOLLEY_LADDER`, or `ladder` in a config file. Refused with `--effort-ladder`. |
 | `--allow-unsandboxed-builder` | off | Permit a builder other than `claude_cli` to run without a sandbox (see [Local builder](#local-builder)). |
 | `--critic-model` | `opus` | Model for the critic. |
 | `--critic-provider` | `claude_cli` | `claude_cli`, `ollama`, `lmstudio`, or `openrouter` (see [Local critic](#local-critic) and [OpenRouter](#openrouter)). |
 | `--critic-url` | the provider's env var | The critic's model server base URL, for `ollama`, `lmstudio`, or `openrouter` only. |
-| `--critic-effort` | `high` with `--effort-ladder`, else none | The critic's effort on every call, from the same five levels as a rung. Or `VOLLEY_CRITIC_EFFORT`, or `critic_effort` in a config file. Unset with no ladder, the critic is sent no effort, as before. |
+| `--critic-effort` | `high` with `--effort-ladder` or `--ladder`, else none | The critic's effort on every call, from the same five levels as a rung. Or `VOLLEY_CRITIC_EFFORT`, or `critic_effort` in a config file. Unset with no ladder, the critic is sent no effort, as before. |
 | `--builder-permission-mode` | `acceptEdits` | Or `bypassPermissions` for fully trusted workspaces. |
 | `--critic` | `reviewer` | `reviewer`, `optimizer`, `researcher`, or a prompt file path. |
 | `--tester` | `off` | `on` runs a tester before the first build, which writes a failing test from the criteria; needs a check (see [The tester seat](#the-tester-seat)). Or `VOLLEY_TESTER`, or `tester` in a config file. |
@@ -381,10 +410,11 @@ workspace. A run an older volley started keeps its state in the workspace's
 inside it. A run directory with a symbolic link in it is refused, since volley
 never writes one. The resumed run's first builder gets what the last completed
 iteration left it, as it would have without the stop: the critic's feedback,
-the check's output if it failed, and the step-limit note. The run's effort
-ladder and its critic's effort are recorded in its `config.json`, and its rung
-follows on from the builds the last iteration recorded, so build 3 still runs
-at the third rung with no variable set.
+the check's output if it failed, and the step-limit note. The run's ladder
+(`effort_ladder` or `ladder`) and its critic's effort are recorded in its
+`config.json`, and its rung follows on from the builds the last iteration
+recorded, so build 3 still runs at the third rung, on the third rung's model,
+with no variable set.
 
 **A resume on the host runs only a config this machine signed.** A resume runs
 what the run's `config.json` says, its check command and its seats included.
@@ -1365,15 +1395,19 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   alone, whether or not you asked for anything, and take no model call. Where
   the build root isn't a git repository there is no `changes.patch` and no
   `patch_truncated`, and nothing fails.
-- **The effort ladder.** Each `iterations/NNN/summary.json` records `builds`
+- **The ladder.** Each `iterations/NNN/summary.json` records `builds`
   (the builder sessions so far), `rung` (the effort that build ran at, or null
-  with no ladder), `climbed` (`check_failed`, `critic_rejected`, or null when
-  it didn't climb), and `effort_ignored` (its provider dropped the effort), and
-  a seat's record says `effort_ignored` too when its effort was dropped. The
-  run's `summary.json` carries `comparison.rungs`, each iteration's rung in
-  order, and `comparison.ladder_flat`, true when every build ran at one effort,
-  an ignored effort counting as the provider's own
-  ([The effort ladder](#the-effort-ladder)).
+  with no ladder or a rung with no effort), `rung_model` (the model a
+  `--ladder` rung put it on, or null for `--builder-model`), `climbed`
+  (`check_failed`, `critic_rejected`, or null when it didn't climb), and
+  `effort_ignored` (its provider dropped the effort), and a seat's record says
+  `effort_ignored` too when its effort was dropped; the builder's record names
+  the model it ran on. The run's `summary.json` carries `comparison.rungs`, each
+  iteration's effort in order, `comparison.rung_models`, each iteration's rung
+  model beside it, and `comparison.ladder_flat`, true when every build ran on
+  one model at one effort, an ignored effort counting as the provider's own
+  ([The effort ladder](#the-effort-ladder),
+  [The model and effort ladder](#the-model-and-effort-ladder)).
 - **The tester.** With `--tester on`, iteration 1's `summary.json` records
   `tester` (its session, as `builder` and `critic` are), `tester_check` (the
   check run right after it, which must fail), and `tester_changes` (what it
@@ -1408,7 +1442,9 @@ See [.env.example](./.env.example): `VOLLEY_CLAUDE_BIN`, `VOLLEY_AUTH_MODE`,
 `ANTHROPIC_API_KEY` (which only `VOLLEY_AUTH_MODE=api_key` hands the Claude CLI,
 with a billing-meter warning), each seat's base URL
 (`VOLLEY_OLLAMA_URL`, `VOLLEY_LMSTUDIO_URL`, `VOLLEY_OPENROUTER_URL`), and
-`OPENROUTER_API_KEY` for [OpenRouter](#openrouter) seats. Every run reads
+`OPENROUTER_API_KEY` for [OpenRouter](#openrouter) seats. The builder's ladder
+can come from `VOLLEY_EFFORT_LADDER` or `VOLLEY_LADDER`, and the critic's effort
+from `VOLLEY_CRITIC_EFFORT`, each below its flag and config key. Every run reads
 `XDG_STATE_HOME` for its default state root, and `XDG_CONFIG_HOME` for where
 it keeps the key it signs run configs with.
 

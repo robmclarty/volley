@@ -108,6 +108,32 @@ describe('the run state root, in a dry run', () => {
   });
 });
 
+describe('volley --ladder', () => {
+  it("names each rung's model and effort in --dry-run, on the builder's seat", () => {
+    const { status, stderr } = dry_run(['--builder-model', 'opus', '--ladder', 'haiku@high,sonnet@high,opus']);
+    expect(status).toBe(EXIT_SUCCESS);
+    expect(stderr).toContain('builder rung 1: haiku@high (model: haiku, effort: high)');
+    expect(stderr).toContain('builder rung 2: sonnet@high (model: sonnet, effort: high)');
+    expect(stderr).toContain("builder rung 3: opus (model: opus, effort: the provider's; the top rung, repeating)");
+  });
+
+  it('names an effort-only ladder the same way from either flag', () => {
+    const ladder = dry_run(['--ladder', 'low,high']);
+    const effort = dry_run(['--effort-ladder', 'low,high']);
+    expect([ladder.status, effort.status]).toEqual([EXIT_SUCCESS, EXIT_SUCCESS]);
+    for (const { stderr } of [ladder, effort]) {
+      expect(stderr).toContain('builder rung 1: low (model: opus, effort: low)');
+      expect(stderr).toContain('builder rung 2: high (model: opus, effort: high; the top rung, repeating)');
+    }
+  });
+
+  it('refuses both ladders at once as a config error, before any spend', () => {
+    const { status, stderr } = dry_run(['--ladder', 'haiku,opus', '--effort-ladder', 'low,high']);
+    expect(status).toBe(EXIT_CONFIG_ERROR);
+    expect(stderr).toContain('set one ladder, not both');
+  });
+});
+
 describe('volley --run-id', () => {
   it("names the run by the caller's id", () => {
     const { status, stderr } = dry_run(['--run-id', 'night-42']);

@@ -225,6 +225,54 @@ describe('preflight — worktree fate prediction', () => {
   });
 });
 
+describe('preflight — the builder ladder', () => {
+  it("names each rung's model on the builder's provider, and probes the endpoint they share once", async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const { renderer, output } = capturing_renderer();
+      const config = resolve_config(
+        {
+          ...base(workspace),
+          builder_provider: 'ollama',
+          builder_model: 'qwen3:32b',
+          critic_provider: 'lmstudio',
+          ladder: ['qwen3:8b@low', 'qwen3:32b'],
+        },
+        { env: { VOLLEY_CONTAINED: '1' } },
+      );
+      const probed: string[] = [];
+      const code = await preflight(config, renderer, {}, {
+        ...ALL_GREEN,
+        endpoint_reachable: async (url) => {
+          probed.push(url);
+          return true;
+        },
+      });
+      expect(code).toBe(EXIT_SUCCESS);
+      expect(output()).toContain(
+        'builder rung 1: qwen3:8b@low (model: qwen3:8b, effort: low, ignored on this provider)',
+      );
+      expect(output()).toContain(
+        "builder rung 2: qwen3:32b (model: qwen3:32b, effort: the provider's; the top rung, repeating)",
+      );
+      expect(probed.filter((url) => url.includes('11434'))).toHaveLength(1);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('says nothing of a ladder when the run set none', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const { renderer, output } = capturing_renderer();
+      expect(await preflight(claude_config(workspace), renderer, {}, ALL_GREEN)).toBe(EXIT_SUCCESS);
+      expect(output()).not.toContain('builder rung');
+    } finally {
+      cleanup();
+    }
+  });
+});
+
 describe('preflight — containment checks for a local builder', () => {
   it('exits 0 when the toolchain, worktree, and endpoint are all present', async () => {
     const { workspace, cleanup } = temp_workspace();
