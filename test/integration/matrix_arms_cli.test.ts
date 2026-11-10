@@ -171,6 +171,67 @@ describe('volley matrix --arms: a sweep', () => {
   });
 });
 
+describe('volley matrix --arms: an arm with a holdout', () => {
+  it('resolves the holdout through the run config, refuses one inside the workspace before any spend, and keeps the sweep under the state root', async () => {
+    const server = await start_server((_req, res) => {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'refused by the test' } }));
+    });
+    const { workspace, cleanup } = temp_git_workspace();
+    const root = temp_dir();
+    const dir = temp_dir();
+    try {
+      const url = `${server.origin}/v1`;
+      const config = write_config(dir, {
+        prompt: 'write the file',
+        workspace,
+        criteria: 'the file exists',
+        check: 'none',
+        max_iterations: 1,
+        builder_provider: 'openrouter',
+        builder_url: url,
+        critic_provider: 'openrouter',
+        critic_url: url,
+        allow_unsandboxed_builder: true,
+        state_dir: root,
+      });
+      const holdout = join(dir, 'holdout.mjs');
+      writeFileSync(holdout, "console.log(JSON.stringify({ passed: 1, total: 1 }));\n");
+      writeFileSync(join(workspace, 'hidden.mjs'), '');
+      const arms = join(dir, 'arms.json');
+
+      // A holdout that names a file in the workspace fails the real run
+      // config's resolution, which names the arm, before any model call.
+      writeFileSync(arms, JSON.stringify({ task: 'T1', arms: { A1: {}, H: { holdout: `node ${workspace}/hidden.mjs` } } }));
+      const refused = await run_cli(['matrix', '--config', config, '--arms', arms, '--json']);
+      expect(refused.status).toBe(EXIT_CONFIG_ERROR);
+      expect(refused.stderr).toContain('arm "H"');
+      expect(refused.stderr).toContain('--holdout (holdout) names');
+      expect(server.requests).toEqual([]);
+      expect(readdirSync(root)).toEqual([]);
+
+      // One outside resolves, and the sweep, with its holdout columns, lands
+      // under the state root and nowhere in the workspace.
+      writeFileSync(arms, JSON.stringify({ task: 'T1', arms: { A1: {}, H: { holdout: `node ${holdout}` } } }));
+      const swept = await run_cli(['matrix', '--config', config, '--arms', arms, '--json']);
+      expect(swept.status).toBe(EXIT_SUCCESS);
+      expect(swept.stderr).toContain('=== run t1-h-r01 end: error ===');
+      const document = JSON.parse(swept.stdout) as { combos: Array<{ arm: string; trusted_passes?: number }> };
+      expect(document.combos.map((row) => row.arm)).toEqual(['A1', 'H']);
+      expect(document.combos[1]).toHaveProperty('trusted_passes', 0);
+      expect(readdirSync(root).toSorted()).toEqual(['matrix', 't1-a1-r01', 't1-h-r01']);
+      const out = join(root, 'matrix', 't1');
+      expect(existsSync(join(out, 'matrix.json'))).toBe(true);
+      expect(existsSync(join(out, 'H', 'run-01', 'summary.json'))).toBe(true);
+      const recorded = JSON.parse(readFileSync(join(root, 't1-h-r01', 'config.json'), 'utf8')) as { holdout?: string };
+      expect(recorded.holdout).toBe(`node ${holdout}`);
+      expect(readdirSync(workspace).toSorted()).toEqual(['.git', 'hidden.mjs']);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
 describe('volley matrix: a model ladder', () => {
   it("refuses the base's under --builders, and keeps an arm's own and the base's under arms alone", async () => {
     const server = await start_server((_req, res) => {

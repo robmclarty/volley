@@ -331,6 +331,15 @@ describe('the hidden holdout', () => {
       expect(history).toContain('volley iter 2');
       expect(history).not.toContain(SENTINEL);
       expect(history).not.toContain('test/');
+      // Nor in the patch each iteration's archive keeps, or its change list:
+      // the builder's ledger alone.
+      for (const iteration of [1, 2]) {
+        const patch = readFileSync(join(iteration_dir(config, iteration), 'changes.patch'), 'utf8');
+        expect(patch).toContain('src/ledger.txt');
+        expect(patch).not.toContain(SENTINEL);
+        expect(patch).not.toContain('volley-holdout-');
+        expect(JSON.stringify(archived(config, iteration)['changes'])).not.toContain(SENTINEL);
+      }
     } finally {
       cleanup();
     }

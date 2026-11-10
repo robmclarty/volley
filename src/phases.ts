@@ -165,21 +165,23 @@ function report_changes(
   );
 }
 
-/** Run the configured check, checkride or a command, with the environment
- * the caller set for it, else volley's own less the seats' keys, since the
- * check runs code the builder wrote. */
+/** The environment the check runs with, and the holdout after it: the one
+ * the caller set, else volley's own less the seats' keys, since both run code
+ * the builder wrote. Under `--worktree` with the workspace's install linked
+ * in, pnpm is told not to verify dependencies it would take for stale there. */
+function check_env(deps: PhaseDeps): Record<string, string> {
+  const { config } = deps;
+  const linked = linked_modules_env(config.workspace, config.worktree);
+  return deps.check?.env === undefined ? command_env(process.env, linked) : { ...deps.check.env, ...linked };
+}
+
+/** Run the configured check, checkride or a command, with `check_env`. */
 async function execute_check(deps: PhaseDeps, abort: AbortSignal): Promise<CheckResult> {
   const { config } = deps;
   // The check gates the tree the builder actually wrote: the worktree
   // under `--worktree`, else the workspace.
   const root = build_root(config.workspace, config.worktree);
-  // Under `--worktree` with the workspace's install linked in, pnpm is told not
-  // to verify dependencies it would take for stale there.
-  const linked = linked_modules_env(config.workspace, config.worktree);
-  const options = {
-    abort,
-    env: deps.check?.env === undefined ? command_env(process.env, linked) : { ...deps.check.env, ...linked },
-  };
+  const options = { abort, env: check_env(deps) };
   return config.check_resolved === 'checkride'
     ? run_checkride({ ...options, workspace: root })
     : run_command_check({ ...options, command: config.check, workspace: root });
@@ -544,7 +546,7 @@ export async function critique_phase(
 /** `holdout`: the hidden holdout over the build, after an iteration that
  * built, whatever its check and critic said, and before `record` and any
  * worktree teardown. It runs in a throwaway copy of the build root, with the
- * check's environment plus `VOLLEY_BUILD_ROOT`, so nothing it writes reaches
+ * check's environment (`check_env`) plus `VOLLEY_BUILD_ROOT`, so nothing it writes reaches
  * a seat, a change list, the gate-edit guard or a checkpoint. Its raw output
  * goes to the iteration's archive in the state directory and its result to
  * the carry state, which no prompt reads; the operator gets one line on
@@ -557,7 +559,7 @@ export async function holdout_phase(deps: PhaseDeps, s: LoopState, ctx: RunConte
     command: config.holdout,
     build_root: resolve(build_root(config.workspace, config.worktree)),
     scratch: holdout_scratch(config),
-    env: deps.check?.env ?? command_env(process.env),
+    env: check_env(deps),
     abort: ctx.abort,
   });
   const log = archive_holdout_log(config, s.iteration, run.log);
