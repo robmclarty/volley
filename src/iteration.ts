@@ -744,6 +744,8 @@ export function load_resume_state(
     // A resumed run keeps the prefilter it recorded, as `--critic-prefilter`
     // takes it, and resolving it checks the model and effort again.
     ...recorded_prefilter(recorded['critic_prefilter']),
+    // Off when the run left it off or predates it: a resume never turns lean.
+    ...(recorded['lean_seats'] === true ? { lean_seats: true } : {}),
     // A resumed run keeps scoring with the holdout it recorded, and resolving
     // it checks the command and the state directory again.
     ...(typeof recorded['holdout'] === 'string' ? { holdout: recorded['holdout'] } : {}),
