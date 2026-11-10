@@ -150,8 +150,11 @@ its prompts; only the model and the effort change. The critic is never on the
 ladder: its effort defaults to `high` with either ladder set, and its model is
 `--critic-model`. Setting `--ladder` and `--effort-ladder` together is refused
 before any spend, and so is a base config whose ladder names a model under
-`volley matrix`, which sweeps the builder's model with `--builders`; an
-effort-only ladder climbs on each seat's model there.
+`volley matrix --builders`, since every pairing runs on the base config and
+would build on the rung's model, not the one the table names; an effort-only
+ladder climbs on each pairing's model there. An arm may set a ladder of its own,
+models and all, and a sweep of arms alone keeps the base's
+([Arms](#arms)).
 
 Each build prints its rung as `--ladder` names it
 (`[iter 2] rung sonnet@high (climbed: check_failed)`), and `--dry-run` lists each
@@ -328,7 +331,7 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--builder-max-output-tokens` | `16384` (ollama, lmstudio), the provider's (openrouter) | Output tokens a tool-loop builder may generate per turn, reasoning included (`num_predict` on Ollama). A turn cut off at it before it calls a tool costs that step, not the session. Or `VOLLEY_BUILDER_MAX_OUTPUT_TOKENS`. Ignored for `claude_cli`. |
 | `--builder-trim-history` | off | Experimental. Above this estimated request size, in tokens, a tool-loop builder's turns send older tool results as one-line stubs (see [Local builder](#local-builder)). Or `VOLLEY_BUILDER_TRIM_HISTORY`. Ignored for `claude_cli`. |
 | `--effort-ladder` | off | Comma-separated builder efforts from `low`, `medium`, `high`, `xhigh`, and `max`: each build runs one rung further up than the last, and the top rung repeats (see [The effort ladder](#the-effort-ladder)). Or `VOLLEY_EFFORT_LADDER`, or `effort_ladder` in a config file. Flat on `ollama` and `lmstudio`, which ignore effort. Refused with `--ladder`. |
-| `--ladder` | off | Comma-separated builder rungs, each a model, an effort, or `model@effort` (`haiku@high,sonnet@high,opus@high`): each build runs one rung further up than the last, and the top rung repeats. A model rung stays on the builder's provider; an effort-only ladder is `--effort-ladder` (see [The model and effort ladder](#the-model-and-effort-ladder)). Or `VOLLEY_LADDER`, or `ladder` in a config file. Refused with `--effort-ladder`, and under `volley matrix` when a rung names a model. |
+| `--ladder` | off | Comma-separated builder rungs, each a model, an effort, or `model@effort` (`haiku@high,sonnet@high,opus@high`): each build runs one rung further up than the last, and the top rung repeats. A model rung stays on the builder's provider; an effort-only ladder is `--effort-ladder` (see [The model and effort ladder](#the-model-and-effort-ladder)). Or `VOLLEY_LADDER`, or `ladder` in a config file. Refused with `--effort-ladder`, and in a base config under `volley matrix --builders` when a rung names a model. |
 | `--allow-unsandboxed-builder` | off | Permit a builder other than `claude_cli` to run without a sandbox (see [Local builder](#local-builder)). |
 | `--critic-model` | `opus` | Model for the critic. |
 | `--critic-provider` | `claude_cli` | `claude_cli`, `ollama`, `lmstudio`, or `openrouter` (see [Local critic](#local-critic) and [OpenRouter](#openrouter)). |
@@ -544,9 +547,13 @@ can't differ by arm: `workspace`, `state_dir`, `worktree`, `discard_worktree`,
 file's order. The file's names and shape are checked, and every arm's config is
 resolved once, before the first run, so an arm that can't run fails the sweep at
 the start and names itself, and nothing has been spent. Each arm is also warned
-about as a single run would be (an unsandboxed builder, a flat effort ladder), so
+about as a single run would be (an unsandboxed builder, a flat ladder), so
 an arm that turns one on is not silent; a warning the base config already gave
-isn't repeated.
+isn't repeated. An arm may set `ladder`, and its rungs may name models; the
+table's `builder` column names the arm's `builder_model`, and the models its
+builds ran on are each run's `comparison.rung_models`. A base config whose
+ladder names a model is refused when `--builders` is given, since the pairings
+run on the base ([The model and effort ladder](#the-model-and-effort-ladder)).
 
 **Order and ids.** With arms, runs go repeat by repeat across the arms (repeat 1
 of every arm, then repeat 2), so the time of day and the provider's rate limits

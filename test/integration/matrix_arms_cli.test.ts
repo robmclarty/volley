@@ -170,3 +170,64 @@ describe('volley matrix --arms: a sweep', () => {
     }
   });
 });
+
+describe('volley matrix: a model ladder', () => {
+  it("refuses the base's under --builders, and keeps an arm's own and the base's under arms alone", async () => {
+    const server = await start_server((_req, res) => {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'refused by the test' } }));
+    });
+    const { workspace, cleanup } = temp_git_workspace();
+    const root = temp_dir();
+    const dir = temp_dir();
+    try {
+      const url = `${server.origin}/v1`;
+      const task = {
+        prompt: 'p',
+        workspace,
+        criteria: 'c',
+        check: 'none',
+        max_iterations: 1,
+        builder_provider: 'openrouter',
+        builder_url: url,
+        critic_provider: 'openrouter',
+        critic_url: url,
+        allow_unsandboxed_builder: true,
+        state_dir: root,
+      };
+      const laddered = write_config(dir, { ...task, ladder: ['low', 'vendor/r@high'] });
+      const plain_dir = temp_dir();
+      const plain = write_config(plain_dir, task);
+      const sweep = ['--builders', 'vendor/b', '--critics', 'vendor/c'];
+      const refusal = "volley matrix sweeps the builder's model with --builders";
+
+      // The base's model ladder would build every pairing on the rung's model.
+      const base_arms = join(dir, 'base.json');
+      writeFileSync(base_arms, JSON.stringify({ task: 't0', arms: { A1: {} } }));
+      const refused = await run_cli(['matrix', '--config', laddered, '--arms', base_arms, ...sweep, '--json']);
+      expect(refused.status).toBe(EXIT_CONFIG_ERROR);
+      expect(refused.stderr).toContain(refusal);
+      expect(server.requests).toEqual([]);
+      expect(readdirSync(root)).toEqual([]);
+
+      // With arms alone no model is swept, so the base's ladder is the arms'.
+      const alone = await run_cli(['matrix', '--config', laddered, '--arms', base_arms, '--json']);
+      expect(alone.stderr).not.toContain(refusal);
+      expect(alone.status).toBe(EXIT_SUCCESS);
+
+      // An arm's own ladder is its treatment, beside the pairings.
+      const arm_ladder = join(dir, 'arm.json');
+      writeFileSync(
+        arm_ladder,
+        JSON.stringify({ task: 't1', arms: { L1: { ladder: ['vendor/a@low', 'vendor/r@high'] } } }),
+      );
+      const kept = await run_cli(['matrix', '--config', plain, '--arms', arm_ladder, ...sweep, '--json']);
+      expect(kept.stderr).not.toContain(refusal);
+      expect(kept.status).toBe(EXIT_SUCCESS);
+      const document = JSON.parse(kept.stdout) as { combos: Array<{ arm?: string }> };
+      expect(document.combos).toHaveLength(2);
+    } finally {
+      cleanup();
+    }
+  });
+});
