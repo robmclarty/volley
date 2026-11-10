@@ -441,6 +441,39 @@ All settled by Rob, 2026-11-09.
   research notes, with run branch `volley/move1-r3-tester-volley`. Reckon's `main` is clean and
   red, with run branches `volley/move1-r0-control`, `-r1-ladder` and `-r2-tester`. Scratch:
   `~/Projects/volley/scratch/move1/`. Meters read 9% (weekly and Fable) before R3.
+- **2026-11-09, late.** Waves 0 to 2 are built and integrated on branch `seat-tournament` (not
+  merged, not pushed). The contract commit is `c36c407`. All eight changes are in: the hidden
+  holdout, the run archive, matrix arms, the model ladder, the tester's baseline check, the
+  critic prefilter, lean seats, and the pnpm worktree fix. Each lane was built, reviewed by a
+  fresh opus agent and fixed once; the full check is green at `7fb2d4c`.
+  - **Departures from this spec, all found in review.** The holdout runs over a private temporary
+    copy of the build root, not in the build root, so nothing it writes reaches a seat, the
+    gate-edit guard or a checkpoint; `VOLLEY_BUILD_ROOT` is the copy. `comparison.rungs` stays a
+    list of efforts, with the models in a new `comparison.rung_models`. An arms sweep writes under
+    the state root, never the workspace's `.volley-matrix/`. The holdout is refused in the
+    sandbox, in protocol mode and under `volley acp`.
+  - **F7's measurement** is `research/lean-seats-measurement.md`: a lean critic's no-op session
+    writes 77% fewer cache tokens (18,207 to 4,164).
+  - **The gauntlet** is at `~/Projects/volley/code/gauntlet`: spec 643 lines, reference 1,173
+    lines in nine modules, 431 holdout cases in seven categories plus 60 differential
+    comparisons, 51 mutants, the T2 repair seed with six planted defects, and the driver under
+    `driver/` (121 tests). The second implementation (opus, from the spec alone) scored 491 of
+    491, with seven spec gaps ruled on and fixed. Gates G1, G2, G4 and G5 pass. G3's visible half
+    failed at 35.3% of mutants killed by the visible suite; the visible suite is being trimmed to
+    bring it under 30%, which is also G6's dial.
+  - **Pinned builds.** Stage A: `scratch/tournament/builds/stage-a` at `91b501c` (no prefilter or
+    lean seats, which Stage A doesn't use). Stage B's is made from the branch head when Stage A
+    ends.
+  - **The driver's reading of "within one run of each other"**: a false-pass-rate gap of at most
+    1 over the smaller arm's count of successful runs. Rob's to confirm.
+  - **Next:** G3 green, then Rob's first `/usage` reading, then calibration as its own stage of
+    three runs (task `t1cal`), then Stage A. Configs and arms files are in
+    `scratch/tournament/configs/`. Each stage runs start, wait, audit, and only then reruns voids.
+  - **For Rob at the end:** the `keyframes.md` diff (Map: `src/holdout.ts` under M4; a
+    hidden-holdout constraint held by `test/integration/holdout.test.ts`; C1's held-by gains the
+    prefilter and lean tests; D10's stale wording), and a gap C1's tests don't cover that predates
+    this work: a read-only seat keeps `--setting-sources project,local`, so a hook a builder
+    plants in the build root's `.claude/settings.json` would run in the critic's session.
 
 ## Deferred
 
