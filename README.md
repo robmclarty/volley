@@ -285,6 +285,7 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--workspace` | (required) | Workspace directory. Must exist and be writable. |
 | `--criteria` | (required) | Acceptance criteria. Literal string or `@path`. |
 | `--check` | `auto` | `auto` (checkride if detected, else none), `none`, or a shell command. |
+| `--holdout` | none | Reserved, not built yet. A hidden check: a command run in the build root after every iteration that built and recorded with the run, while its command, files, output and result reach no seat and never change the run's status or exit code. Or `holdout` in a config file. |
 | `--builder-model` | `opus` | `opus`/`sonnet`/`haiku` or a full model id. |
 | `--builder-provider` | `claude_cli` | `claude_cli`, `ollama`, `lmstudio`, or `openrouter` (see [Local builder](#local-builder) and [OpenRouter](#openrouter)). |
 | `--builder-url` | the provider's env var | The builder's model server base URL, for `ollama`, `lmstudio`, or `openrouter` only. Lets the builder and critic run on different machines with the same provider (see [Seats on different machines](#seats-on-different-machines)). |
@@ -293,6 +294,7 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--builder-max-output-tokens` | `16384` (ollama, lmstudio), the provider's (openrouter) | Output tokens a tool-loop builder may generate per turn, reasoning included (`num_predict` on Ollama). A turn cut off at it before it calls a tool costs that step, not the session. Or `VOLLEY_BUILDER_MAX_OUTPUT_TOKENS`. Ignored for `claude_cli`. |
 | `--builder-trim-history` | off | Experimental. Above this estimated request size, in tokens, a tool-loop builder's turns send older tool results as one-line stubs (see [Local builder](#local-builder)). Or `VOLLEY_BUILDER_TRIM_HISTORY`. Ignored for `claude_cli`. |
 | `--effort-ladder` | off | Comma-separated builder efforts from `low`, `medium`, `high`, `xhigh`, and `max`: each build runs one rung further up than the last, and the top rung repeats (see [The effort ladder](#the-effort-ladder)). Or `VOLLEY_EFFORT_LADDER`, or `effort_ladder` in a config file. Flat on `ollama` and `lmstudio`, which ignore effort. |
+| `--ladder` | off | Reserved, not built yet. Comma-separated builder rungs, each a model, an effort, or `model@effort` (`haiku@high,sonnet@high,opus@high`): each build runs one rung further up than the last, and the top rung repeats. A model rung stays on the builder's provider. Or `ladder` in a config file. |
 | `--allow-unsandboxed-builder` | off | Permit a builder other than `claude_cli` to run without a sandbox (see [Local builder](#local-builder)). |
 | `--critic-model` | `opus` | Model for the critic. |
 | `--critic-provider` | `claude_cli` | `claude_cli`, `ollama`, `lmstudio`, or `openrouter` (see [Local critic](#local-critic) and [OpenRouter](#openrouter)). |
@@ -302,6 +304,8 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--critic` | `reviewer` | `reviewer`, `optimizer`, `researcher`, or a prompt file path. |
 | `--tester` | `off` | `on` runs a tester before the first build, which writes a failing test from the criteria; needs a check (see [The tester seat](#the-tester-seat)). Or `VOLLEY_TESTER`, or `tester` in a config file. |
 | `--tester-model` | the critic's | The tester's model, with `--tester on`; refused with it off. Or `VOLLEY_TESTER_MODEL`, or `tester_model` in a config file. |
+| `--critic-prefilter` | off | Reserved, not built yet. A `model` or `model@effort` on the critic's provider that judges first after a green check: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides. Or `critic_prefilter` in a config file. |
+| `--lean-seats` | off | Reserved, not built yet. Run the read-mostly seats (critic, tester, prefilter) in a smaller Claude Code session. Or `lean_seats` in a config file. |
 | `--max-iterations` | `10` | Hard iteration cap. |
 | `--max-cost-usd` | none | Hard USD ceiling. Set it. |
 | `--git` | off | Commit after each phase (workspace must be a git repo). |
@@ -419,6 +423,8 @@ volley matrix \
 | `--config` | Base `VolleyConfig` (TS/JS): the task, workspace, providers, seat URLs, and caps held fixed. Required. |
 | `--builders` | Comma-separated builder models to sweep. |
 | `--critics` | Comma-separated critic models to sweep. |
+| `--arms` | Reserved, not built yet. A JSON file of named arms, each a partial config laid over the base, swept beside or instead of `--builders` and `--critics`. |
+| `--shard` | Reserved, not built yet. `i/n` runs every nth run of the sweep, starting at the ith, so several workspace clones share one sweep. |
 | `--repeat` | Attempts per seat (default 1). A pass *rate* needs more than one. |
 | `--workspace` | Override the base config's workspace. |
 | `--json` | Machine mode: the aggregate as JSON on stdout, no table. |

@@ -15,6 +15,35 @@ export type Verdict = 'approved' | 'changes_requested';
  * stand on a ladder that climbs. */
 export type EffortRung = Exclude<EffortLevel, 'none'>;
 
+/** One rung of the model and effort ladder (`--ladder`): a model, an effort,
+ * or both. A null model is the builder's own (`builder_model`), and a null
+ * effort passes none, so an effort-only rung is what `--effort-ladder` has
+ * always been. A model rung stays on the builder's provider. */
+export type LadderRung = { model: string | null; effort: EffortRung | null };
+
+/** The critic prefilter's seat (`--critic-prefilter <model[@effort]>`): a
+ * cheap read-only judge on the critic's provider, asked before the critic. */
+export type PrefilterSeat = { model: string; effort: EffortRung | null };
+
+/** One run of the hidden holdout check (`--holdout`), as an iteration records
+ * it. `passed`, `total` and `by` (category to `[passed, total]`) come from the
+ * JSON object on the last line of its stdout, and are null without one.
+ * Nothing of it ever reaches a seat. */
+export type HoldoutResult = {
+  ran: boolean;
+  ok: boolean;
+  passed: number | null;
+  total: number | null;
+  by: Record<string, [number, number]> | null;
+  duration_ms: number;
+};
+
+/** What the red check after the tester proves. `newly_red`: the baseline
+ * check was green, or a checkride slot that passed then fails now, so the
+ * tester's test is what failed. `baseline_red`: the gate was red before the
+ * tester wrote anything, so the red check proves nothing about its test. */
+export type TesterProof = 'newly_red' | 'baseline_red';
+
 export type CriticPreset = 'reviewer' | 'optimizer' | 'researcher';
 
 /** `--tester`: whether a tester writes a failing test from the criteria
@@ -91,6 +120,8 @@ export type VolleyConfig = {
   builder_max_output_tokens?: number;
   builder_trim_history?: number;
   effort_ladder?: EffortRung[];
+  /** `--ladder`: rungs as `model`, `effort`, or `model@effort`. */
+  ladder?: string[];
   allow_unsandboxed_builder?: boolean;
   critic_model?: string;
   critic_provider?: CriticProvider;
@@ -98,6 +129,11 @@ export type VolleyConfig = {
   critic_effort?: EffortRung;
   tester?: TesterSetting;
   tester_model?: string;
+  /** `--critic-prefilter`: `model` or `model@effort`. */
+  critic_prefilter?: string;
+  lean_seats?: boolean;
+  /** `--holdout`: a command no seat ever sees. */
+  holdout?: string;
   builder_permission_mode?: BuilderPermissionMode;
   critic?: CriticPreset | (string & {});
   max_iterations?: number;
@@ -169,6 +205,11 @@ export type ResolvedConfig = {
    * `ollama` and `lmstudio`, whose transports drop effort, every rung is the
    * same and the ladder is flat. */
   effort_ladder: EffortRung[] | null;
+  /** The model and effort ladder (`--ladder`): each build runs one rung
+   * further up than the last, and the top rung repeats, as on the effort
+   * ladder. Null, the default, leaves every build on `builder_model` at
+   * whatever `effort_ladder` says. Set with `effort_ladder`, it is refused. */
+  ladder: LadderRung[] | null;
   /** Operator opt-out permitting a non-`claude_cli` builder to run without a
    * sandbox — it gets a real host bash. Refused by default. */
   allow_unsandboxed_builder: boolean;
@@ -189,6 +230,21 @@ export type ResolvedConfig = {
   /** The tester's model: `--tester-model`, else the critic's. Null with the
    * tester off. */
   tester_model: string | null;
+  /** The critic prefilter (`--critic-prefilter`), or null, the default: after
+   * a green check it judges first, under the critic's permission list. Its
+   * rejection goes to the next build without the critic being called; its
+   * approval hands the work to the critic, which decides. It never approves a
+   * run by itself. */
+  critic_prefilter: PrefilterSeat | null;
+  /** `--lean-seats`: run the read-mostly seats (critic, tester, prefilter)
+   * with the smaller session the cache measurement supports. Off by default,
+   * so each seat's call is today's. */
+  lean_seats: boolean;
+  /** The hidden holdout check (`--holdout`), or null: a command the harness
+   * runs in the build root after every iteration that built, whose command,
+   * files, output and result reach no seat and never change the run's status
+   * or exit code. */
+  holdout: string | null;
   builder_permission_mode: BuilderPermissionMode;
   critic_preset: CriticPreset | 'custom';
   critic_prompt_path: string | null;
@@ -404,8 +460,9 @@ export type BuilderStepRecord = {
 export type HaltReason = 'cost_cap' | 'gate_edit' | 'tester_passed_early' | null;
 
 /** Why a build ran one rung up the ladder from the build before it: that
- * build's check failed, or its check passed and the critic sent it back. */
-export type ClimbReason = 'check_failed' | 'critic_rejected';
+ * build's check failed, or its check passed and the critic, or the prefilter
+ * before it, sent it back. */
+export type ClimbReason = 'check_failed' | 'critic_rejected' | 'prefilter_rejected';
 
 /** Carry-state threaded through the fascicle loop. */
 export type LoopState = {
@@ -435,12 +492,26 @@ export type LoopState = {
    * build that leaves one at that hash didn't edit the gate there (move 1's
    * D22). Kept for the whole run, and read back on resume. */
   tester_hashes: Record<string, string>;
+  /** The check run once before the tester, with the tester on; null in an
+   * iteration the tester didn't open. It costs no tokens. */
+  baseline_check: CheckResult | null;
+  /** What the tester's red check proves, read against `baseline_check`; null
+   * in an iteration the tester didn't open, or when its check wasn't red. */
+  tester_proof: TesterProof | null;
+  /** This iteration's prefilter session, or null when none ran: no prefilter,
+   * or a check that wasn't green. */
+  prefilter: PhaseRecord | null;
+  /** This iteration's holdout run, or null: no `--holdout`, or an iteration
+   * that didn't build. Never shown to a seat. */
+  holdout: HoldoutResult | null;
   total_usage: UsageTotals;
   total_cost_usd: number;
   builder_cost_usd: number;
   critic_cost_usd: number;
   /** The tester's spend, apart from the other two seats' (D21). */
   tester_cost_usd: number;
+  /** The prefilter's spend, apart from the critic's. */
+  prefilter_cost_usd: number;
   check_duration_ms: number;
   /** How many of the run's builder sessions ended on the step limit
    * (`max_steps`) rather than calling finish. */
@@ -451,6 +522,9 @@ export type LoopState = {
   builds: number;
   /** The effort this iteration's build ran at, or null with no ladder. */
   rung: EffortRung | null;
+  /** The model this iteration's build ran on when a `--ladder` rung named
+   * one, else null: the builder's own model. */
+  rung_model: string | null;
   /** Why this iteration's build ran a rung above the last one's, or null when
    * it didn't: the first build, the top rung repeating, or no ladder. */
   climbed: ClimbReason | null;
@@ -476,6 +550,8 @@ export type RunResult = {
   critic_cost_usd: number;
   /** The tester's spend; 0 with the tester off. Additive. */
   tester_cost_usd: number;
+  /** The prefilter's spend; 0 with no prefilter. Additive. */
+  prefilter_cost_usd: number;
   check_duration_ms: number;
   /** How many of the run's builder sessions hit the step limit before they
    * called finish: work handed to the check and critic unverified. The
@@ -500,7 +576,7 @@ export type RunResult = {
   run_state_dir: string;
 };
 
-export type VolleyPhase = 'builder' | 'critic' | 'tester' | 'check';
+export type VolleyPhase = 'builder' | 'critic' | 'tester' | 'prefilter' | 'check';
 
 /** Recoverable domain failures surface as `kind`-tagged Error values (the
  * same discrimination style as fascicle's error taxonomy) so the top-level

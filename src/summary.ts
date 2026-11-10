@@ -23,8 +23,10 @@ import type {
   CriticProvider,
   DegradeCause,
   EffortRung,
+  HoldoutResult,
   ResolvedConfig,
   RunResult,
+  TesterProof,
   Verdict,
 } from './types.js';
 import { state_path } from './workspace.js';
@@ -56,6 +58,10 @@ export type CheckTrajectoryPoint = {
   ok: boolean;
   failing_slots: string[];
 };
+
+/** One iteration's hidden holdout outcome, in run order: an iteration's
+ * `holdout` record less its duration. */
+export type HoldoutPoint = { iteration: number } & Omit<HoldoutResult, 'duration_ms'>;
 
 /** Run-level salvage aggregate (a health metric): the share of builder tool
  * calls recovered from assistant text rather than returned structurally. A high
@@ -90,6 +96,11 @@ export type ComparisonSummary = {
    * with nothing built: its test was vacuous, or the work was done already.
    * Additive. */
   tester_passed_early: boolean;
+  /** What the tester's red check proved against the baseline check before
+   * it, or null: no tester, or a check that wasn't red. Additive. */
+  tester_proof: TesterProof | null;
+  /** The prefilter's spend; 0 with no prefilter. Additive. */
+  prefilter_cost_usd: number;
   final_verdict: Verdict | null;
   check_trajectory: CheckTrajectoryPoint[];
   local_salvage: SalvageStats;
@@ -118,6 +129,16 @@ export type ComparisonSummary = {
    * null for a build with none. Empty for a critique, which builds nothing.
    * Additive. */
   rungs: Array<EffortRung | null>;
+  /** Each iteration's build model where a `--ladder` rung named one, in run
+   * order beside `rungs`, or null for a build on the builder's own model.
+   * Empty for a critique. Additive. */
+  rung_models: Array<string | null>;
+  /** The hidden holdout after each iteration that ran it, in run order. Empty
+   * with no `--holdout`. Additive. */
+  holdout_trajectory: HoldoutPoint[];
+  /** The last iteration's holdout, or null when it ran none: the score of the
+   * work the run ended on. Additive. */
+  holdout_final: HoldoutPoint | null;
   /** Every build ran at one effort, counting a build whose provider ignored
    * its effort as running at the provider's own: the ladder never climbed, or
    * climbed on a seat where it changes nothing, or there was no ladder.
@@ -134,6 +155,9 @@ export type RunSummary = RunResult & { comparison: ComparisonSummary };
 type IterationArchive = {
   iteration?: number;
   rung?: unknown;
+  rung_model?: unknown;
+  tester_proof?: unknown;
+  holdout?: Partial<HoldoutResult> | null;
   effort_ignored?: boolean;
   builder?: { tool_calls?: number; salvaged_tool_calls?: number } | null;
   check?: { ran?: boolean; ok?: boolean; failing_slots?: string[] } | null;
@@ -218,6 +242,53 @@ function ladder_flat(archives: IterationArchive[]): boolean {
   return new Set(efforts).size <= 1;
 }
 
+/** A holdout score's `by` map as archived: each category to `[passed, total]`,
+ * dropping any entry that isn't a pair of numbers. */
+function archived_by(by: unknown): Record<string, [number, number]> | null {
+  if (typeof by !== 'object' || by === null) return null;
+  const pairs = Object.entries(by).filter(
+    (entry): entry is [string, [number, number]] =>
+      Array.isArray(entry[1]) &&
+      entry[1].length === 2 &&
+      typeof entry[1][0] === 'number' &&
+      typeof entry[1][1] === 'number',
+  );
+  return Object.fromEntries(pairs);
+}
+
+/** The holdout after each archived iteration that ran one. An iteration with
+ * none, or whose holdout never ran, has no point. */
+function holdout_trajectory(archives: IterationArchive[]): HoldoutPoint[] {
+  return archives.flatMap((archive, index) => {
+    const holdout = archive.holdout;
+    if (holdout === undefined || holdout === null || holdout.ran !== true) return [];
+    return [
+      {
+        iteration: typeof archive.iteration === 'number' ? archive.iteration : index + 1,
+        ran: true,
+        ok: holdout.ok === true,
+        passed: typeof holdout.passed === 'number' ? holdout.passed : null,
+        total: typeof holdout.total === 'number' ? holdout.total : null,
+        by: archived_by(holdout.by),
+      },
+    ];
+  });
+}
+
+/** The last archived iteration's holdout point, or null when that iteration
+ * ran none: an earlier iteration's score says nothing about the final work. */
+function holdout_final(archives: IterationArchive[], trajectory: HoldoutPoint[]): HoldoutPoint | null {
+  const last = trajectory.at(-1);
+  const final_iteration = archives.at(-1)?.iteration ?? archives.length;
+  return last !== undefined && last.iteration === final_iteration ? last : null;
+}
+
+/** What the tester's red check proved, from the iteration it opened. */
+function archived_tester_proof(archives: IterationArchive[]): TesterProof | null {
+  const proof = archives.find((archive) => archive.tester_proof != null)?.tester_proof;
+  return proof === 'newly_red' || proof === 'baseline_red' ? proof : null;
+}
+
 function salvage_stats(archives: IterationArchive[]): SalvageStats {
   let tool_calls = 0;
   let salvaged_tool_calls = 0;
@@ -237,6 +308,7 @@ function salvage_stats(archives: IterationArchive[]): SalvageStats {
  * plus the on-disk archive; `write_run_summary` persists the result. */
 export function build_run_summary(config: ResolvedConfig, result: RunResult): RunSummary {
   const archives = read_iteration_archives(config);
+  const holdout_points = holdout_trajectory(archives);
   const wall_clock_ms =
     result.completed_at === null
       ? null
@@ -254,6 +326,8 @@ export function build_run_summary(config: ResolvedConfig, result: RunResult): Ru
       critic_cost_usd: result.critic_cost_usd,
       tester_cost_usd: result.tester_cost_usd,
       tester_passed_early: result.status === 'tester_passed_early',
+      tester_proof: archived_tester_proof(archives),
+      prefilter_cost_usd: result.prefilter_cost_usd,
       final_verdict: result.final_verdict,
       check_trajectory: check_trajectory(archives),
       gate_edits: all_gate_edits(archives),
@@ -262,6 +336,12 @@ export function build_run_summary(config: ResolvedConfig, result: RunResult): Ru
       critic_degraded: any_critic_degraded(archives),
       critic_degrade_causes: critic_degrade_causes(archives),
       rungs: config.mode === 'critique' ? [] : archives.map(archived_rung),
+      rung_models:
+        config.mode === 'critique'
+          ? []
+          : archives.map((archive) => (typeof archive.rung_model === 'string' ? archive.rung_model : null)),
+      holdout_trajectory: holdout_points,
+      holdout_final: holdout_final(archives, holdout_points),
       ladder_flat: config.mode === 'critique' || ladder_flat(archives),
     },
   };

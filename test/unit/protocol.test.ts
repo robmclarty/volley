@@ -82,6 +82,7 @@ function run_summary(overrides: Partial<RunSummary> = {}): RunSummary {
     builder_cost_usd: 0.5,
     critic_cost_usd: 0.34,
     tester_cost_usd: 0,
+    prefilter_cost_usd: 0,
     check_duration_ms: 1200,
     builder_max_steps_hits: 0,
     final_verdict: 'approved',
@@ -97,6 +98,7 @@ function run_summary(overrides: Partial<RunSummary> = {}): RunSummary {
       builder_cost_usd: 0.5,
       critic_cost_usd: 0.34,
       tester_cost_usd: 0,
+      prefilter_cost_usd: 0,
       tester_passed_early: false,
       final_verdict: 'approved',
       check_trajectory: [
@@ -110,6 +112,10 @@ function run_summary(overrides: Partial<RunSummary> = {}): RunSummary {
       critic_degrade_causes: [],
       rungs: [null, null],
       ladder_flat: true,
+      tester_proof: null,
+      rung_models: [],
+      holdout_trajectory: [],
+      holdout_final: null,
     },
     ...overrides,
   };

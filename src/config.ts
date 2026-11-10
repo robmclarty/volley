@@ -192,8 +192,12 @@ const CRITIQUE_REFUSED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
   ['builder_max_output_tokens', '--builder-max-output-tokens'],
   ['builder_trim_history', '--builder-trim-history'],
   ['effort_ladder', '--effort-ladder'],
+  ['ladder', '--ladder'],
   ['tester', '--tester'],
   ['tester_model', '--tester-model'],
+  ['critic_prefilter', '--critic-prefilter'],
+  ['lean_seats', '--lean-seats'],
+  ['holdout', '--holdout'],
   ['builder_permission_mode', '--builder-permission-mode'],
   ['allow_unsandboxed_builder', '--allow-unsandboxed-builder'],
   ['sandbox_image', '--sandbox-image'],
@@ -426,6 +430,27 @@ function refuse_unready_tester(
   }
 }
 
+/** The settings this build declares and doesn't act on yet, with the flag
+ * that names each: its shape is settled, and its behaviour lands with the
+ * change that builds it. Naming one is refused before any spend (P1), since a
+ * flag that quietly did nothing would read as a treatment the run never had. */
+const RESERVED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
+  ['ladder', '--ladder'],
+  ['critic_prefilter', '--critic-prefilter'],
+  ['lean_seats', '--lean-seats'],
+  ['holdout', '--holdout'],
+];
+
+function refuse_reserved_settings(raw: VolleyConfig): void {
+  for (const [field, flag] of RESERVED) {
+    if (raw[field] !== undefined && raw[field] !== false) {
+      throw config_error(
+        `${flag} (${field}) is reserved and not built in this build of volley: leave it unset`,
+      );
+    }
+  }
+}
+
 /** `--sandbox-image` (a merged flag/config value) wins over the
  * `VOLLEY_SANDBOX_IMAGE` env var, which wins over the default image. Used only
  * on the local-builder Docker sandbox path; the `claude_cli` path never
@@ -588,6 +613,7 @@ export function resolve_config(
   // the defaults.
   const critique = options.mode === 'critique';
   if (critique) refuse_builder_settings(raw);
+  refuse_reserved_settings(raw);
   const builder_env = critique ? {} : env;
 
   const has_prompt = typeof raw.prompt === 'string' && raw.prompt.length > 0;
@@ -787,6 +813,7 @@ export function resolve_config(
     builder_max_output_tokens,
     builder_trim_history,
     effort_ladder,
+    ladder: null,
     allow_unsandboxed_builder,
     critic_model,
     critic_provider,
@@ -794,6 +821,9 @@ export function resolve_config(
     critic_effort,
     tester,
     tester_model,
+    critic_prefilter: null,
+    lean_seats: false,
+    holdout: null,
     builder_permission_mode,
     critic_preset,
     critic_prompt_path,

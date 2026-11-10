@@ -1523,8 +1523,12 @@ describe('resolve_config: a critique', () => {
         [{ builder_max_output_tokens: 8192 }, '--builder-max-output-tokens (builder_max_output_tokens)'],
         [{ builder_trim_history: 32768 }, '--builder-trim-history (builder_trim_history)'],
         [{ effort_ladder: ['low'] }, '--effort-ladder (effort_ladder)'],
+        [{ ladder: ['haiku@high'] }, '--ladder (ladder)'],
         [{ tester: 'on' }, '--tester (tester)'],
         [{ tester_model: 'haiku' }, '--tester-model (tester_model)'],
+        [{ critic_prefilter: 'haiku' }, '--critic-prefilter (critic_prefilter)'],
+        [{ lean_seats: true }, '--lean-seats (lean_seats)'],
+        [{ holdout: 'node holdout.mjs' }, '--holdout (holdout)'],
         [{ builder_permission_mode: 'acceptEdits' }, '--builder-permission-mode (builder_permission_mode)'],
         [{ allow_unsandboxed_builder: true }, '--allow-unsandboxed-builder (allow_unsandboxed_builder)'],
         [{ sandbox_image: 'img:1' }, '--sandbox-image (sandbox_image)'],
@@ -1564,6 +1568,42 @@ describe('resolve_config: a critique', () => {
       const contained = { VOLLEY_CONTAINED: '1' };
       expect(() => resolve_config(local, { env: contained })).toThrow('claude_cli (builder)');
       expect(resolve_config(local, { mode: 'critique', env: contained }).critic_provider).toBe('ollama');
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('resolve_config: reserved settings', () => {
+  it('resolves each to its inert value when unset', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const config = resolve_config(base(workspace), { env: {} });
+      expect(config.ladder).toBeNull();
+      expect(config.critic_prefilter).toBeNull();
+      expect(config.lean_seats).toBe(false);
+      expect(config.holdout).toBeNull();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('refuses each by name before any spend, since none is built yet', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const reserved: ReadonlyArray<readonly [Partial<VolleyConfig>, string]> = [
+        [{ ladder: ['haiku@high', 'sonnet@high'] }, '--ladder (ladder)'],
+        [{ critic_prefilter: 'haiku@low' }, '--critic-prefilter (critic_prefilter)'],
+        [{ lean_seats: true }, '--lean-seats (lean_seats)'],
+        [{ holdout: 'node /elsewhere/holdout.mjs' }, '--holdout (holdout)'],
+      ];
+      for (const [setting, named] of reserved) {
+        expect(() => resolve_config({ ...base(workspace), ...setting }, { env: {} })).toThrow(
+          `${named} is reserved and not built in this build of volley`,
+        );
+      }
+      // Off is unset.
+      expect(resolve_config({ ...base(workspace), lean_seats: false }, { env: {} }).lean_seats).toBe(false);
     } finally {
       cleanup();
     }

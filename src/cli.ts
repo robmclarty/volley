@@ -58,6 +58,7 @@ export type CliFlags = {
   builderMaxOutputTokens?: number;
   builderTrimHistory?: number;
   effortLadder?: string;
+  ladder?: string;
   allowUnsandboxedBuilder?: boolean;
   criticModel?: string;
   criticProvider?: string;
@@ -65,6 +66,9 @@ export type CliFlags = {
   criticEffort?: string;
   tester?: string;
   testerModel?: string;
+  criticPrefilter?: string;
+  leanSeats?: boolean;
+  holdout?: string;
   builderPermissionMode?: string;
   critic?: string;
   maxIterations?: number;
@@ -95,6 +99,9 @@ type MatrixFlags = {
   config?: string;
   builders?: string;
   critics?: string;
+  arms?: string;
+  /** A number when cac coerced a bare `1`; the form is `i/n`. */
+  shard?: string | number;
   workspace?: string;
   repeat?: number;
   json?: boolean;
@@ -264,6 +271,7 @@ function with_seat_options(command: Command, required = false): Command {
       .option('--builder-max-output-tokens <n>', "Output tokens a tool-loop builder may generate per turn, reasoning included, any provider but claude_cli (default: 16384 on ollama and lmstudio, the provider's on openrouter)")
       .option('--builder-trim-history <tokens>', "Experimental: above this estimated request size, a tool-loop builder's turns send older tool results as one-line stubs, any provider but claude_cli (default: off)")
       .option('--effort-ladder <rungs>', "Comma-separated builder efforts from low | medium | high | xhigh | max, one rung further up each build, the last repeating; ignored on ollama and lmstudio (default: off, the provider's effort)")
+      .option('--ladder <rungs>', "Comma-separated builder rungs, each a model, an effort, or model@effort (haiku@high,sonnet@high,opus@high), one rung further up each build, the last repeating; a model rung stays on the builder's provider (default: off)")
       .option('--allow-unsandboxed-builder', 'Permit a builder other than claude_cli to run without a sandbox (real host bash + write)'),
     required,
   );
@@ -281,8 +289,12 @@ const CRITIQUE_REFUSED_OPTIONS = [
   '--builder-max-output-tokens <n>',
   '--builder-trim-history <tokens>',
   '--effort-ladder <rungs>',
+  '--ladder <rungs>',
   '--tester <on|off>',
   '--tester-model <model>',
+  '--critic-prefilter <model[@effort]>',
+  '--lean-seats',
+  '--holdout <command>',
   '--builder-permission-mode <mode>',
   '--allow-unsandboxed-builder',
   '--sandbox-image <tag>',
@@ -324,6 +336,7 @@ export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
     ...(flags.effortLadder !== undefined
       ? { effort_ladder: String(flags.effortLadder).split(',') as EffortRung[] }
       : {}),
+    ...(flags.ladder !== undefined ? { ladder: parse_glob_list(String(flags.ladder)) } : {}),
     ...(flags.allowUnsandboxedBuilder === true ? { allow_unsandboxed_builder: true } : {}),
     ...(flags.criticModel !== undefined ? { critic_model: flags.criticModel } : {}),
     ...(flags.criticProvider !== undefined
@@ -333,6 +346,9 @@ export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
     ...(flags.criticEffort !== undefined ? { critic_effort: flags.criticEffort as EffortRung } : {}),
     ...(flags.tester !== undefined ? { tester: String(flags.tester) as TesterSetting } : {}),
     ...(flags.testerModel !== undefined ? { tester_model: String(flags.testerModel) } : {}),
+    ...(flags.criticPrefilter !== undefined ? { critic_prefilter: String(flags.criticPrefilter) } : {}),
+    ...(flags.leanSeats === true ? { lean_seats: true } : {}),
+    ...(flags.holdout !== undefined ? { holdout: String(flags.holdout) } : {}),
     ...(flags.builderPermissionMode !== undefined
       ? { builder_permission_mode: flags.builderPermissionMode as BuilderPermissionMode }
       : {}),
@@ -413,12 +429,15 @@ async function main(argv: string[]): Promise<number> {
     .option('--prompt <prompt>', 'Task prompt (string or @file)')
     .option('--workspace <path>', 'Workspace directory (must exist and be writable)')
     .option('--criteria <criteria>', 'Acceptance criteria (string or @file)')
-    .option('--check <check>', `auto | none | shell command (default: ${DEFAULT_CHECK})`);
+    .option('--check <check>', `auto | none | shell command (default: ${DEFAULT_CHECK})`)
+    .option('--holdout <command>', "A hidden check: run in the build root after every iteration that built and recorded with the run, while its command, files, output and result reach no seat and never change the run's status or exit code (default: none)");
   with_seat_options(run_command)
     .option('--builder-permission-mode <mode>', 'acceptEdits | bypassPermissions')
     .option('--critic <critic>', 'reviewer | optimizer | researcher | path to prompt file')
     .option('--tester <on|off>', "Before the first build, a tester on the critic's seat writes a failing test from the criteria under the test and fixture gate paths; needs a check (default: off)")
     .option('--tester-model <model>', "The tester's model, with --tester on (default: the critic's)")
+    .option('--critic-prefilter <model[@effort]>', "After a green check, a cheap read-only seat on the critic's provider judges first: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides (default: off)")
+    .option('--lean-seats', 'Run the read-mostly seats (critic, tester, prefilter) in a smaller Claude Code session, claude_cli only (default: off)')
     .option('--max-iterations <n>', 'Iteration cap')
     .option('--max-cost-usd <usd>', 'Hard USD ceiling, enforced in the loop guard')
     .option('--git', 'Auto-commit after each phase (workspace must be a git repo)')
@@ -580,6 +599,8 @@ async function main(argv: string[]): Promise<number> {
     .option('--config <path>', 'Base VolleyConfig (TS/JS): the task, workspace, providers, and caps held fixed')
     .option('--builders <models>', 'Comma-separated builder models to sweep')
     .option('--critics <models>', 'Comma-separated critic models to sweep')
+    .option('--arms <file>', 'A JSON file of named arms, each a partial config laid over the base, swept beside or instead of --builders and --critics')
+    .option('--shard <i/n>', 'Run every nth run of the sweep, starting at the ith, so several workspace clones share one sweep')
     .option('--workspace <path>', 'Override the base config workspace')
     .option('--repeat <n>', 'Attempts per seat (default: 1); a pass rate needs more than one')
     .option('--json', 'Machine mode: aggregate JSON on stdout, no table')
@@ -588,6 +609,11 @@ async function main(argv: string[]): Promise<number> {
     .action(async (flags: MatrixFlags) => {
       if (flags.config === undefined) {
         throw config_error('volley matrix requires --config <path> (the base task to sweep)');
+      }
+      for (const [given, flag] of [[flags.arms, '--arms'], [flags.shard, '--shard']] as const) {
+        if (given !== undefined) {
+          throw config_error(`volley matrix ${flag} is reserved and not built in this build of volley: leave it unset`);
+        }
       }
       const builders = parse_model_list(flags.builders, '--builders');
       const critics = parse_model_list(flags.critics, '--critics');

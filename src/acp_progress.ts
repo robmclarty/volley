@@ -90,6 +90,7 @@ const PHASE_WORDS: Record<VolleyPhase, string> = {
   check: 'the check',
   critic: 'the critique',
   tester: "the tester's test",
+  prefilter: 'the prefilter',
 };
 
 function rounds(count: number): string {

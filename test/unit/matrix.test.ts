@@ -46,6 +46,7 @@ function stub_summary(fields: {
     builder_cost_usd: cost,
     critic_cost_usd: 0,
     tester_cost_usd: 0,
+    prefilter_cost_usd: 0,
     check_duration_ms: 0,
     builder_max_steps_hits: 0,
     final_verdict: converged ? 'approved' : null,
@@ -61,6 +62,7 @@ function stub_summary(fields: {
       builder_cost_usd: cost,
       critic_cost_usd: 0,
       tester_cost_usd: 0,
+      prefilter_cost_usd: 0,
       tester_passed_early: false,
       final_verdict: converged ? 'approved' : null,
       check_trajectory: fields.check_trajectory ?? [],
@@ -76,6 +78,10 @@ function stub_summary(fields: {
         fields.critic_degrade_causes ?? (fields.critic_degraded === true ? ['stream_error'] : []),
       rungs: [],
       ladder_flat: true,
+      tester_proof: null,
+      rung_models: [],
+      holdout_trajectory: [],
+      holdout_final: null,
     },
   };
 }
