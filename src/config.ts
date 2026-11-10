@@ -24,6 +24,7 @@ import type {
   CriticProvider,
   EffortRung,
   LadderRung,
+  PrefilterSeat,
   ResolvedConfig,
   VolleyConfig,
 } from './types.js';
@@ -521,12 +522,54 @@ function refuse_unready_tester(
   }
 }
 
+const PREFILTER_FLAG = '--critic-prefilter (critic_prefilter)';
+
+/** `--critic-prefilter` (`critic_prefilter`): a model on the critic's
+ * provider, or `model@effort`. Unset, null or `off` is no prefilter. Its
+ * effort is its own, never the critic's, and none passes no effort. A bare
+ * effort (`high`, `none`, or one in another case) is refused rather than read
+ * as a model of that name, which would fail only at the first green check,
+ * after a build had spent (P1). */
+function resolve_critic_prefilter(value: unknown): PrefilterSeat | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') {
+    throw config_error(`${PREFILTER_FLAG} takes a model or model@effort; got a ${typeof value}`);
+  }
+  const text = value.trim();
+  if (text === 'off') return null;
+  const at = text.lastIndexOf('@');
+  const model = (at === -1 ? text : text.slice(0, at)).trim();
+  if (model.length === 0) {
+    throw config_error(
+      `${PREFILTER_FLAG} names no model${at === -1 ? '' : ` before the @ in ${text}`}: ` +
+        "give a model on the critic's provider, or model@effort",
+    );
+  }
+  if (at === -1) {
+    const folded = model.toLowerCase();
+    if (folded === 'none' || (EFFORT_RUNGS as ReadonlyArray<string>).includes(folded)) {
+      throw config_error(
+        `${PREFILTER_FLAG} ${text} is an effort, not a model: write model@effort, with a model on ` +
+          `the critic's provider and an effort of ${EFFORT_RUNGS.join(', ')}`,
+      );
+    }
+    return { model, effort: null };
+  }
+  const effort = text.slice(at + 1).trim();
+  if (!(EFFORT_RUNGS as ReadonlyArray<string>).includes(effort)) {
+    const why = effort === 'none' ? '; leave the @ off to pass no effort' : '';
+    throw config_error(
+      `${PREFILTER_FLAG} ${text}: the effort after the @ takes ${EFFORT_RUNGS.join(', ')}; got: ${effort}${why}`,
+    );
+  }
+  return { model, effort: effort as EffortRung };
+}
+
 /** The settings this build declares and doesn't act on yet, with the flag
  * that names each: its shape is settled, and its behaviour lands with the
  * change that builds it. Naming one is refused before any spend (P1), since a
  * flag that quietly did nothing would read as a treatment the run never had. */
 const RESERVED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
-  ['critic_prefilter', '--critic-prefilter'],
   ['lean_seats', '--lean-seats'],
 ];
 
@@ -879,6 +922,8 @@ export function resolve_config(
   }
   const critic_model = raw.critic_model ?? DEFAULT_CRITIC_MODEL;
   const tester_model = resolve_tester_model(tester, raw.tester_model, builder_env, critic_model);
+  // A critique refused it above, with the builder's settings.
+  const critic_prefilter = resolve_critic_prefilter(raw.critic_prefilter);
 
   const sandbox_image = resolve_sandbox_image(raw, builder_env);
   const state_dir =
@@ -927,7 +972,7 @@ export function resolve_config(
     critic_effort,
     tester,
     tester_model,
-    critic_prefilter: null,
+    critic_prefilter,
     lean_seats: false,
     holdout,
     builder_permission_mode,

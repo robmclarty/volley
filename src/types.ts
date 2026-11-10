@@ -357,6 +357,9 @@ export type PhaseRecord = {
   /** What the critic found wrong with the tester's test, when it found
    * anything. Critic-only. Additive. */
   test_findings?: string[];
+  /** The prefilter's verdict, kept on its record since an approval is never
+   * the iteration's: the critic after it decides. Prefilter-only. Additive. */
+  verdict?: Verdict;
   provider: string;
   model: string;
   session_id: string | null;

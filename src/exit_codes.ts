@@ -73,7 +73,8 @@ export function exit_code_for_error(err: unknown): number {
     const phase = (err as PhaseError).phase;
     const cause_kind = error_kind((err as PhaseError).cause);
     if (cause_kind === 'aborted_error') return EXIT_INTERRUPTED;
-    if (phase === 'critic') return EXIT_CRITIC_ERROR;
+    // The prefilter is a critic seat, and fails as the critic does.
+    if (phase === 'critic' || phase === 'prefilter') return EXIT_CRITIC_ERROR;
     if (phase === 'check') return EXIT_CHECK_ERROR;
     return EXIT_BUILDER_ERROR;
   }

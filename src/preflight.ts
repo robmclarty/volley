@@ -31,6 +31,10 @@
  * model missing) exits 5. The `claude_cli` and `openrouter` critic paths never
  * run it: a canary that costs nothing on a local model costs money there.
  *
+ * With `--critic-prefilter`, the prefilter seat is named with its effort, and
+ * on a local critic provider it gets the critic's canary on its own model,
+ * which predicts its degradation as it does the critic's.
+ *
  * With `--tester on`, the tester seat is named, and a local tester gets a
  * canary of its own: one $0 call with its model and system prompt that must
  * make a read, through read tools only, so a dry run writes nothing. It has no
@@ -53,7 +57,8 @@ import {
 } from './claude_cli_permissions.js';
 import { builder_rungs, ignores_effort, ladder_rung_text } from './config.js';
 import { detect_containment } from './containment.js';
-import { critic_canary } from './critic/run.js';
+import { critic_canary, critic_seat_model } from './critic/run.js';
+import type { CriticSeatKind } from './critic/run.js';
 import { tester_canary, tester_model } from './tester/run.js';
 import { writable_gate_patterns } from './tester/tools.js';
 import { command_env, create_volley_engine, seat_base_url, takes_seat_url } from './engine.js';
@@ -111,15 +116,26 @@ function seat_endpoints(
   const critic = takes_seat_url(config.critic_provider)
     ? seat_base_url(config.critic_provider, config.critic_url, env)
     : null;
-  // The tester sits on the critic's server.
-  const critic_seats = config.tester ? 'critic and tester' : 'critic';
+  // The prefilter and the tester sit on the critic's server.
+  const on_critic = [
+    'critic',
+    ...(config.critic_prefilter !== null ? ['prefilter'] : []),
+    ...(config.tester ? ['tester'] : []),
+  ];
+  const critic_seats = seat_list(on_critic);
   if (builder !== null && builder === critic) {
-    return [{ seats: config.tester ? 'builder, critic and tester' : 'builder and critic', url: builder }];
+    return [{ seats: seat_list(['builder', ...on_critic]), url: builder }];
   }
   return [
     ...(builder === null ? [] : [{ seats: 'builder', url: builder }]),
     ...(critic === null ? [] : [{ seats: critic_seats, url: critic }]),
   ];
+}
+
+/** Seats named as a list: `a`, `a and b`, `a, b and c`. */
+function seat_list(seats: ReadonlyArray<string>): string {
+  if (seats.length <= 1) return seats.join('');
+  return `${seats.slice(0, -1).join(', ')} and ${seats.at(-1) ?? ''}`;
 }
 
 /** Probe each seat's model endpoint before any spend. False, after naming the
@@ -268,7 +284,7 @@ function default_canary_engine(
 /** A seat's info line: its model and provider, and the endpoint a seat on a
  * URL-taking provider will reach. */
 function seat_line(
-  seat: 'builder' | 'critic' | 'tester',
+  seat: 'builder' | 'critic' | 'tester' | 'prefilter',
   model: string,
   provider: BuilderProvider | CriticProvider,
   url: string | null,
@@ -334,6 +350,27 @@ function report_gate_posture(config: ResolvedConfig, renderer: Renderer): void {
   );
 }
 
+/** The prefilter seat, when one is set: its model and effort on the critic's
+ * provider, and what it decides. */
+function report_prefilter(
+  config: ResolvedConfig,
+  renderer: Renderer,
+  env: Record<string, string | undefined>,
+): void {
+  const prefilter = config.critic_prefilter;
+  if (prefilter === null) {
+    if (config.mode !== 'critique') renderer.info('prefilter: off');
+    return;
+  }
+  renderer.info(seat_line('prefilter', escaped(prefilter.model), config.critic_provider, config.critic_url, env));
+  const ignored = ignores_effort(config.critic_provider) ? ', ignored on this provider' : '';
+  renderer.info(
+    `prefilter effort: ${prefilter.effort === null ? "the provider's" : `${prefilter.effort}${ignored}`}; ` +
+      "after a green check it judges first, under the critic's read-only list: its rejection skips the " +
+      'critic, and its approval hands the work to the critic, which decides',
+  );
+}
+
 /** The tester seat, when it's on: its model and provider (the critic's), and
  * where it may write. */
 function report_tester(
@@ -371,6 +408,39 @@ async function probe_tester(
       return false;
     }
     renderer.info(`tester canary: ok (${seat} answered through its read tools)`);
+    return true;
+  } finally {
+    await engine.dispose();
+  }
+}
+
+/** The critic-seat canary for a local critic or prefilter, on the engine the
+ * critic's uses. False, after naming the seat, when even the tool-less pass
+ * died; a degradable death warns and predicts the degraded mark. */
+async function probe_critic_seat(
+  config: ResolvedConfig,
+  renderer: Renderer,
+  env: Record<string, string | undefined>,
+  probes: PreflightProbes,
+  kind: CriticSeatKind,
+): Promise<boolean> {
+  const engine = (probes.canary_engine ?? default_canary_engine)(config, env);
+  const seat = `model '${escaped(critic_seat_model(config, kind))}' in the ${kind} seat (provider: ${config.critic_provider})`;
+  try {
+    const canary = await critic_canary(engine, config, env, kind);
+    if (canary.outcome === 'failed') {
+      renderer.error(`preflight: ${kind} canary failed — ${seat}: ${canary.detail}`);
+      return false;
+    }
+    if (canary.outcome === 'degraded') {
+      renderer.warn(
+        `${kind} canary: ${seat} died on the tool-bearing call (${canary.detail}) ` +
+          'but survived tool-less; a real run will likely degrade to the ' +
+          'tool-less fallback and be marked critic_degraded',
+      );
+    } else {
+      renderer.info(`${kind} canary: ok (${seat} answered through the real tool wiring)`);
+    }
     return true;
   } finally {
     await engine.dispose();
@@ -437,6 +507,7 @@ export async function preflight(
   renderer.info(
     seat_line('critic', config.critic_model, config.critic_provider, config.critic_url, env),
   );
+  report_prefilter(config, renderer, env);
   report_tester(config, renderer, env);
   // What a successful run does with its effects, predicted here for any
   // builder provider — the worktree's fate is not a containment concern, and
@@ -488,25 +559,11 @@ export async function preflight(
   // and predicts `critic_degraded` (refusing it would contradict the fallback
   // ladder); only a would-fail-even-degraded combo exits 5, named model×seat.
   if (is_local_critic(config.critic_provider)) {
-    const engine = (probes.canary_engine ?? default_canary_engine)(config, env);
-    const seat = `model '${config.critic_model}' in the critic seat (provider: ${config.critic_provider})`;
-    try {
-      const canary = await critic_canary(engine, config, env);
-      if (canary.outcome === 'failed') {
-        renderer.error(`preflight: critic canary failed — ${seat}: ${canary.detail}`);
-        return EXIT_CONFIG_ERROR;
-      }
-      if (canary.outcome === 'degraded') {
-        renderer.warn(
-          `critic canary: ${seat} died on the tool-bearing call (${canary.detail}) ` +
-            'but survived tool-less; a real run will likely degrade to the ' +
-            'tool-less fallback and be marked critic_degraded',
-        );
-      } else {
-        renderer.info(`critic canary: ok (${seat} answered through the real tool wiring)`);
-      }
-    } finally {
-      await engine.dispose();
+    if (!(await probe_critic_seat(config, renderer, env, probes, 'critic'))) return EXIT_CONFIG_ERROR;
+    // The prefilter takes the critic's wiring and ladder on its own model, so
+    // it gets the same probe.
+    if (config.critic_prefilter !== null) {
+      if (!(await probe_critic_seat(config, renderer, env, probes, 'prefilter'))) return EXIT_CONFIG_ERROR;
     }
   }
 

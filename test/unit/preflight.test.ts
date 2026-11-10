@@ -796,6 +796,101 @@ describe('preflight — the tester seat', () => {
   });
 });
 
+describe('preflight — the critic prefilter', () => {
+  function prefilter_config(workspace: string, extra: Record<string, unknown> = {}): ResolvedConfig {
+    return resolve_config(
+      {
+        ...base(workspace),
+        critic_provider: 'lmstudio',
+        critic_model: 'local-critic',
+        critic_prefilter: 'tiny-critic@low',
+        ...extra,
+      },
+      { env: {} },
+    );
+  }
+
+  it("names the seat with its effort, and probes it as the critic's canary, on its own model", async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const { renderer, output } = capturing_renderer();
+      const engines: ReturnType<typeof mock_engine>[] = [];
+      const code = await preflight(prefilter_config(workspace), renderer, {}, {
+        ...ALL_GREEN,
+        canary_engine: () => {
+          const engine = mock_engine(() => approve_reply());
+          engines.push(engine);
+          return engine;
+        },
+      });
+      expect(code).toBe(EXIT_SUCCESS);
+      expect(output()).toContain('prefilter model: tiny-critic (provider: lmstudio');
+      expect(output()).toContain('prefilter effort: low, ignored on this provider');
+      expect(output()).toContain('critic and prefilter model endpoint: reachable');
+      expect(output()).toContain("critic canary: ok (model 'local-critic' in the critic seat");
+      expect(output()).toContain("prefilter canary: ok (model 'tiny-critic' in the prefilter seat");
+      const calls = engines.flatMap((engine) => engine.calls);
+      expect(calls.map((call) => call.opts.model)).toEqual(['local-critic', 'tiny-critic']);
+      // The same wiring as the critic's: read tools and the verdict schema.
+      expect(calls.every((call) => call.opts.schema === verdict_schema && call.opts.tools !== undefined)).toBe(true);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('warns that a prefilter that dies with tools will degrade, and exits 5 when it dies tool-less too', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const death = (): MockReply => ({ content: null, error: new provider_error('stream interrupted', { cause_kind: 'network' }) });
+      const degraded = capturing_renderer();
+      const code = await preflight(prefilter_config(workspace), degraded.renderer, {}, {
+        ...ALL_GREEN,
+        canary_engine: () =>
+          mock_engine((call) => (call.opts.model === 'tiny-critic' && call.opts.tools !== undefined ? death() : approve_reply())),
+      });
+      expect(code).toBe(EXIT_SUCCESS);
+      expect(degraded.output()).toMatch(/prefilter canary: model 'tiny-critic' in the prefilter seat .* critic_degraded/);
+
+      const failed = capturing_renderer();
+      const failed_code = await preflight(prefilter_config(workspace), failed.renderer, {}, {
+        ...ALL_GREEN,
+        canary_engine: () => mock_engine((call) => (call.opts.model === 'tiny-critic' ? death() : approve_reply())),
+      });
+      expect(failed_code).toBe(EXIT_CONFIG_ERROR);
+      expect(failed.output()).toContain("preflight: prefilter canary failed — model 'tiny-critic' in the prefilter seat");
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('names a claude_cli prefilter without a canary, and says when it is off', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const { renderer, output } = capturing_renderer();
+      let consulted = false;
+      const claude = resolve_config({ ...base(workspace), critic_prefilter: 'haiku' }, { env: {} });
+      const code = await preflight(claude, renderer, {}, {
+        ...ALL_GREEN,
+        canary_engine: () => {
+          consulted = true;
+          return mock_engine(() => approve_reply());
+        },
+      });
+      expect(code).toBe(EXIT_SUCCESS);
+      expect(consulted).toBe(false);
+      expect(output()).toContain('prefilter model: haiku (provider: claude_cli)');
+      expect(output()).toContain("prefilter effort: the provider's");
+      expect(output()).not.toContain('prefilter canary');
+
+      const off = capturing_renderer();
+      await preflight(claude_config(workspace), off.renderer, {}, ALL_GREEN);
+      expect(off.output()).toContain('prefilter: off');
+    } finally {
+      cleanup();
+    }
+  });
+});
+
 describe('preflight — gate posture', () => {
   it('says the default posture: watched, reported, not refused', async () => {
     const { workspace, cleanup } = temp_workspace();

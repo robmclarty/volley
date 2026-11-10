@@ -17,6 +17,7 @@ import { run_checkride } from './check/checkride.js';
 import { CHECK_REJECTED, rejected_check, run_command_check, skipped_check } from './check/command.js';
 import { builder_rungs } from './config.js';
 import { run_critic } from './critic/run.js';
+import { cost_cap_hit } from './cost.js';
 import { command_env } from './engine.js';
 import type { CriticStep } from './critic/run.js';
 import { archive_holdout_log, score_build } from './holdout.js';
@@ -229,6 +230,7 @@ function next_iteration(s: LoopState): LoopState {
     tester_changes: null,
     baseline_check: null,
     tester_proof: null,
+    prefilter: null,
     holdout: null,
   };
 }
@@ -564,6 +566,48 @@ export async function critique_phase(
     critiqued.total_cost_usd,
   );
   return critiqued;
+}
+
+/** `prescreen`: after a green check, the prefilter judges first, with the
+ * critic's prompt, schema, tools and permission list, on its own model. A
+ * rejection becomes the iteration's verdict and feedback, which the next build
+ * hears as a critic's, and no critic is called; an approval is kept on its
+ * record alone and hands the work to the critic, which decides. It emits no
+ * verdict event: a host that shows one shows the critic's. */
+export async function prefilter_phase(
+  deps: PhaseDeps,
+  prefilter: CriticStep,
+  s: LoopState,
+  ctx: RunContext,
+): Promise<LoopState> {
+  const { renderer } = deps;
+  renderer.phase_start(s.iteration, 'prefilter');
+  const screened = await run_critic({ critic: prefilter, config: deps.config, seat: 'prefilter' }, s, ctx);
+  const verdict = screened.prefilter?.verdict;
+  renderer.phase_end(screened.iteration, 'prefilter', verdict === 'approved', verdict);
+  renderer.cost_line(
+    screened.iteration,
+    'prefilter',
+    screened.prefilter?.cost_usd ?? null,
+    screened.total_cost_usd,
+  );
+  if (screened.cost_warned && !s.cost_warned) {
+    renderer.warn('cost unavailable for this phase; recording null (run totals sum what is known)');
+  }
+  return screened;
+}
+
+/** `skip_critic`: the prefilter sent the work back, so its feedback goes to
+ * the next build with no critic called, or the prefilter crossed the cost cap,
+ * so the critic is skipped and the guard halts the run on the cap. Either way
+ * no approval was given, so the run can't end on success here. */
+export function skip_critic_phase(deps: PhaseDeps, s: LoopState): LoopState {
+  if (cost_cap_hit(deps.config, s)) {
+    deps.renderer.warn('cost cap crossed during the prefilter; skipping the critic');
+  } else {
+    deps.renderer.info('the prefilter sent the work back; no critic this iteration');
+  }
+  return s;
 }
 
 /** `holdout`: the hidden holdout over the build, after an iteration that

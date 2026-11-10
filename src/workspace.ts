@@ -204,6 +204,8 @@ export function write_resolved_config(
     critic_effort: config.critic_effort,
     tester: config.tester,
     tester_model: config.tester_model,
+    // Kept so a resumed run keeps its prefilter; absent with none, as before.
+    ...(config.critic_prefilter !== null ? { critic_prefilter: config.critic_prefilter } : {}),
     // Kept so a resumed run keeps scoring. The state directory is outside the
     // workspace whenever a holdout is set, so no seat reads it here.
     ...(config.holdout !== null ? { holdout: config.holdout } : {}),

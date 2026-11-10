@@ -223,6 +223,49 @@ opt-out. A `claude_cli` tester runs under its own permission list, on the host.
 Under [`volley acp`](#run-volley-from-zed) the tester's writes ask as the
 builder's do, in a round of their own, and a `claude_cli` tester is refused.
 
+### The critic prefilter
+
+`--critic-prefilter <model[@effort]>` puts a cheaper judge in front of the
+critic. After a green check (or with `--check none`), the prefilter reviews the
+build first: a second seat of the critic's kind, on the critic's provider and
+URL, with the critic's prompt, verdict schema, read tools and permission list,
+and its own model and effort. A red check goes straight to the critic, as it
+always has.
+
+- **Its rejection** ends the iteration's review there: its feedback and unmet
+  criteria are the iteration's, written to `feedback.md` and handed to the next
+  build exactly as a critic's would be, and the critic isn't called. With a
+  ladder, the next build climbs, and says `climbed: prefilter_rejected`.
+- **Its approval** decides nothing by itself: the critic runs as it would
+  without a prefilter, and its verdict decides. A prefilter never approves a
+  run. A prefilter that crosses the cost cap is followed by no critic, and the
+  run ends `cost_cap_reached` (exit 7), never on success.
+- **Its seat.** It reads and never writes. On `claude_cli` it runs under the
+  critic's allow and disallow lists; on any other provider it holds the
+  critic's three read tools. Its effort is the one after the `@`, or none, and
+  never the critic's, so a ladder's default critic effort of `high` doesn't
+  reach it. On Ollama and LM Studio its effort does nothing, and its record
+  says `effort_ignored`.
+- **On a local provider** it takes the critic's degradation path: one retry
+  after a stream death, then a judgement without tools, marked
+  `critic_degraded` on its own record. `comparison.critic_degraded` reads the
+  critic's records alone. `--dry-run` names the seat and its effort, and on
+  Ollama or LM Studio runs the critic's canary again on the prefilter's model.
+- **Its spend** is `prefilter_cost_usd`, apart from `critic_cost_usd`, in the
+  run's result, its `summary.json` and its `comparison`, and in the run
+  total the cost cap reads. A prefilter that fails as a provider call ends the
+  run as a critic does (exit 6).
+- **Its record** is `prefilter` in each iteration's `summary.json`, beside
+  `critic`, with its `verdict`, or null when none ran. Where it sent the work
+  back, `critic` is null. With `--holdout`, each iteration's `holdout` sits
+  beside it, so each prefilter verdict can be scored against the holdout of
+  that build. A resumed run keeps the prefilter it recorded, and reads the last
+  iteration's record back to name the next build's climb.
+- **Where it isn't.** `volley critique` refuses it, and `volley acp` doesn't
+  offer it. On `claude_cli` it is a whole Claude Code session, as the critic
+  is, with the same cost to start one, so what it saves is the critic's spend
+  on the iterations it sends back, less its own on every green check.
+
 ### The hidden holdout
 
 `--holdout <command>` scores each build with tests no seat ever sees, so a run
@@ -330,43 +373,55 @@ Under the hood the loop is one [fascicle](https://www.npmjs.com/package/fascicle
 composition in [`src/flow.ts`](./src/flow.ts), and fascicle's `describe.diagram`
 draws it straight from the code. It shows what the sketch above leaves out: the
 branch that skips verification once the builder alone crosses the cost cap, the
-critic's retry-then-tool-less fallback on every provider but `claude_cli`, the
+tester's baseline check, the [critic prefilter](#the-critic-prefilter) and the
+branch that skips the critic after it, the critic's retry-then-tool-less
+fallback on every provider but `claude_cli`, the
 [hidden holdout](#the-hidden-holdout) that scores each build, and the guard that
 decides when the loop stops.
 
 <!-- flow diagram: pnpm diagram -->
 ```text
-volley                                      loop: one round per iteration, up to max_iterations
-├─ iteration                                sequence
-│  ├─ test                                  branch: does the tester open this iteration? (--tester on, the run's first)
+volley                                            loop: one round per iteration, up to max_iterations
+├─ iteration                                      sequence
+│  ├─ test                                        branch: does the tester open this iteration? (--tester on, the run's first)
 │  │  ├─ then  sequence
-│  │  │  ├─ baseline                        open the iteration, then the check once before the tester writes anything (no model call)
-│  │  │  ├─ write_test                      run the tester, record what it wrote
-│  │  │  │  └─ tester                       model call writing a failing test under the test and fixture gate paths
-│  │  │  └─ red                             branch: did the tester alone cross the cost cap?
-│  │  │     ├─ then  skip_red               record the check as skipped and build nothing
-│  │  │     └─ else  red_check              the check, which must fail on the tester's test, read against the baseline
-│  │  └─ else  no_test                      no tester this iteration
-│  ├─ work                                  branch: did the test phase end the run: a green check, or the cost cap?
-│  │  ├─ then  hold                         build nothing, and leave the run to the guard
+│  │  │  ├─ baseline                              open the iteration, then the check once before the tester writes anything (no model call)
+│  │  │  ├─ write_test                            run the tester, record what it wrote
+│  │  │  │  └─ tester                             model call writing a failing test under the test and fixture gate paths
+│  │  │  └─ red                                   branch: did the tester alone cross the cost cap?
+│  │  │     ├─ then  skip_red                     record the check as skipped and build nothing
+│  │  │     └─ else  red_check                    the check, which must fail on the tester's test, read against the baseline
+│  │  └─ else  no_test                            no tester this iteration
+│  ├─ work                                        branch: did the test phase end the run: a green check, or the cost cap?
+│  │  ├─ then  hold                               build nothing, and leave the run to the guard
 │  │  └─ else  sequence
-│  │     ├─ build                           open the iteration unless the tester did, run the builder, measure the change
-│  │     │  └─ builder                      model call: one agentic session in the build root
-│  │     └─ verify                          branch: did the build alone cross the cost cap?
-│  │        ├─ then  skip_verify            record the check as skipped and call no critic
+│  │     ├─ build                                 open the iteration unless the tester did, run the builder, measure the change
+│  │     │  └─ builder                            model call: one agentic session in the build root
+│  │     └─ verify                                branch: did the build alone cross the cost cap?
+│  │        ├─ then  skip_verify                  record the check as skipped and call no critic
 │  │        └─ else  sequence
-│  │           ├─ check                     the deterministic gate: checkride, a command, or none
-│  │           └─ critique                  the read-only critic's verdict and feedback
-│  │              └─ critic                 fallback: judge without tools if a critic on any provider but claude_cli keeps dying or runs out of steps
-│  │                 ├─ retry               one more try after a stream death, on any provider but claude_cli
-│  │                 │  └─ critic_tools     model call with read-only workspace tools
-│  │                 └─ pipe                mark the verdict degraded
-│  │                    └─ critic_toolless  model call judging from the check output and a file list
-│  ├─ score                                 branch: did this iteration build, with --holdout set?
-│  │  ├─ then  holdout                      run the hidden holdout in a copy of the build root and archive its output; no seat sees either
-│  │  └─ else  no_holdout                   nothing to score this iteration
-│  └─ record                                archive the iteration and rewrite the run summary
-└─ guard  gate                              stop on approval over a green check, the cost cap, a gate edit, or a green check before any build
+│  │           ├─ check                           the deterministic gate: checkride, a command, or none
+│  │           ├─ screen                          branch: did the check pass, with --critic-prefilter set?
+│  │           │  ├─ then  prescreen              the prefilter's verdict, on the critic's seat: a rejection goes to the next build, an approval to the critic
+│  │           │  │  └─ prefilter                 fallback: judge without tools if a prefilter on any provider but claude_cli keeps dying or runs out of steps
+│  │           │  │     ├─ retry                  one more try after a stream death, on any provider but claude_cli
+│  │           │  │     │  └─ prefilter_tools     model call with read-only workspace tools
+│  │           │  │     └─ pipe                   mark the verdict degraded
+│  │           │  │        └─ prefilter_toolless  model call judging from the check output and a file list
+│  │           │  └─ else  no_prefilter           no prefilter this iteration
+│  │           └─ judge                           branch: did the prefilter send the work back, or cross the cost cap?
+│  │              ├─ then  skip_critic            call no critic: a prefilter never approves a run by itself
+│  │              └─ else  critique               the read-only critic's verdict and feedback
+│  │                 └─ critic                    fallback: judge without tools if a critic on any provider but claude_cli keeps dying or runs out of steps
+│  │                    ├─ retry                  one more try after a stream death, on any provider but claude_cli
+│  │                    │  └─ critic_tools        model call with read-only workspace tools
+│  │                    └─ pipe                   mark the verdict degraded
+│  │                       └─ critic_toolless     model call judging from the check output and a file list
+│  ├─ score                                       branch: did this iteration build, with --holdout set?
+│  │  ├─ then  holdout                            run the hidden holdout in a copy of the build root and archive its output; no seat sees either
+│  │  └─ else  no_holdout                         nothing to score this iteration
+│  └─ record                                      archive the iteration and rewrite the run summary
+└─ guard  gate                                    stop on approval over a green check, the cost cap, a gate edit, or a green check before any build
 ```
 
 `pnpm diagram` prints the same tree from a checkout. A test holds this copy and
@@ -458,7 +513,7 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--critic` | `reviewer` | `reviewer`, `optimizer`, `researcher`, or a prompt file path. |
 | `--tester` | `off` | `on` runs a tester before the first build, which writes a failing test from the criteria; needs a check (see [The tester seat](#the-tester-seat)). Or `VOLLEY_TESTER`, or `tester` in a config file. |
 | `--tester-model` | the critic's | The tester's model, with `--tester on`; refused with it off. Or `VOLLEY_TESTER_MODEL`, or `tester_model` in a config file. |
-| `--critic-prefilter` | off | Reserved, not built yet. A `model` or `model@effort` on the critic's provider that judges first after a green check: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides. Or `critic_prefilter` in a config file. |
+| `--critic-prefilter` | off | A `model` or `model@effort` on the critic's provider that judges first after a green check, with the critic's prompt, tools and permission list: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides (see [The critic prefilter](#the-critic-prefilter)). Its effort is its own, never `--critic-effort`. Or `critic_prefilter` in a config file. Refused by `volley critique`. |
 | `--lean-seats` | off | Reserved, not built yet. Run the read-mostly seats (critic, tester, prefilter) in a smaller Claude Code session. Or `lean_seats` in a config file. |
 | `--max-iterations` | `10` | Hard iteration cap. |
 | `--max-cost-usd` | none | Hard USD ceiling. Set it. |
@@ -491,7 +546,7 @@ checkride.
 | 3 | Builder, tester or provider error. |
 | 4 | Check pipeline error (broken pipeline, not failing checks). |
 | 5 | Configuration error. |
-| 6 | Critic error (schema validation failed after repair attempts). |
+| 6 | Critic or prefilter error (schema validation failed after repair attempts). |
 | 7 | Cost cap reached. |
 | 8 | The builder edited the gate and `--fail-on-gate-edit` was set. |
 | 130 | Interrupted (SIGINT); resumable. |
@@ -1532,7 +1587,8 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   (the builder sessions so far), `rung` (the effort that build ran at, or null
   with no ladder or a rung with no effort), `rung_model` (the model a
   `--ladder` rung put it on, or null for `--builder-model`), `climbed`
-  (`check_failed`, `critic_rejected`, or null when it didn't climb), and
+  (`check_failed`, `critic_rejected`, `prefilter_rejected`, or null when it
+  didn't climb), and
   `effort_ignored` (its provider dropped the effort), and a seat's record says
   `effort_ignored` too when its effort was dropped; the builder's record names
   the model it ran on. The run's `summary.json` carries `comparison.rungs`, each
@@ -1557,6 +1613,11 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   `tester_passed_early`, and says so in `comparison.tester_passed_early`. The
   run's `summary.json` and its `comparison` carry `tester_cost_usd` beside the
   other two seats' costs.
+- **The prefilter.** With `--critic-prefilter`, each iteration's `summary.json`
+  records `prefilter` beside `critic`: its session, with its `verdict`, or null
+  when none ran. The run's `summary.json` and its `comparison` carry
+  `prefilter_cost_usd` beside the other seats' costs
+  ([The critic prefilter](#the-critic-prefilter)).
 - **The holdout.** With `--holdout`, each scored iteration's `summary.json`
   records `holdout` and keeps its raw output beside it as `holdout.log`, and
   the run's `comparison` carries `holdout_trajectory` and `holdout_final`

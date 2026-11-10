@@ -3,6 +3,13 @@
  * `openrouter` model with volley's read tools) returning a schema-validated
  * structured verdict. The
  * harness — not the critic — writes the run's `feedback.md` and `verdict`.
+ *
+ * The critic prefilter (`--critic-prefilter`) is a second seat of this kind:
+ * the seat-tournament spec's cheap first judge after a green check, which
+ * sends work back without paying the critic when it can. It goes through the
+ * same calls, tools, permission list, prompt, schema and degradation ladder,
+ * on its own model and effort, so `CriticSeatKind` is how a call here tells
+ * the two apart.
  */
 import { z } from 'zod';
 import { model_call } from 'fascicle';
@@ -27,7 +34,7 @@ import { accumulate } from '../cost.js';
 import { seat_base_url } from '../engine.js';
 import { prewarm_ollama_model } from '../prewarm.js';
 import { error_kind, phase_error } from '../types.js';
-import type { CauseKind, DegradeCause, LoopState, ResolvedConfig } from '../types.js';
+import type { CauseKind, DegradeCause, EffortRung, LoopState, PhaseRecord, ResolvedConfig } from '../types.js';
 import type { ToolSet } from '../workspace_tools.js';
 import { build_root } from '../worktree.js';
 import { compose_critic_prompt, resolve_critic_prompt } from './prompt.js';
@@ -70,9 +77,31 @@ export const verdict_schema = z.object({
 
 export type VerdictOutput = z.infer<typeof verdict_schema>;
 
+/** Which read-only judge a call is for: the critic, or the prefilter that
+ * judges before it (`--critic-prefilter`). Both take the critic's provider,
+ * URL, tools, permission list, prompt and schema; only the model and effort
+ * differ. */
+export type CriticSeatKind = 'critic' | 'prefilter';
+
+/** The model a judge of `seat`'s kind runs: the prefilter's own, else the
+ * critic's. */
+export function critic_seat_model(config: ResolvedConfig, seat: CriticSeatKind): string {
+  return seat === 'prefilter' && config.critic_prefilter !== null
+    ? config.critic_prefilter.model
+    : config.critic_model;
+}
+
+/** The effort a judge of `seat`'s kind runs at, or null to pass none: the
+ * prefilter's own, which is never the critic's, else `critic_effort`. */
+function critic_seat_effort(config: ResolvedConfig, seat: CriticSeatKind): EffortRung | null {
+  return seat === 'prefilter' ? (config.critic_prefilter?.effort ?? null) : config.critic_effort;
+}
+
 export type CriticDeps = {
   engine: Engine;
   config: ResolvedConfig;
+  /** Which judge this is; absent, the critic. */
+  seat?: CriticSeatKind;
   on_chunk: (chunk: StreamChunk) => void;
   /** Tools to hand the critic's tool-bearing call in place of volley's reads;
    * absent, it gets those. A `claude_cli` critic reads through the CLI's own
@@ -197,6 +226,23 @@ function test_findings_of(verdict: VerdictOutput): { test_findings?: string[] } 
   return findings.length > 0 ? { test_findings: findings } : {};
 }
 
+/** The ladder bookkeeping a judge's record carries, critic or prefilter. */
+function stamp_mark(
+  record: PhaseRecord | null,
+  mark: LadderMark,
+  verdict: VerdictOutput,
+): PhaseRecord | null {
+  if (record === null) return null;
+  return {
+    ...record,
+    retries: mark.retries,
+    ...(mark.retry_cause_kind !== undefined ? { retry_cause_kind: mark.retry_cause_kind } : {}),
+    ...(mark.critic_degraded === true ? { critic_degraded: true } : {}),
+    ...(mark.degrade_cause !== undefined ? { degrade_cause: mark.degrade_cause } : {}),
+    ...test_findings_of(verdict),
+  };
+}
+
 /** Fold a successful critic `generate` result into loop state, stamping the
  * ladder bookkeeping onto the critic record. Shared by the tool-bearing path and
  * the tool-less fallback so both shape the record identically (the fallback just
@@ -211,19 +257,32 @@ function finalize_critic(
   const next = accumulate(state, 'critic', result, model, duration_ms);
   return {
     ...next,
-    critic:
-      next.critic === null
-        ? null
-        : {
-            ...next.critic,
-            retries: mark.retries,
-            ...(mark.retry_cause_kind !== undefined
-              ? { retry_cause_kind: mark.retry_cause_kind }
-              : {}),
-            ...(mark.critic_degraded === true ? { critic_degraded: true } : {}),
-            ...(mark.degrade_cause !== undefined ? { degrade_cause: mark.degrade_cause } : {}),
-            ...test_findings_of(result.content),
-          },
+    critic: stamp_mark(next.critic, mark, result.content),
+    verdict: result.content.verdict,
+    feedback: result.content.feedback,
+    unmet_criteria: result.content.unmet_criteria,
+  };
+}
+
+/** Fold a prefilter's result into loop state. Its record carries its verdict
+ * and the ladder's marks as the critic's does. A rejection is the iteration's
+ * verdict, feedback and unmet criteria, which the next build hears as a
+ * critic's; an approval sets none of them, so only the critic after it can
+ * approve the run. */
+function finalize_prefilter(
+  state: LoopState,
+  result: GenerateResult<VerdictOutput>,
+  model: string,
+  mark: LadderMark,
+  duration_ms: number,
+): LoopState {
+  const next = accumulate(state, 'prefilter', result, model, duration_ms);
+  const record = stamp_mark(next.prefilter, mark, result.content);
+  const prefilter = record === null ? null : { ...record, verdict: result.content.verdict };
+  if (result.content.verdict === 'approved') return { ...next, prefilter };
+  return {
+    ...next,
+    prefilter,
     verdict: result.content.verdict,
     feedback: result.content.feedback,
     unmet_criteria: result.content.unmet_criteria,
@@ -263,26 +322,30 @@ export type CriticStep = Step<string, CriticAnswer>;
 export type CriticCall = Step<string, GenerateResult<VerdictOutput>>;
 
 /** What both of the critic's calls share, its effort included when one is set
- * (`critic_effort`); unset, no effort is passed, as before there was one. */
+ * (`critic_effort`); unset, no effort is passed, as before there was one. A
+ * prefilter's calls are the same but for its own model and effort. */
 function critic_call_config(deps: CriticDeps) {
   const { config } = deps;
+  const seat = deps.seat ?? 'critic';
+  const effort = critic_seat_effort(config, seat);
   return {
     engine: deps.engine,
     provider: config.critic_provider,
-    model: config.critic_model,
+    model: critic_seat_model(config, seat),
     system: resolve_critic_prompt(config, deps.tool_set),
     schema: verdict_schema,
     on_chunk: deps.on_chunk,
-    ...(config.critic_effort !== null ? { effort: config.critic_effort } : {}),
+    ...(effort !== null ? { effort } : {}),
   };
 }
 
 /** Rung 1's leaf: the critic with its read tools (or the CLI's read-only
- * allowlist). */
+ * allowlist). A prefilter's is `prefilter_tools`, under the same tools and
+ * list. */
 export function make_critic_tools_step(deps: CriticDeps): CriticCall {
   return model_call({
     ...critic_call_config(deps),
-    id: 'critic_tools',
+    id: `${deps.seat ?? 'critic'}_tools`,
     description: 'model call with read-only workspace tools',
     ...critic_tool_options(deps.config, deps.tools),
   });
@@ -290,11 +353,11 @@ export function make_critic_tools_step(deps: CriticDeps): CriticCall {
 
 /** Rung 2's leaf: the same critic with no tools at all, so nothing enters
  * Ollama's broken tool parser; constrained decode (`schema`) still guarantees
- * the verdict. */
+ * the verdict. A prefilter's is `prefilter_toolless`. */
 export function make_critic_toolless_step(deps: CriticDeps): CriticCall {
   return model_call({
     ...critic_call_config(deps),
-    id: 'critic_toolless',
+    id: `${deps.seat ?? 'critic'}_toolless`,
     description: 'model call judging from the check output and a file list',
   });
 }
@@ -440,18 +503,17 @@ export async function critic_canary(
   engine: Engine,
   config: ResolvedConfig,
   env: Record<string, string | undefined> = process.env,
+  seat: CriticSeatKind = 'critic',
 ): Promise<CanaryOutcome> {
+  const model = critic_seat_model(config, seat);
   // Same cold-load guard as the real critic phase: without it a disk-cold model
   // would die on the first-byte timeout and the canary would cry wolf.
   if (config.critic_provider === 'ollama') {
-    await prewarm_ollama_model(
-      seat_base_url('ollama', config.critic_url, env),
-      config.critic_model,
-    );
+    await prewarm_ollama_model(seat_base_url('ollama', config.critic_url, env), model);
   }
   const base: Omit<GenerateOptions<VerdictOutput>, 'prompt' | 'tools' | 'provider_options'> = {
     provider: config.critic_provider,
-    model: config.critic_model,
+    model,
     system: resolve_critic_prompt(config),
     schema: verdict_schema,
   };
@@ -479,6 +541,9 @@ export async function critic_canary(
 export type CriticRunDeps = {
   critic: CriticStep;
   config: ResolvedConfig;
+  /** Which judge `critic` is; absent, the critic. A prefilter's call folds
+   * into the state as `prefilter`, and fails as a phase of its own. */
+  seat?: CriticSeatKind;
 };
 
 export async function run_critic(
@@ -487,8 +552,10 @@ export async function run_critic(
   ctx: RunContext,
 ): Promise<LoopState> {
   const { config } = deps;
+  const seat = deps.seat ?? 'critic';
+  const model = critic_seat_model(config, seat);
   if (state.check === null) {
-    throw phase_error('critic', state.iteration, new Error('check phase did not run'));
+    throw phase_error(seat, state.iteration, new Error('check phase did not run'));
   }
   const check = state.check;
   try {
@@ -499,7 +566,7 @@ export async function run_critic(
     if (config.critic_provider === 'ollama') {
       await prewarm_ollama_model(
         seat_base_url('ollama', config.critic_url, process.env),
-        config.critic_model,
+        model,
         ctx.abort,
       );
     }
@@ -515,13 +582,13 @@ export async function run_critic(
     // result's `timing` covers the attempts before it.
     const started = Date.now();
     const { result, mark } = await ctx.call(deps.critic, prompt);
-    const critiqued = finalize_critic(state, result, config.critic_model, mark, Date.now() - started);
+    const finalize = seat === 'prefilter' ? finalize_prefilter : finalize_critic;
+    const critiqued = finalize(state, result, model, mark, Date.now() - started);
     // A critic effort its provider drops (ollama, lmstudio) is said on the record.
-    if (config.critic_effort === null || !ignores_effort(config.critic_provider)) return critiqued;
-    return critiqued.critic === null
-      ? critiqued
-      : { ...critiqued, critic: { ...critiqued.critic, effort_ignored: true } };
+    if (critic_seat_effort(config, seat) === null || !ignores_effort(config.critic_provider)) return critiqued;
+    const record = critiqued[seat];
+    return record === null ? critiqued : { ...critiqued, [seat]: { ...record, effort_ignored: true } };
   } catch (err) {
-    throw phase_error('critic', state.iteration, err);
+    throw phase_error(seat, state.iteration, err);
   }
 }

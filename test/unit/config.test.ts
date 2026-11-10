@@ -1760,12 +1760,66 @@ describe('resolve_config: a critique', () => {
   });
 });
 
+describe('resolve_config: the critic prefilter', () => {
+  it('is off unset, null or off, so every call is today\'s', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      expect(resolve_config(base(workspace), { env: {} }).critic_prefilter).toBeNull();
+      expect(resolve_config({ ...base(workspace), critic_prefilter: 'off' }, { env: {} }).critic_prefilter).toBeNull();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('takes a model, or model@effort, on the critic\'s provider', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const resolved = (critic_prefilter: string) =>
+        resolve_config({ ...base(workspace), critic_prefilter }, { env: {} }).critic_prefilter;
+      expect(resolved('haiku')).toEqual({ model: 'haiku', effort: null });
+      expect(resolved(' haiku@low ')).toEqual({ model: 'haiku', effort: 'low' });
+      // A model id with an @ in it keeps it: only the last @ splits.
+      expect(resolved('org@host/model@max')).toEqual({ model: 'org@host/model', effort: 'max' });
+      // Its effort is its own: a ladder's default critic effort doesn't reach it.
+      const laddered = resolve_config(
+        { ...base(workspace), critic_prefilter: 'haiku', effort_ladder: ['low', 'high'] },
+        { env: {} },
+      );
+      expect(laddered.critic_effort).toBe('high');
+      expect(laddered.critic_prefilter).toEqual({ model: 'haiku', effort: null });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('refuses a value that names no model, or no known effort, before any spend', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const refused: ReadonlyArray<readonly [unknown, string]> = [
+        ['', '--critic-prefilter (critic_prefilter) names no model'],
+        ['@low', '--critic-prefilter (critic_prefilter) names no model before the @ in @low'],
+        ['high', '--critic-prefilter (critic_prefilter) high is an effort, not a model: write model@effort'],
+        ['None', '--critic-prefilter (critic_prefilter) None is an effort, not a model'],
+        ['haiku@fast', 'the effort after the @ takes low, medium, high, xhigh, max; got: fast'],
+        ['haiku@none', 'got: none; leave the @ off to pass no effort'],
+        [3, '--critic-prefilter (critic_prefilter) takes a model or model@effort; got a number'],
+      ];
+      for (const [critic_prefilter, message] of refused) {
+        expect(() =>
+          resolve_config({ ...base(workspace), critic_prefilter } as VolleyConfig, { env: {} }),
+        ).toThrow(message);
+      }
+    } finally {
+      cleanup();
+    }
+  });
+});
+
 describe('resolve_config: reserved settings', () => {
   it('resolves each to its inert value when unset', () => {
     const { workspace, cleanup } = temp_workspace();
     try {
       const config = resolve_config(base(workspace), { env: {} });
-      expect(config.critic_prefilter).toBeNull();
       expect(config.lean_seats).toBe(false);
     } finally {
       cleanup();
@@ -1776,7 +1830,6 @@ describe('resolve_config: reserved settings', () => {
     const { workspace, cleanup } = temp_workspace();
     try {
       const reserved: ReadonlyArray<readonly [Partial<VolleyConfig>, string]> = [
-        [{ critic_prefilter: 'haiku@low' }, '--critic-prefilter (critic_prefilter)'],
         [{ lean_seats: true }, '--lean-seats (lean_seats)'],
       ];
       for (const [setting, named] of reserved) {

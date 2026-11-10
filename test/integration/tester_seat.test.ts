@@ -74,6 +74,28 @@ async function run(config: ResolvedConfig, engine: ReturnType<typeof mock_engine
   return run_volley(config, { renderer: silent_renderer(), engine, install_signal_handlers: false });
 }
 
+/** A renderer that keeps every line it would print, so a test can read the
+ * warnings a run gave. */
+function listening_renderer(): { renderer: ReturnType<typeof create_renderer>; lines: string[] } {
+  const lines: string[] = [];
+  const renderer = create_renderer({
+    mode: 'default',
+    show_thinking: false,
+    color: false,
+    max_cost_usd: null,
+    write: (text) => lines.push(text),
+  });
+  return { renderer, lines };
+}
+
+function done_engine(workspace: string): ReturnType<typeof mock_engine> {
+  return mock_engine((call) => {
+    if (is_tester(call)) return writes_test(workspace);
+    if (call.role === 'builder') return writes_work(workspace);
+    return approve_reply();
+  });
+}
+
 describe('the tester seat', () => {
   it('writes a red test before the first build, and the build turns it green', async () => {
     const { workspace, cleanup } = temp_git_workspace();
@@ -308,28 +330,6 @@ describe('the tester seat', () => {
   });
 
   describe('the baseline check before the tester', () => {
-    /** A renderer that keeps every line it would print, so a test can read the
-     * warnings a run gave. */
-    function listening_renderer(): { renderer: ReturnType<typeof create_renderer>; lines: string[] } {
-      const lines: string[] = [];
-      const renderer = create_renderer({
-        mode: 'default',
-        show_thinking: false,
-        color: false,
-        max_cost_usd: null,
-        write: (text) => lines.push(text),
-      });
-      return { renderer, lines };
-    }
-
-    function done_engine(workspace: string): ReturnType<typeof mock_engine> {
-      return mock_engine((call) => {
-        if (is_tester(call)) return writes_test(workspace);
-        if (call.role === 'builder') return writes_work(workspace);
-        return approve_reply();
-      });
-    }
-
     it("proves the tester's test newly red when the gate was green before it, at no cost", async () => {
       const { workspace, cleanup } = temp_git_workspace();
       try {

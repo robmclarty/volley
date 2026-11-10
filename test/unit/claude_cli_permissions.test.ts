@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { run } from 'fascicle';
 import {
   BUILDER_ALLOWED_TOOLS,
   CRITIC_ALLOWED_TOOLS,
@@ -12,7 +13,10 @@ import {
   version_below,
 } from '../../src/claude_cli_permissions.js';
 import { DEFAULT_GATE_PATTERNS } from '../../src/changes.js';
+import { make_critic_tools_step } from '../../src/critic/run.js';
 import { writable_gate_patterns } from '../../src/tester/tools.js';
+import { test_config } from '../helpers/harness.js';
+import { approve_reply, mock_engine } from '../helpers/mock_engine.js';
 
 describe('claude_cli seat permissions', () => {
   it("scopes the builder's file tools to the build root, and lists no bare file tool", () => {
@@ -22,6 +26,28 @@ describe('claude_cli seat permissions', () => {
   it('gives the critic scoped reads and disallows every write and Bash', () => {
     expect(CRITIC_ALLOWED_TOOLS).toEqual(['Read(/**)']);
     expect(CRITIC_DISALLOWED_TOOLS).toBe('Write,Edit,MultiEdit,NotebookEdit,Bash');
+  });
+
+  it('holds the prefilter to the critic\'s list: scoped reads, every write and Bash disallowed', async () => {
+    const config = test_config({ workspace: '/tmp', critic_prefilter: { model: 'haiku', effort: 'low' } });
+    const calls = [];
+    for (const seat of ['critic', 'prefilter'] as const) {
+      const engine = mock_engine(() => approve_reply());
+      await run(make_critic_tools_step({ engine, config, seat, on_chunk: () => {} }), 'judge', {
+        install_signal_handlers: false,
+      });
+      calls.push(engine.calls[0]?.opts);
+    }
+    const [critic, prefilter] = calls;
+    expect(prefilter?.provider_options).toEqual({
+      claude_cli: {
+        allowed_tools: ['Read(/**)'],
+        extra_args: ['--disallowedTools', 'Write,Edit,MultiEdit,NotebookEdit,Bash', ...settings_args()],
+      },
+    });
+    expect(prefilter?.provider_options).toEqual(critic?.provider_options);
+    expect(prefilter?.tools).toBeUndefined();
+    expect([prefilter?.model, prefilter?.effort]).toEqual(['haiku', 'low']);
   });
 
   it("gives the tester scoped reads and one Edit rule per writable gate pattern, and no Bash", () => {

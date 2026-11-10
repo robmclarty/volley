@@ -284,6 +284,64 @@ describe('the hidden holdout', () => {
     }
   });
 
+  it('reaches no prefilter, whose rejection and approval are both scored', async () => {
+    const { workspace, state_dir, holdout_dir, cleanup } = places();
+    try {
+      const config = test_config({
+        workspace,
+        state_dir,
+        holdout: plant_holdout(holdout_dir),
+        check: 'test -f src/ledger.txt',
+        check_resolved: 'command',
+        builder_provider: 'ollama',
+        builder_model: 'qwen3-coder:30b',
+        allow_unsandboxed_builder: true,
+        critic_provider: 'ollama',
+        critic_model: 'qwen3:8b',
+        critic_prefilter: { model: 'qwen3:4b', effort: null },
+      });
+      let builds = 0;
+      let screens = 0;
+      const { engine, seen } = watching_engine((call) => {
+        if (call.role === 'builder') {
+          builds += 1;
+          return writes_ledger(workspace, builds);
+        }
+        if (call.opts.model === 'qwen3:4b') {
+          screens += 1;
+          return screens === 1 ? reject_reply('the ledger is still v1', ['v2']) : approve_reply();
+        }
+        return approve_reply();
+      });
+
+      const result = await run(config, engine);
+
+      expect(result.status).toBe('success');
+      expect(engine.calls.map((call) => (call.opts.model === 'qwen3:4b' ? 'prefilter' : call.role))).toEqual([
+        'builder',
+        'prefilter',
+        'builder',
+        'prefilter',
+        'critic',
+      ]);
+      // The prefilter looked around through its read tools too.
+      expect(engine.calls.filter((call) => call.opts.model === 'qwen3:4b').every((call) => (call.opts.tools ?? []).length > 0)).toBe(true);
+      expect_unseen(seen);
+      for (const call of engine.calls) expect(JSON.stringify(call.opts.system)).not.toContain('holdout');
+      // Each prefilter verdict sits beside the holdout's score of that build.
+      expect(archived(config, 1)).toMatchObject({
+        prefilter: { verdict: 'changes_requested' },
+        holdout: { ran: true, ok: false, passed: PASSED_RED },
+      });
+      expect(archived(config, 2)).toMatchObject({
+        prefilter: { verdict: 'approved' },
+        holdout: { ran: true, ok: true, passed: PASSED_GREEN },
+      });
+    } finally {
+      cleanup();
+    }
+  });
+
   it('throws away what it writes, so its files reach no seat, no gate-edit guard and no checkpoint', async () => {
     const { workspace, state_dir, holdout_dir, cleanup } = places();
     try {

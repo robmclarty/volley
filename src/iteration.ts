@@ -98,6 +98,9 @@ function phase_summary(record: PhaseRecord | null): Record<string, unknown> | nu
     // The critic's findings about the tester's test. Emitted only when it named
     // any. Additive.
     ...(record.test_findings !== undefined ? { test_findings: record.test_findings } : {}),
+    // The prefilter's verdict, on its record alone, since its approval is
+    // never the iteration's. Prefilter-only. Additive.
+    ...(record.verdict !== undefined ? { verdict: record.verdict } : {}),
     // The seat asked for an effort its provider drops. Emitted only when it
     // did. Additive.
     ...(record.effort_ignored === true ? { effort_ignored: true } : {}),
@@ -256,6 +259,12 @@ export function archive_iteration(
     builder: phase_summary(state.builder),
     check: check_summary(check),
     critic: phase_summary(state.critic),
+    // The prefilter's session beside the critic's, with its verdict, or null
+    // when none ran: no prefilter, or a check that wasn't green. Where it sent
+    // the work back, `critic` is null and its feedback is this iteration's;
+    // where it approved, `critic` decided. A resumed run reads it back to
+    // tell a prefilter's rejection from the critic's. Additive.
+    prefilter: phase_summary(state.prefilter),
     // The tester's session, the check right after it, which had to fail, and
     // what it wrote, in the iteration it opened; null in every other. Its
     // files' hashes ride in every iteration, since a resume reads them back
@@ -434,6 +443,7 @@ type ArchivedRound = {
   rung_model?: unknown;
   climbed?: unknown;
   builder?: unknown;
+  prefilter?: unknown;
   tester_hashes?: unknown;
   check?: {
     ran?: unknown;
@@ -525,6 +535,13 @@ function archived_builder(recorded: unknown): PhaseRecord | null {
     : null;
 }
 
+/** An archived prefilter record, or null for none: the verdict a resumed
+ * run's next build climbs by, so a record without a known one is none. */
+function archived_prefilter(recorded: unknown): PhaseRecord | null {
+  const record = archived_builder(recorded);
+  return record?.verdict === 'approved' || record?.verdict === 'changes_requested' ? record : null;
+}
+
 /** An archived rung, or null for none, or one this volley doesn't know. */
 function archived_rung(recorded: unknown): EffortRung | null {
   return (EFFORT_RUNGS as ReadonlyArray<unknown>).includes(recorded) ? (recorded as EffortRung) : null;
@@ -558,6 +575,19 @@ function recorded_ladder(recorded: unknown[]): string[] {
   });
 }
 
+/** A `config.json` prefilter as the `critic_prefilter` setting, or undefined
+ * when the run had none. */
+function recorded_prefilter(recorded: unknown): { critic_prefilter: string } | undefined {
+  if (typeof recorded !== 'object' || recorded === null) return undefined;
+  const { model, effort } = recorded as Record<string, unknown>;
+  return {
+    critic_prefilter: ladder_rung_text({
+      model: typeof model === 'string' ? model : String(model),
+      effort: typeof effort === 'string' ? (effort as EffortRung) : null,
+    }),
+  };
+}
+
 function archived_climb(recorded: unknown): ClimbReason | null {
   return recorded === 'check_failed' || recorded === 'critic_rejected' || recorded === 'prefilter_rejected'
     ? recorded
@@ -567,15 +597,28 @@ function archived_climb(recorded: unknown): ClimbReason | null {
 /** What the last completed iteration left for the next build: its check and
  * its builder's record, which tell the resumed run's first builder what the
  * gate said and whether the last session ran out of steps, as a run that never
- * stopped would have, and the builds so far with the last one's rung, which
- * set the next build's rung. Null and none before the first iteration. An
- * archive older than the count had one build an iteration. */
+ * stopped would have, the builds so far with the last one's rung, which set
+ * the next build's rung, and its prefilter's record, which says whether that
+ * rung climbed on a prefilter's rejection. Null and none before the first
+ * iteration. An archive older than the count had one build an iteration. */
 function archived_round(
   run: StateLocation,
   completed: number,
-): Pick<LoopState, 'check' | 'builder' | 'builds' | 'rung' | 'rung_model' | 'climbed' | 'tester_hashes'> {
+): Pick<
+  LoopState,
+  'check' | 'builder' | 'prefilter' | 'builds' | 'rung' | 'rung_model' | 'climbed' | 'tester_hashes'
+> {
   if (completed === 0) {
-    return { check: null, builder: null, builds: 0, rung: null, rung_model: null, climbed: null, tester_hashes: {} };
+    return {
+      check: null,
+      builder: null,
+      prefilter: null,
+      builds: 0,
+      rung: null,
+      rung_model: null,
+      climbed: null,
+      tester_hashes: {},
+    };
   }
   const dir = iteration_dir(run, completed);
   const recorded = read_json(join(dir, 'summary.json')) as ArchivedRound | null;
@@ -583,6 +626,7 @@ function archived_round(
   return {
     check: archived_check(dir, recorded?.check),
     builder: archived_builder(recorded?.builder),
+    prefilter: archived_prefilter(recorded?.prefilter),
     builds: typeof builds === 'number' && Number.isInteger(builds) && builds >= 0 ? builds : completed,
     rung: archived_rung(recorded?.rung),
     rung_model: archived_rung_model(recorded?.rung_model),
@@ -697,6 +741,9 @@ export function load_resume_state(
     ...(recorded['tester'] === true && typeof recorded['tester_model'] === 'string'
       ? { tester_model: recorded['tester_model'] }
       : {}),
+    // A resumed run keeps the prefilter it recorded, as `--critic-prefilter`
+    // takes it, and resolving it checks the model and effort again.
+    ...recorded_prefilter(recorded['critic_prefilter']),
     // A resumed run keeps scoring with the holdout it recorded, and resolving
     // it checks the command and the state directory again.
     ...(typeof recorded['holdout'] === 'string' ? { holdout: recorded['holdout'] } : {}),
@@ -737,8 +784,8 @@ export function load_resume_state(
     tester_changes: null,
     baseline_check: null,
     tester_proof: null,
-    // A resumed iteration runs its own prefilter and holdout.
-    prefilter: null,
+    // A resumed iteration runs its own holdout, and its own prefilter: the
+    // last one's record, read back above, only says how its build climbed.
     holdout: null,
     total_usage: summary?.total_usage ?? EMPTY_USAGE,
     total_cost_usd: summary?.total_cost_usd ?? 0,

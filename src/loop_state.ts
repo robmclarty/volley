@@ -56,17 +56,32 @@ export function rung_for_build<Rung>(ladder: ReadonlyArray<Rung> | null, build: 
 
 /** Why build `build` runs a rung above the build before it, read off the state
  * that build left (`previous`). That build didn't end the run, so its check
- * failed or the critic sent it back: a check that didn't fail means the critic,
- * which is also how a resumed run reads it, since a resume keeps the last
- * check but not the last verdict. Null when it doesn't climb, because it's the
- * first build, the ladder's top has been reached, or there is no ladder. */
+ * failed, the prefilter sent it back with no critic called, or the critic did:
+ * a check that didn't fail and no prefilter rejection means the critic, which
+ * is also how a resumed run reads it, since a resume keeps the last check and
+ * prefilter but not the last verdict. Null when it doesn't climb, because it's
+ * the first build, the ladder's top has been reached, or there is no ladder. */
 export function climb_reason(
   ladder: ReadonlyArray<unknown> | null,
   build: number,
   previous: LoopState,
 ): ClimbReason | null {
   if (ladder === null || build < 2 || build > ladder.length) return null;
-  return previous.check?.ok === false ? 'check_failed' : 'critic_rejected';
+  if (previous.check?.ok === false) return 'check_failed';
+  return prefilter_rejected(previous) ? 'prefilter_rejected' : 'critic_rejected';
+}
+
+/** Whether the prefilter judges this iteration: one is set, and the check
+ * passed (or there is none, which leaves the gate open). A red check goes to
+ * the critic as it always has. */
+export function prefilter_due(config: ResolvedConfig, s: LoopState): boolean {
+  return config.critic_prefilter !== null && s.check?.ok === true;
+}
+
+/** Whether this iteration's prefilter sent the work back, so the critic isn't
+ * called and its feedback goes to the next build. */
+export function prefilter_rejected(s: LoopState): boolean {
+  return s.prefilter?.verdict === 'changes_requested' && s.critic === null;
 }
 
 /** Whether the tester opens the iteration after `s`: it's on, and this is the

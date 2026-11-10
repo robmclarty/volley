@@ -31,8 +31,12 @@ export function uses_claude_cli(config: ResolvedConfig): boolean {
 
 export const BUILDER_ALLOWED_TOOLS = ['Read(/**)', 'Edit(/**)', 'Bash', 'WebFetch'] as const;
 
+/** The critic's list, which the prefilter (`--critic-prefilter`) judges
+ * under too: it is a critic seat, so it reads and never writes. */
 export const CRITIC_ALLOWED_TOOLS = ['Read(/**)'] as const;
 
+/** Refused to the critic and the prefilter outright, in every permission
+ * mode. */
 export const CRITIC_DISALLOWED_TOOLS = 'Write,Edit,MultiEdit,NotebookEdit,Bash';
 
 /** A gate pattern an `Edit(...)` rule can carry: one with no space, comma or
