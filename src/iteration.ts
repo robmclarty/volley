@@ -279,6 +279,10 @@ export function archive_iteration(
     // reads the last iteration's list, so a non-converged run says what it was
     // still missing when it stopped instead of only that it stopped. Additive.
     unmet_criteria: state.unmet_criteria,
+    // The hidden holdout's score of this iteration's build, or null with no
+    // `--holdout` or no build; its raw output is `holdout.log` beside this
+    // file. The run summary's holdout trajectory reads it back. Additive.
+    holdout: state.holdout,
     iteration_cost_usd: state.iteration_cost_usd,
     iteration_total_cost_usd: state.total_cost_usd,
   });
@@ -686,6 +690,9 @@ export function load_resume_state(
     ...(recorded['tester'] === true && typeof recorded['tester_model'] === 'string'
       ? { tester_model: recorded['tester_model'] }
       : {}),
+    // A resumed run keeps scoring with the holdout it recorded, and resolving
+    // it checks the command and the state directory again.
+    ...(typeof recorded['holdout'] === 'string' ? { holdout: recorded['holdout'] } : {}),
     builder_permission_mode: recorded['builder_permission_mode'] as BuilderPermissionMode,
     critic:
       recorded['critic_preset'] === 'custom'

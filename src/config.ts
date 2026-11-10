@@ -11,6 +11,7 @@ import { DEFAULT_GATE_PATTERNS } from './changes.js';
 import { resolve_check_runner } from './check/detect.js';
 import { detect_containment } from './containment.js';
 import { openrouter_api_key, SEAT_URL_PROVIDERS, takes_seat_url } from './engine.js';
+import { resolve_holdout } from './holdout.js';
 import { writable_gate_patterns } from './tester/tools.js';
 import { config_error } from './types.js';
 import { default_state_root, RUN_ID_PATTERN } from './workspace.js';
@@ -527,7 +528,6 @@ function refuse_unready_tester(
 const RESERVED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
   ['critic_prefilter', '--critic-prefilter'],
   ['lean_seats', '--lean-seats'],
-  ['holdout', '--holdout'],
 ];
 
 function refuse_reserved_settings(raw: VolleyConfig): void {
@@ -891,6 +891,8 @@ export function resolve_config(
   const run_id = resolve_run_id(options.run_id);
   // A legacy `.volley/` lives in the workspace, already checked writable.
   if (state_dir !== null) validate_run_state_dir(join(state_dir, run_id), contained);
+  // A critique refused it above, with the builder's settings.
+  const holdout = resolve_holdout(raw.holdout, { workspace, worktree, state_dir, cwd });
 
   return {
     version: 2,
@@ -919,7 +921,7 @@ export function resolve_config(
     tester_model,
     critic_prefilter: null,
     lean_seats: false,
-    holdout: null,
+    holdout,
     builder_permission_mode,
     critic_preset,
     critic_prompt_path,

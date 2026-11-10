@@ -1767,7 +1767,6 @@ describe('resolve_config: reserved settings', () => {
       const config = resolve_config(base(workspace), { env: {} });
       expect(config.critic_prefilter).toBeNull();
       expect(config.lean_seats).toBe(false);
-      expect(config.holdout).toBeNull();
     } finally {
       cleanup();
     }
@@ -1779,7 +1778,6 @@ describe('resolve_config: reserved settings', () => {
       const reserved: ReadonlyArray<readonly [Partial<VolleyConfig>, string]> = [
         [{ critic_prefilter: 'haiku@low' }, '--critic-prefilter (critic_prefilter)'],
         [{ lean_seats: true }, '--lean-seats (lean_seats)'],
-        [{ holdout: 'node /elsewhere/holdout.mjs' }, '--holdout (holdout)'],
       ];
       for (const [setting, named] of reserved) {
         expect(() => resolve_config({ ...base(workspace), ...setting }, { env: {} })).toThrow(
@@ -1788,6 +1786,108 @@ describe('resolve_config: reserved settings', () => {
       }
       // Off is unset.
       expect(resolve_config({ ...base(workspace), lean_seats: false }, { env: {} }).lean_seats).toBe(false);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('resolve_config: the hidden holdout', () => {
+  /** A workspace, a state root and a holdout directory, each apart. */
+  function places(): { workspace: string; state_dir: string; outside: string; cleanup: () => void } {
+    const { workspace, cleanup } = temp_workspace();
+    const state_dir = mkdtempSync(join(tmpdir(), 'volley-holdout-state-'));
+    const outside = mkdtempSync(join(tmpdir(), 'volley-holdout-'));
+    return {
+      workspace,
+      state_dir,
+      outside,
+      cleanup: () => {
+        cleanup();
+        rmSync(state_dir, { recursive: true, force: true });
+        rmSync(outside, { recursive: true, force: true });
+      },
+    };
+  }
+
+  it('is off when unset, and keeps a command whose files are outside the workspace', () => {
+    const { workspace, state_dir, outside, cleanup } = places();
+    try {
+      expect(resolve_config({ ...base(workspace), state_dir }, { env: {} }).holdout).toBeNull();
+      writeFileSync(join(outside, 'holdout.mjs'), '');
+      const command = `  node ${join(outside, 'holdout.mjs')} --root=$VOLLEY_BUILD_ROOT  `;
+      const config = resolve_config({ ...base(workspace), state_dir, holdout: command }, { env: {}, cwd: outside });
+      expect(config.holdout).toBe(command.trim());
+      // A command name that matches a directory in the workspace isn't a path,
+      // and the workspace itself may be named.
+      mkdirSync(join(workspace, 'test'));
+      const named = resolve_config(
+        { ...base(workspace), state_dir, holdout: `test -d ${workspace} && node holdout.mjs` },
+        { env: {}, cwd: outside },
+      );
+      expect(named.holdout).toBe(`test -d ${workspace} && node holdout.mjs`);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('refuses, before any spend, a command naming a path inside the workspace', () => {
+    const { workspace, state_dir, outside, cleanup } = places();
+    try {
+      mkdirSync(join(workspace, 'hidden'));
+      writeFileSync(join(workspace, 'hidden', 'cases.json'), '[]');
+      writeFileSync(join(workspace, 'holdout.mjs'), '');
+      const named: ReadonlyArray<readonly [string, string]> = [
+        // Absolute, a file.
+        [`node ${join(workspace, 'holdout.mjs')}`, join(workspace, 'holdout.mjs')],
+        // Relative to the workspace, where the holdout runs: a bare file name.
+        ['node holdout.mjs', 'holdout.mjs'],
+        // A directory, quoted, as an option's value.
+        [`node ${join(outside, 'h.mjs')} --cases="hidden/"`, 'hidden/'],
+      ];
+      for (const [holdout, word] of named) {
+        expect(() =>
+          resolve_config({ ...base(workspace), state_dir, holdout }, { env: {}, cwd: outside }),
+        ).toThrow(`--holdout (holdout) names ${word}, which is`);
+      }
+      // Relative to volley's working directory, which is the workspace here.
+      let thrown: unknown;
+      try {
+        resolve_config({ ...base(workspace), state_dir, holdout: 'cat ./hidden/cases.json' }, { env: {}, cwd: workspace });
+      } catch (err) {
+        thrown = err;
+      }
+      expect(error_kind(thrown)).toBe('config_error');
+      expect(String(thrown)).toContain('reach the build through $VOLLEY_BUILD_ROOT');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("refuses a run whose state, where the holdout's output is archived, is inside the workspace", () => {
+    const { workspace, outside, cleanup } = places();
+    try {
+      const holdout = `node ${join(outside, 'holdout.mjs')}`;
+      expect(() =>
+        resolve_config({ ...base(workspace), state_dir: join(workspace, 'state'), holdout }, { env: {} }),
+      ).toThrow("--holdout (holdout) needs the run's state outside the workspace");
+      // The layout older runs used keeps it in <workspace>/.volley/.
+      expect(() =>
+        resolve_config({ ...base(workspace), holdout }, { env: {}, state_dir: null }),
+      ).toThrow('Pass --state-dir with a path outside it');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('refuses a holdout that is no command', () => {
+    const { workspace, state_dir, cleanup } = places();
+    try {
+      for (const holdout of ['', '   ', 42]) {
+        expect(() =>
+          resolve_config({ ...base(workspace), state_dir, holdout } as VolleyConfig, { env: {} }),
+        ).toThrow('--holdout (holdout) takes a shell command');
+      }
     } finally {
       cleanup();
     }

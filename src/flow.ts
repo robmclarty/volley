@@ -11,6 +11,11 @@
  * build, and the guard ends the run. Every other iteration, and every run with
  * the tester off, passes through `test` and `work` to today's build and verify.
  *
+ * With `--holdout`, every iteration that built then runs `score`: the harness
+ * runs the hidden holdout over the build, whatever the check and the critic
+ * said, and `record` archives its score. No seat sees it, and the guard never
+ * reads it.
+ *
  * A critique (`build_critique_flow`) is one round over a change already made,
  * so it has no builder, no loop, and no guard: `measure`, which opens the
  * round and measures the change from its baseline, then the same `check`,
@@ -45,6 +50,9 @@
  *   │  │                 │  └─ critic_tools     model call with read-only workspace tools
  *   │  │                 └─ pipe                mark the verdict degraded
  *   │  │                    └─ critic_toolless  model call judging from the check output and a file list
+ *   │  ├─ score                                 branch: did this iteration build, with --holdout set?
+ *   │  │  ├─ then  holdout                      run the hidden holdout in the build root and archive its output; no seat sees either
+ *   │  │  └─ else  no_holdout                   nothing to score this iteration
  *   │  └─ record                                archive the iteration and rewrite the run summary
  *   └─ guard  gate                              stop on approval over a green check, the cost cap, a gate edit, or a green check before any build
  */
@@ -54,6 +62,7 @@ import { make_builder_ladder } from './builder.js';
 import type { BuilderDeps } from './builder.js';
 import type { BashExecutor } from './builder/tools.js';
 import { cost_cap_hit } from './cost.js';
+import { holdout_due } from './holdout.js';
 import {
   as_degraded,
   critic_degradable,
@@ -78,6 +87,7 @@ import {
   build_phase,
   check_phase,
   critique_phase,
+  holdout_phase,
   measure_phase,
   record_phase,
   red_check_phase,
@@ -208,6 +218,23 @@ function test_step(deps: FlowDeps): Step<LoopState, LoopState> {
   });
 }
 
+/** The hidden holdout (`--holdout`): after an iteration that built, whatever
+ * its check and critic said, the harness scores the build with a command no
+ * seat sees, before `record` archives it. Every other iteration, and every
+ * run without one, passes straight through. */
+function score_step(deps: PhaseDeps): Step<LoopState, LoopState> {
+  return branch({
+    name: 'score',
+    description: 'did this iteration build, with --holdout set?',
+    when: (s: LoopState) => holdout_due(deps.config, s),
+    // oxlint-disable-next-line unicorn/no-thenable
+    then: step('holdout', (s: LoopState, ctx) => holdout_phase(deps, s, ctx), {
+      description: 'run the hidden holdout in the build root and archive its output; no seat sees either',
+    }),
+    otherwise: step('no_holdout', (s: LoopState) => s, { description: 'nothing to score this iteration' }),
+  });
+}
+
 /** Whether the test phase ended the run before its build: the check passed on
  * the tester's test, or the tester crossed the cost cap. */
 function test_ended_run(config: ResolvedConfig, s: LoopState): boolean {
@@ -265,7 +292,7 @@ export function build_flow(
     otherwise: sequence([build, verify]),
   });
 
-  const iteration: Step<LoopState, LoopState> = sequence([test_step(deps), work, record], {
+  const iteration: Step<LoopState, LoopState> = sequence([test_step(deps), work, score_step(deps), record], {
     name: 'iteration',
   });
 

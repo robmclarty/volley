@@ -107,6 +107,13 @@ function refuse_unservable(raw: AcpFlags): void {
   for (const [field, flag, reason] of REFUSED_FLAGS) {
     if (raw[field] === true) throw config_error(`volley acp refuses ${flag}: ${reason}`);
   }
+  // The command line offers no --holdout; this holds an embedder to the same.
+  if (raw.holdout !== undefined) {
+    throw config_error(
+      'volley acp refuses holdout: the editor shows each turn and its summary, so nothing stays ' +
+        'hidden there. Score runs with volley run --holdout',
+    );
+  }
   const missing = REQUIRED_SEAT_FLAGS.filter(([field]) => is_blank(raw[field])).map(
     ([, flag]) => flag,
   );

@@ -88,6 +88,15 @@ function refusal(flags: ProtocolFlags, positionals: readonly string[]): string |
   for (const [field, flag, why] of REFUSED) {
     if (flags[field] === true) return `protocol mode refuses ${flag} (${field}): ${why}`;
   }
+  // The RunOutput hands the whole run summary to the host as `data`, and the
+  // state sits in a run directory the builder can reach, so neither keeps a
+  // hidden holdout hidden.
+  if (flags.holdout !== undefined) {
+    return (
+      'protocol mode refuses --holdout (holdout): the RunOutput hands the run summary, holdout ' +
+      'score and all, to the host, which can show it to a later seat. Score the run outside the protocol'
+    );
+  }
   return null;
 }
 

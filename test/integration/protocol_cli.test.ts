@@ -245,6 +245,8 @@ describe('volley run --protocol runciter.run/1, on the mock engine', () => {
       [{ flags: { worktree: true } }, '--worktree (worktree)'],
       [{ flags: { git_checkpoints: true } }, '--git (git_checkpoints)'],
       [{ flags: { json: true } }, '--json (json)'],
+      // Its summary goes to the host whole, so a holdout wouldn't stay hidden.
+      [{ flags: { holdout: 'node /elsewhere/holdout.mjs' } }, '--holdout (holdout)'],
     ];
     for (const [argv, named] of cases) {
       const served = await serve('not read', () => approve_reply(), argv);

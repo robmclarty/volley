@@ -212,14 +212,76 @@ opt-out. A `claude_cli` tester runs under its own permission list, on the host.
 Under [`volley acp`](#run-volley-from-zed) the tester's writes ask as the
 builder's do, in a round of their own, and a `claude_cli` tester is refused.
 
+### The hidden holdout
+
+`--holdout <command>` scores each build with tests no seat ever sees, so a run
+carries a quality number that doesn't come from the builder, the critic or the
+tester. It measures, and never gates.
+
+- **When it runs.** After every iteration that built, whatever the check and
+  the critic said: a red check, a build sent back, and a build that crossed the
+  cost cap are all scored. It runs after the critic, before the iteration is
+  archived, and before a `--worktree` run's worktree is torn down. An iteration
+  the tester ended before any build has nothing to score, and an iteration the
+  run ended inside, on an error or an interrupt, isn't scored.
+- **How it runs.** `sh -c <command>` in the build root (the worktree under
+  `--worktree`), with the check's environment, volley's own less the seats'
+  keys, plus `VOLLEY_BUILD_ROOT`, the build root's absolute path. Exit 0 is a
+  pass. If the last non-empty line of its stdout is a JSON object with numeric
+  `passed` and `total`, and optionally `by`, a map of category to
+  `[passed, total]`, that's its score:
+
+  ```json
+  {"passed": 212, "total": 240, "by": {"errors": [40, 48], "reading": [31, 32]}}
+  ```
+
+- **It can't end a run.** One that can't start, or runs longer than 20 minutes,
+  is recorded as run and failed (`ok: false`, no score), and the run goes on. A
+  stop (Ctrl-C) stops it with the run.
+- **It changes nothing.** Its result never changes the run's status or exit
+  code. Nothing of it, not the command, its files, its output or its score, goes
+  into a prompt, the critic's feedback, a tool result, the workspace, or a
+  progress event. You get one line on stderr each time it runs, such as
+  `holdout: 212/240 passed (exit 1, 3.2s); output in <path>`, unless `--json`
+  silences it.
+- **What's recorded.** Each iteration's `summary.json` carries `holdout`,
+  `{ ran, ok, passed, total, by, duration_ms }`, or null where none ran, and its
+  raw stdout and stderr are kept as `iterations/NNN/holdout.log` in the run's
+  state directory. The run's `summary.json` carries
+  `comparison.holdout_trajectory`, each scored iteration's result in order, and
+  `comparison.holdout_final`, the last iteration's, or null when the last
+  iteration wasn't scored. A resumed run keeps scoring with the command it
+  recorded.
+- **Kept out of the workspace.** Every seat can read the workspace, so the
+  holdout's files go elsewhere. Before any spend, volley refuses a holdout
+  (exit 5) when the run's state directory is inside the workspace, or when a
+  word of the command names an existing path inside it: a word taken as
+  written (`~` as your home), or resolved against the working directory or the
+  workspace, that is a file there, or, for a word with a `/` in it, a file or a
+  directory. A bare word such as `test` never counts as a directory, and the
+  workspace itself may be named. Reach the build through `$VOLLEY_BUILD_ROOT` or
+  the working directory. If the holdout changes files in a git build root,
+  volley warns with their paths, since the seats would read them next: have it
+  write to a temp directory.
+- **Limits.** Hidden means volley never hands it to a seat. A seat with a shell,
+  or the Claude CLI's own file tools, that goes looking can still read files
+  elsewhere on the machine, so keep the holdout where the task gives no hint of
+  it, and read the trajectory for a seat reaching for it. Under the
+  [sandbox](#local-builder) it runs inside the container, beside the builder's
+  shell, so it must be mounted in there and isn't hidden at all. Files it
+  writes under a git-ignored path in the build root go unreported. The command
+  words that hold a `$` or a backquote aren't checked, since they can't be read
+  before they run. `volley critique`, `volley acp` and protocol mode refuse it.
+
 ### The flow
 
 Under the hood the loop is one [fascicle](https://www.npmjs.com/package/fascicle)
 composition in [`src/flow.ts`](./src/flow.ts), and fascicle's `describe.diagram`
 draws it straight from the code. It shows what the sketch above leaves out: the
 branch that skips verification once the builder alone crosses the cost cap, the
-critic's retry-then-tool-less fallback on every provider but `claude_cli`, and
-the guard that decides when the loop stops.
+critic's retry-then-tool-less fallback on every provider but `claude_cli`, the
+[hidden holdout](#the-hidden-holdout) that scores each build, and the guard that
+decides when the loop stops.
 
 <!-- flow diagram: pnpm diagram -->
 ```text
@@ -248,6 +310,9 @@ volley                                      loop: one round per iteration, up to
 │  │                 │  └─ critic_tools     model call with read-only workspace tools
 │  │                 └─ pipe                mark the verdict degraded
 │  │                    └─ critic_toolless  model call judging from the check output and a file list
+│  ├─ score                                 branch: did this iteration build, with --holdout set?
+│  │  ├─ then  holdout                      run the hidden holdout in the build root and archive its output; no seat sees either
+│  │  └─ else  no_holdout                   nothing to score this iteration
 │  └─ record                                archive the iteration and rewrite the run summary
 └─ guard  gate                              stop on approval over a green check, the cost cap, a gate edit, or a green check before any build
 ```
@@ -322,7 +387,7 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--workspace` | (required) | Workspace directory. Must exist and be writable. |
 | `--criteria` | (required) | Acceptance criteria. Literal string or `@path`. |
 | `--check` | `auto` | `auto` (checkride if detected, else none), `none`, or a shell command. |
-| `--holdout` | none | Reserved, not built yet. A hidden check: a command run in the build root after every iteration that built and recorded with the run, while its command, files, output and result reach no seat and never change the run's status or exit code. Or `holdout` in a config file. |
+| `--holdout` | none | A hidden check: a command run in the build root after every iteration that built, scored and recorded with the run, while its command, files, output and result reach no seat and never change the run's status or exit code. Its files must sit outside the workspace, and so must the run's state (see [The hidden holdout](#the-hidden-holdout)). Or `holdout` in a config file. |
 | `--builder-model` | `opus` | `opus`/`sonnet`/`haiku` or a full model id. |
 | `--builder-provider` | `claude_cli` | `claude_cli`, `ollama`, `lmstudio`, or `openrouter` (see [Local builder](#local-builder) and [OpenRouter](#openrouter)). |
 | `--builder-url` | the provider's env var | The builder's model server base URL, for `ollama`, `lmstudio`, or `openrouter` only. Lets the builder and critic run on different machines with the same provider (see [Seats on different machines](#seats-on-different-machines)). |
@@ -1074,7 +1139,9 @@ for you ([below](#zed-setup)).
 `--critic-model`. A missing one is refused with every missing flag named. The
 rest are optional: `--builder-url`, `--critic-url`, `--builder-max-steps`,
 `--builder-max-tool-calls`, `--builder-max-output-tokens`, `--allow-unsandboxed-builder`, `--critic`, `--check`, `--tester`,
-`--tester-model`, `--max-iterations`, `--max-cost-usd`, and `--state-dir`.
+`--tester-model`, `--max-iterations`, `--max-cost-usd`, and `--state-dir`. It
+doesn't offer `--holdout`: the editor shows each turn and its summary, so
+nothing would stay hidden.
 
 It refuses these before serving, each with exit 5:
 
@@ -1296,6 +1363,7 @@ Each exits 2 before stdin is read:
 | `--git` | runciter owns the workspace and what's committed to it. |
 | `--json` | Stdout carries the `RunOutput`. |
 | a positional prompt | The `RunInput` gives the prompt. |
+| `--holdout` | The `RunOutput` hands the run summary, holdout score and all, to runciter, which can show it to a later seat. |
 
 ### Conformance
 
@@ -1365,7 +1433,7 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   trajectory.jsonl     # every fascicle trajectory event (replayable, below)
   feedback.md          # current critic feedback (harness-written)
   verdict              # approved | changes_requested (harness-written)
-  iterations/NNN/      # per-iteration archive: feedback, verdict, check artifacts and digest, changes.patch, summary
+  iterations/NNN/      # per-iteration archive: feedback, verdict, check artifacts and digest, changes.patch, holdout.log, summary
     tester/            # iteration 1 with --tester on: a copy of each file the tester wrote (name + .archived)
 ```
 
@@ -1433,6 +1501,10 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   `tester_passed_early`, and says so in `comparison.tester_passed_early`. The
   run's `summary.json` and its `comparison` carry `tester_cost_usd` beside the
   other two seats' costs.
+- **The holdout.** With `--holdout`, each scored iteration's `summary.json`
+  records `holdout` and keeps its raw output beside it as `holdout.log`, and
+  the run's `comparison` carries `holdout_trajectory` and `holdout_final`
+  ([The hidden holdout](#the-hidden-holdout)).
 - **Older runs.** An older volley kept the same files in the workspace's
   `.volley/`. `volley resume` still finds such a run there, and resumes it in
   place once you pass `--trust-config`, since an older volley signed nothing
