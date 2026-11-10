@@ -241,6 +241,12 @@ describe('acp_base_config', () => {
     );
   });
 
+  it('refuses a critic prefilter, which its command line never offers, from an embedder too', () => {
+    expect(() => acp_base_config({ ...seats, critic_prefilter: 'qwen3:8b' }, env)).toThrow(
+      'volley acp refuses critic_prefilter: the editor shows the critic\'s verdict each round',
+    );
+  });
+
   it('refuses a claude_cli tester at startup, by flag or by VOLLEY_TESTER', () => {
     const claude_critic = { ...seats, critic_provider: 'claude_cli', critic_model: 'sonnet' } as const;
     expect(() => acp_base_config({ ...claude_critic, tester: 'on' }, env)).toThrow(

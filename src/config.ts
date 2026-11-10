@@ -525,8 +525,9 @@ function refuse_unready_tester(
 const PREFILTER_FLAG = '--critic-prefilter (critic_prefilter)';
 
 /** `--critic-prefilter` (`critic_prefilter`): a model on the critic's
- * provider, or `model@effort`. Unset, null or `off` is no prefilter. Its
- * effort is its own, never the critic's, and none passes no effort. A bare
+ * provider, or `model@effort`. Unset, null or `off`, in any case, is no
+ * prefilter. Its effort is its own, never the critic's, and none passes no
+ * effort. A bare
  * effort (`high`, `none`, or one in another case) is refused rather than read
  * as a model of that name, which would fail only at the first green check,
  * after a build had spent (P1). */
@@ -536,9 +537,17 @@ function resolve_critic_prefilter(value: unknown): PrefilterSeat | null {
     throw config_error(`${PREFILTER_FLAG} takes a model or model@effort; got a ${typeof value}`);
   }
   const text = value.trim();
-  if (text === 'off') return null;
+  // `off` reads in any case, as an effort word does, so `Off` never becomes a
+  // model that fails only after a build has spent (P1).
+  if (text.toLowerCase() === 'off') return null;
   const at = text.lastIndexOf('@');
   const model = (at === -1 ? text : text.slice(0, at)).trim();
+  if (model.toLowerCase() === 'off') {
+    throw config_error(
+      `${PREFILTER_FLAG} ${text}: off takes no effort. Write off, or leave it unset, for no ` +
+        "prefilter, or give a model on the critic's provider",
+    );
+  }
   if (model.length === 0) {
     throw config_error(
       `${PREFILTER_FLAG} names no model${at === -1 ? '' : ` before the @ in ${text}`}: ` +

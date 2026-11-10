@@ -251,9 +251,11 @@ always has.
   says `effort_ignored`.
 - **On a local provider** it takes the critic's degradation path: one retry
   after a stream death, then a judgement without tools, marked
-  `critic_degraded` on its own record. `comparison.critic_degraded` reads the
-  critic's records alone. `--dry-run` names the seat and its effort, and on
-  Ollama or LM Studio runs the critic's canary again on the prefilter's model.
+  `critic_degraded` on its own record. `comparison.critic_degraded` counts it
+  where its rejection stood as the iteration's verdict, and not where it
+  approved, since the critic after it decided. `--dry-run` names the seat and
+  its effort, and on Ollama or LM Studio runs the critic's canary again on the
+  prefilter's model.
 - **Its spend** is `prefilter_cost_usd`, apart from `critic_cost_usd`, in the
   run's result, its `summary.json` and its `comparison`, and in the run
   total the cost cap reads. A prefilter that fails as a provider call ends the

@@ -116,8 +116,8 @@ export type ComparisonSummary = {
    * "why not" a non-success status alone cannot give: `budget_exhausted` says the
    * run ran out of iterations, not what it was still missing. */
   unmet_criteria: string[];
-  /** Any iteration's critic verdict was rendered by the tool-less fallback:
-   * the tool-bearing critique kept dying on the provider's stream, so
+  /** Any iteration's standing verdict, the critic's or a prefilter's
+   * rejection, was rendered by the tool-less fallback: the tool-bearing critique kept dying on the provider's stream, so
    * the critic judged without read access — real, but shallower. The run's
    * headline honesty flag, and the "degraded" column the matrix runner
    * reads straight from this block. */
@@ -163,6 +163,7 @@ type IterationArchive = {
   check?: { ran?: boolean; ok?: boolean; failing_slots?: string[] } | null;
   changes?: { gate_edits?: string[] } | null;
   critic?: { critic_degraded?: boolean; degrade_cause?: DegradeCause } | null;
+  prefilter?: { verdict?: unknown; critic_degraded?: boolean; degrade_cause?: DegradeCause } | null;
   unmet_criteria?: string[];
 };
 
@@ -198,20 +199,32 @@ function check_trajectory(archives: IterationArchive[]): CheckTrajectoryPoint[] 
   }));
 }
 
-/** The run degraded if any archived iteration's critic verdict came from the
- * tool-less fallback. Reads the same on-disk archives as the other
- * comparison metrics, so it grows with the run. */
-function any_critic_degraded(archives: IterationArchive[]): boolean {
-  return archives.some((archive) => archive.critic?.critic_degraded === true);
+/** The judgement that stood in an archived iteration: the critic's, or the
+ * prefilter's where it sent the build back and the critic wasn't called. A
+ * prefilter's approval never stands, since the critic after it decides. */
+function standing_judgement(
+  archive: IterationArchive,
+): { critic_degraded?: boolean; degrade_cause?: DegradeCause } | null {
+  if (archive.critic) return archive.critic;
+  return archive.prefilter?.verdict === 'changes_requested' ? archive.prefilter : null;
 }
 
-/** Each distinct reason an archived critic verdict degraded. An archive from
- * before the cause was recorded reads as a stream error, the only way a verdict
+/** The run degraded if any archived iteration's standing verdict, the
+ * critic's or a prefilter's rejection, came from the tool-less fallback.
+ * Reads the same on-disk archives as the other comparison metrics, so it
+ * grows with the run. */
+function any_critic_degraded(archives: IterationArchive[]): boolean {
+  return archives.some((archive) => standing_judgement(archive)?.critic_degraded === true);
+}
+
+/** Each distinct reason a standing verdict degraded. An archive from before
+ * the cause was recorded reads as a stream error, the only way a verdict
  * could degrade then. */
 function critic_degrade_causes(archives: IterationArchive[]): DegradeCause[] {
   const causes = archives
-    .filter((archive) => archive.critic?.critic_degraded === true)
-    .map((archive) => archive.critic?.degrade_cause ?? 'stream_error');
+    .map(standing_judgement)
+    .filter((judgement) => judgement?.critic_degraded === true)
+    .map((judgement) => judgement?.degrade_cause ?? 'stream_error');
   return [...new Set(causes)];
 }
 

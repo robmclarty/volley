@@ -1765,7 +1765,9 @@ describe('resolve_config: the critic prefilter', () => {
     const { workspace, cleanup } = temp_workspace();
     try {
       expect(resolve_config(base(workspace), { env: {} }).critic_prefilter).toBeNull();
-      expect(resolve_config({ ...base(workspace), critic_prefilter: 'off' }, { env: {} }).critic_prefilter).toBeNull();
+      for (const off of ['off', 'Off', ' OFF ']) {
+        expect(resolve_config({ ...base(workspace), critic_prefilter: off }, { env: {} }).critic_prefilter).toBeNull();
+      }
     } finally {
       cleanup();
     }
@@ -1802,6 +1804,8 @@ describe('resolve_config: the critic prefilter', () => {
         ['None', '--critic-prefilter (critic_prefilter) None is an effort, not a model'],
         ['haiku@fast', 'the effort after the @ takes low, medium, high, xhigh, max; got: fast'],
         ['haiku@none', 'got: none; leave the @ off to pass no effort'],
+        ['off@low', '--critic-prefilter (critic_prefilter) off@low: off takes no effort'],
+        ['Off@high', '--critic-prefilter (critic_prefilter) Off@high: off takes no effort'],
         [3, '--critic-prefilter (critic_prefilter) takes a model or model@effort; got a number'],
       ];
       for (const [critic_prefilter, message] of refused) {

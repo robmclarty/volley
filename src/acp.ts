@@ -114,6 +114,14 @@ function refuse_unservable(raw: AcpFlags): void {
         'hidden there. Score runs with volley run --holdout',
     );
   }
+  // Nor does it offer --critic-prefilter: a round the prefilter sent back
+  // would show the editor no verdict.
+  if (raw.critic_prefilter !== undefined && raw.critic_prefilter !== null) {
+    throw config_error(
+      "volley acp refuses critic_prefilter: the editor shows the critic's verdict each round, and " +
+        'a round the prefilter sent back would show none. Try it with volley run --critic-prefilter',
+    );
+  }
   const missing = REQUIRED_SEAT_FLAGS.filter(([field]) => is_blank(raw[field])).map(
     ([, flag]) => flag,
   );

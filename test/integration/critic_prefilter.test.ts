@@ -376,8 +376,45 @@ describe('the critic prefilter', () => {
         retry_cause_kind: 'network',
         effort_ignored: true,
       });
-      // The critic after it ran in full, and isn't marked.
+      // The critic after it ran in full, and isn't marked; nor is the run,
+      // since the degraded approval never stood.
       expect(archived(workspace, 1)['critic']).not.toHaveProperty('critic_degraded');
+      expect(run_summary(workspace).comparison).toMatchObject({
+        critic_degraded: false,
+        critic_degrade_causes: [],
+      });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('marks the run degraded when a degraded rejection of its stood as the verdict', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const config = prefilter_config(workspace, {
+        critic_provider: 'ollama',
+        critic_model: 'qwen3:32b',
+        critic_prefilter: { model: PREFILTER, effort: null },
+        max_iterations: 1,
+      });
+      const engine = mock_engine((call) => {
+        if (seat(call) === 'builder') return builds(workspace);
+        if (seat(call) === 'prefilter') {
+          return (call.opts.tools ?? []).length > 0
+            ? { content: null, error: new provider_error('stream interrupted', { cause_kind: 'network' }) }
+            : { ...reject_reply('judged without tools'), cost_usd: 0 };
+        }
+        return { ...approve_reply(), cost_usd: 0 };
+      });
+      const result = await run(config, engine);
+      expect(result.status).toBe('budget_exhausted');
+      expect(engine.calls.some((c) => seat(c) === 'critic')).toBe(false);
+      expect(archived(workspace, 1)['critic']).toBeNull();
+      expect(run_summary(workspace).comparison).toMatchObject({
+        final_verdict: 'changes_requested',
+        critic_degraded: true,
+        critic_degrade_causes: ['stream_error'],
+      });
     } finally {
       cleanup();
     }
