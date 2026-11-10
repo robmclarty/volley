@@ -1911,6 +1911,41 @@ describe('resolve_config: lean seats', () => {
     }
   });
 
+  it('keeps a lean run with a prefilter both lean and prefiltered across a resume', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const both = resolve_config(
+        { ...base(workspace), lean_seats: true, critic_prefilter: 'haiku@low' },
+        { run_id: 'both-run', state_dir: null, env: {} },
+      );
+      initialize_run_state(both);
+      write_resolved_config(both);
+      const restored = resolve_config(load_resume_state(workspace, 'both-run').raw_config, {
+        run_id: 'both-run',
+        state_dir: null,
+        env: {},
+      });
+      expect(restored.lean_seats).toBe(true);
+      expect(restored.critic_prefilter).toEqual({ model: 'haiku', effort: 'low' });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('still refuses a prefilter to a lean critique, before any spend', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      expect(() =>
+        resolve_config(
+          { ...base(workspace), lean_seats: true, critic_prefilter: 'haiku' },
+          { mode: 'critique', env: {} },
+        ),
+      ).toThrow('volley critique refuses --critic-prefilter (critic_prefilter)');
+    } finally {
+      cleanup();
+    }
+  });
+
   it('refuses a value that is not true or false', () => {
     const { workspace, cleanup } = temp_workspace();
     try {
