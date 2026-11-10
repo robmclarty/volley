@@ -472,8 +472,9 @@ statuses, verdicts, failing slots, unmet criteria, gate edits — is in the
 `--json` aggregate and in `matrix.json`.
 
 A run that does not converge is a *result*, shown in the table; the sweep exits
-0 as long as every attempt produced a summary, and nonzero only when one
-produced none at all (`status: broke`).
+0 as long as every attempt produced a summary, and nonzero when one produced
+none at all (`status: broke`) or when a stop file ended the sweep early (see
+[Arms](#arms)).
 
 #### Arms
 
@@ -496,14 +497,21 @@ pairings run after the arms.
 
 `task` is a short name, and each arm's key is its name: letters, digits, `-` and
 `_`, starting with a letter or digit, and not all digits (a JSON parser would
-list `"7"` before the file's other names). An arm takes any setting a config
-file takes, in the config file's snake_case keys, and its value replaces the
-base's; `null` clears a setting the base made. The settings every run shares
+list `"7"` before the file's other names). `stop` and `matrix` are refused in any
+case, since the sweep keeps a `STOP` file and a `matrix.json` beside the arms'
+folders. An arm takes any setting a config file takes, in the config file's
+snake_case keys, and its value replaces the base's; `null` clears a setting the
+base made, leaving it to its default. A value of the wrong kind is refused, so
+`"fail_on_gate_edit": "false"` or an empty `builder_model` fails the sweep at the
+start rather than turning a setting on or failing later in a seat. The settings every run shares
 can't differ by arm: `workspace`, `state_dir`, `worktree`, `discard_worktree`,
 `dry_run`, `json`, `verbose`, `quiet` and `show_thinking`. Arms run in the
 file's order. The file's names and shape are checked, and every arm's config is
 resolved once, before the first run, so an arm that can't run fails the sweep at
-the start and names itself, and nothing has been spent.
+the start and names itself, and nothing has been spent. Each arm is also warned
+about as a single run would be (an unsandboxed builder, a flat effort ladder), so
+an arm that turns one on is not silent; a warning the base config already gave
+isn't repeated.
 
 **Order and ids.** With arms, runs go repeat by repeat across the arms (repeat 1
 of every arm, then repeat 2), so the time of day and the provider's rate limits
@@ -519,8 +527,15 @@ So a stopped sweep resumes from where it stopped, and running a finished sweep
 again, with no `--shard`, only prints the whole table. A state directory for a
 run id that is unfinished is moved aside, never deleted, to `<run id>.void-N`
 under the state root before that run starts again. Finished runs are found under
-the state root (`--state-dir`, or the default root), which every process on the
-machine shares unless you point them at different ones.
+the state root, which is the base config's `state_dir`, else the default root,
+and which every process on the machine shares unless you point them at
+different ones. A finished run is found by its id alone, so before the first run
+the sweep checks the models its `config.json` recorded against the ones the arm
+now resolves to, and refuses on a mismatch rather than count the old result
+under the new arm: give an edited arms file a new `task` name. Only the models
+are compared, so a change to another setting also needs a new task name. A
+finished summary written by a volley that predates the holdout fields is treated
+as unfinished and run again.
 
 **Sharing a sweep.** `--shard i/n` makes every nth run of the sweep's
 enumeration: the run at position `j`, counted from 0 in the order above, belongs
@@ -543,7 +558,11 @@ are printed only where the sweep fixes ids, which is with `--arms`.
 **Where it writes.** With `--arms`, or whenever the base config or an arm sets
 `holdout`, the sweep writes under the state root, not the workspace:
 `<state root>/matrix/<task>/` (`<state root>/matrix/sweep/` for a holdout sweep
-without arms). Each run's summary is copied to `<arm>/run-NN/summary.json`
+without arms), with the task name lowercased as the run ids are. A sweep that
+carries a holdout refuses a state root inside the workspace, and an arms file
+inside the workspace when an arm in it sets a holdout command, since a seat's
+shell could read either; set `state_dir` outside the workspace and keep the arms
+file elsewhere. Each run's summary is copied to `<arm>/run-NN/summary.json`
 there and the aggregate to `matrix.json`, or, under `--shard`,
 `matrix.shard-<i>-of-<n>.json`. The summaries carry the hidden holdout's results,
 and a seat's shell can read the workspace, so they aren't kept in it. A plain

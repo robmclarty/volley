@@ -636,9 +636,20 @@ async function main(argv: string[]): Promise<number> {
       // output. Matches what `default_run_combo` resolves per seat.
       const base_config = resolve_config({ ...merged, worktree: true, discard_worktree: true });
       const renderer = make_renderer(base_config, '<run id>');
-      warn_api_key_meter(base_config, renderer);
-      warn_unsandboxed_builder(base_config, renderer);
-      warn_flat_ladder(base_config, renderer);
+      // An arm can turn on what the base did not (an unsandboxed builder, a
+      // flat ladder), so each arm is warned about on its own resolved config;
+      // a warning the base already gave is not repeated. The base is warned
+      // about first, through the same filter.
+      const given = new Set<string>();
+      const once = (text: string): void => {
+        if (given.has(text)) return;
+        given.add(text);
+        renderer.warn(text);
+      };
+      const arm_renderer: Renderer = { ...renderer, warn: once };
+      for (const check of [warn_api_key_meter, warn_unsandboxed_builder, warn_flat_ladder]) {
+        check(base_config, arm_renderer);
+      }
       const outcome = await run_matrix({
         base: merged,
         builders,
@@ -649,7 +660,17 @@ async function main(argv: string[]): Promise<number> {
         state_root: base_config.state_dir ?? default_state_root(process.env),
         renderer,
         repeat,
-        ...(arms !== undefined ? { arms } : {}),
+        ...(arms !== undefined ? { arms, arms_path: resolve(String(flags.arms)) } : {}),
+        ...(arms !== undefined
+          ? {
+              on_arm_resolved: (_arm: string, config: VolleyConfig): void => {
+                const resolved = resolve_config({ ...config, worktree: true, discard_worktree: true });
+                for (const check of [warn_api_key_meter, warn_unsandboxed_builder, warn_flat_ladder]) {
+                  check(resolved, arm_renderer);
+                }
+              },
+            }
+          : {}),
         ...(shard !== null ? { shard } : {}),
       });
       if (base_config.json) {

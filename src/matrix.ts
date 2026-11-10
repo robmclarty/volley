@@ -52,7 +52,7 @@ import { build_run_summary } from './summary.js';
 import type { HoldoutPoint, RunSummary } from './summary.js';
 import { config_error } from './types.js';
 import type { DegradeCause, ResolvedConfig, RunStatus, Verdict, VolleyConfig } from './types.js';
-import { default_state_root, RUN_ID_PATTERN, state_path } from './workspace.js';
+import { default_state_root, RUN_ID_PATTERN, state_path, state_root_within } from './workspace.js';
 
 /** The sweep's nonzero exit: at least one attempt produced no summary at all.
  * Distinct from an attempt that merely did not converge — that is still a
@@ -218,6 +218,12 @@ export type RunMatrixOptions = {
   state_root?: string;
   /** Resolves a run's config up front; defaults to `resolve_config`. */
   resolve_run?: RunResolver;
+  /** The arms file's path, so a sweep whose arms carry a holdout command can
+   * refuse an arms file kept inside the workspace, where a seat could read it. */
+  arms_path?: string;
+  /** Called once for each arm after its config resolved, so the caller can warn
+   * about what that arm turns on (an unsandboxed builder, a flat ladder). */
+  on_arm_resolved?: (arm: string, config: VolleyConfig) => void;
   /** Where the run markers and the stop notice go; defaults to stderr, which
    * `--json` leaves open for humans. */
   log?: (line: string) => void;
@@ -247,49 +253,80 @@ export function parse_repeat(value: number | string | undefined): number {
   return repeat;
 }
 
-/** Every setting a config file takes. Typed against `VolleyConfig`, so a new
- * setting fails to compile here until an arm is told whether it may name it. */
-const VOLLEY_CONFIG_KEYS: Readonly<Record<keyof VolleyConfig, true>> = {
-  prompt: true,
-  workspace: true,
-  criteria: true,
-  check: true,
-  builder_model: true,
-  builder_provider: true,
-  builder_url: true,
-  builder_max_steps: true,
-  builder_max_tool_calls: true,
-  builder_max_output_tokens: true,
-  builder_trim_history: true,
-  effort_ladder: true,
-  ladder: true,
-  allow_unsandboxed_builder: true,
-  critic_model: true,
-  critic_provider: true,
-  critic_url: true,
-  critic_effort: true,
-  tester: true,
-  tester_model: true,
-  critic_prefilter: true,
-  lean_seats: true,
-  holdout: true,
-  builder_permission_mode: true,
-  critic: true,
-  max_iterations: true,
-  max_cost_usd: true,
-  git_checkpoints: true,
-  worktree: true,
-  discard_worktree: true,
-  gate_paths: true,
-  fail_on_gate_edit: true,
-  sandbox_image: true,
-  state_dir: true,
-  verbose: true,
-  quiet: true,
-  json: true,
-  show_thinking: true,
-  dry_run: true,
+/** The kind of value each setting takes. */
+type SettingKind = 'string' | 'number' | 'boolean' | 'strings';
+
+/** Every setting a config file takes, with the kind of value it takes. Typed
+ * against `VolleyConfig`, so a new setting fails to compile here until an arm
+ * is told whether it may name it. The kind is checked in the arms file because
+ * a boolean written as the string "false" is truthy to the code that reads it,
+ * and would flip the arm's treatment without a word. */
+const VOLLEY_CONFIG_KEYS: Readonly<Record<keyof VolleyConfig, SettingKind>> = {
+  prompt: 'string',
+  workspace: 'string',
+  criteria: 'string',
+  check: 'string',
+  builder_model: 'string',
+  builder_provider: 'string',
+  builder_url: 'string',
+  builder_max_steps: 'number',
+  builder_max_tool_calls: 'number',
+  builder_max_output_tokens: 'number',
+  builder_trim_history: 'number',
+  effort_ladder: 'strings',
+  ladder: 'strings',
+  allow_unsandboxed_builder: 'boolean',
+  critic_model: 'string',
+  critic_provider: 'string',
+  critic_url: 'string',
+  critic_effort: 'string',
+  tester: 'string',
+  tester_model: 'string',
+  critic_prefilter: 'string',
+  lean_seats: 'boolean',
+  holdout: 'string',
+  builder_permission_mode: 'string',
+  critic: 'string',
+  max_iterations: 'number',
+  max_cost_usd: 'number',
+  git_checkpoints: 'boolean',
+  worktree: 'boolean',
+  discard_worktree: 'boolean',
+  gate_paths: 'strings',
+  fail_on_gate_edit: 'boolean',
+  sandbox_image: 'string',
+  state_dir: 'string',
+  verbose: 'boolean',
+  quiet: 'boolean',
+  json: 'boolean',
+  show_thinking: 'boolean',
+  dry_run: 'boolean',
 };
+
+function setting_matches(kind: SettingKind, value: unknown): boolean {
+  switch (kind) {
+    case 'string':
+      return typeof value === 'string' && value.trim().length > 0;
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value);
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'strings':
+      return Array.isArray(value) && value.every((item) => typeof item === 'string' && item.length > 0);
+  }
+}
+
+const KIND_NOUNS: Readonly<Record<SettingKind, string>> = {
+  string: 'a non-empty string',
+  number: 'a number',
+  boolean: 'true or false (not a string)',
+  strings: 'a list of non-empty strings',
+};
+
+/** Arm names that would collide with a file the sweep keeps beside the arms'
+ * folders (`STOP`, `matrix.json`), compared without case since the folders may
+ * sit on a case-insensitive disk. */
+const RESERVED_ARM_NAMES: readonly string[] = ['stop', 'matrix'];
 
 /** What the whole sweep shares, so no arm may differ on it: the workspace and
  * state root every run is found by, the throw-away worktree the sweep forces,
@@ -323,12 +360,18 @@ function parse_arm(name: string, value: unknown, source: string): MatrixArm {
       `${source}: arm name "${name}" is all digits, which a JSON parser lists first whatever the file's order: add a letter, such as "A${name}"`,
     );
   }
+  if (RESERVED_ARM_NAMES.includes(name.toLowerCase())) {
+    throw config_error(
+      `${source}: arm name "${name}" is kept for the sweep's own files (the STOP file and matrix.json): rename it, such as "${name}_arm"`,
+    );
+  }
   if (!is_plain_object(value)) {
     throw config_error(`${source}: arm "${name}" must be an object of config settings`);
   }
   const overlay: Record<string, unknown> = {};
   for (const [key, setting] of Object.entries(value)) {
-    if (!Object.hasOwn(VOLLEY_CONFIG_KEYS, key)) {
+    const kind = Object.hasOwn(VOLLEY_CONFIG_KEYS, key) ? VOLLEY_CONFIG_KEYS[key as keyof VolleyConfig] : null;
+    if (kind === null) {
       throw config_error(
         `${source}: arm "${name}" names an unknown setting "${key}": use a config file's snake_case keys, such as builder_model`,
       );
@@ -338,8 +381,19 @@ function parse_arm(name: string, value: unknown, source: string): MatrixArm {
         `${source}: arm "${name}" sets ${key}, which the whole sweep shares: set it in the base config or on the command line`,
       );
     }
-    // A null clears what the base set; it isn't a value of its own.
-    if (setting !== null) overlay[key] = setting;
+    // A null clears what the base set. It is kept as `undefined`, which laid
+    // over the base replaces its value and leaves the setting to its default;
+    // leaving the key out would let the base's value through.
+    if (setting === null) {
+      overlay[key] = undefined;
+      continue;
+    }
+    if (!setting_matches(kind, setting)) {
+      throw config_error(
+        `${source}: arm "${name}" sets ${key} to ${JSON.stringify(setting)}, which must be ${KIND_NOUNS[kind]}`,
+      );
+    }
+    overlay[key] = setting;
   }
   return { name, overlay: overlay as Partial<VolleyConfig> };
 }
@@ -742,7 +796,36 @@ function finished_summary(state_root: string, run_id: string): RunSummary | null
   if (typeof completed_at !== 'string' || completed_at.length === 0) return null;
   if (status === undefined || status === 'interrupted' || status === 'error') return null;
   if (typeof comparison !== 'object' || comparison === null) return null;
+  // A summary from a volley that predates the holdout fields can't be read for
+  // them, so it is not a result this sweep can use: that run is run again.
+  if (!Array.isArray(comparison.holdout_trajectory) || comparison.holdout_final === undefined) return null;
   return summary as RunSummary;
+}
+
+/** Refuse to count a finished run under a seat it was not run with. A run is
+ * found by its id alone, so an arm edited since, or another arms file sharing
+ * the task name, would otherwise have its old results read back as the new
+ * treatment. The run's `config.json` records the models it resolved; a missing
+ * or unreadable one is let through, since there is nothing to compare. Only the
+ * models are compared, so a change to any other setting needs a new task name. */
+function check_finished_matches(state_root: string, run: PlannedRun): void {
+  const { run_id, row } = run;
+  if (run_id === null || finished_summary(state_root, run_id) === null) return;
+  const path = join(state_root, run_id, 'config.json');
+  if (!existsSync(path)) return;
+  let recorded: { builder_model?: unknown; critic_model?: unknown };
+  try {
+    recorded = JSON.parse(readFileSync(path, 'utf8')) as typeof recorded;
+  } catch {
+    return;
+  }
+  const { builder, critic } = row.combo;
+  if (recorded.builder_model === builder && recorded.critic_model === critic) return;
+  throw config_error(
+    `${run_id} already finished with builder ${String(recorded.builder_model)} and critic ${String(recorded.critic_model)}, ` +
+      `but "${row.key}" now resolves to builder ${builder} and critic ${critic}: its old result would be counted as the new arm's. ` +
+      `Use a new task name for the changed arms file, or move ${join(state_root, run_id)} aside`,
+  );
 }
 
 /** Move a run's unfinished state directory aside to `<run id>.void-N` under the
@@ -829,6 +912,7 @@ function plan_sweep(options: RunMatrixOptions, repeat: number): SweepPlan {
           const config: VolleyConfig = { ...base, ...arm.overlay };
           const first_id = matrix_run_id(arms.task, arm.name, 1);
           const resolved = resolve_up_front(resolve_run, `arm "${arm.name}"`, config, first_id);
+          options.on_arm_resolved?.(arm.name, config);
           return {
             key: arm.name,
             combo: { builder: resolved.builder_model, critic: resolved.critic_model },
@@ -860,10 +944,25 @@ function plan_sweep(options: RunMatrixOptions, repeat: number): SweepPlan {
     }
   }
 
-  const holdout = arms !== undefined || sets_holdout(base) || rows.some((row) => sets_holdout(row.config));
+  const carries_holdout = sets_holdout(base) || rows.some((row) => sets_holdout(row.config));
+  const holdout = arms !== undefined || carries_holdout;
   // Holdout results are for the operator alone, and a seat's shell can read the
-  // workspace, so a sweep that carries them is written under the state root.
-  const out_dir = holdout ? join(state_root, 'matrix', task ?? 'sweep') : options.matrix_dir;
+  // workspace, so a sweep that carries them is written under the state root,
+  // and that root has to be outside the workspace for that to mean anything.
+  // The task name is folded because run ids are, so two spellings of one task
+  // share one folder as they share their runs.
+  const out_dir = holdout ? join(state_root, 'matrix', (task ?? 'sweep').toLowerCase()) : options.matrix_dir;
+  if (carries_holdout && state_root_within(base.workspace, state_root) !== null) {
+    throw config_error(
+      `the sweep carries a holdout, but its state root ${state_root} sits inside the workspace ${base.workspace}, where a seat's shell could read the results: set state_dir to a path outside the workspace`,
+    );
+  }
+  const arms_with_holdout = arms?.arms.some((arm) => sets_holdout(arm.overlay as VolleyConfig)) ?? false;
+  if (arms_with_holdout && options.arms_path !== undefined && state_root_within(base.workspace, options.arms_path) !== null) {
+    throw config_error(
+      `an arm sets a holdout command, but the arms file ${options.arms_path} sits inside the workspace ${base.workspace}, where a seat's shell could read it: keep the arms file outside the workspace`,
+    );
+  }
   return { rows, task, shape: { arms: arms !== undefined, holdout }, out_dir, state_root };
 }
 
@@ -890,6 +989,8 @@ export async function run_matrix(options: RunMatrixOptions): Promise<MatrixOutco
       `${String(rows.length * repeat)} run(s), serially` +
       (shard === null ? '' : `; shard ${String(shard.index)}/${String(shard.of)} makes ${String(runs.length)}`),
   );
+
+  for (const run of runs) check_finished_matches(state_root, run);
 
   const attempts_by_row = new Map<SweepRow, MatrixAttempt[]>(rows.map((row) => [row, []]));
   const stop_path = join(out_dir, 'STOP');

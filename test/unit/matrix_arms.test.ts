@@ -47,10 +47,32 @@ describe('parse_arms', () => {
     expect(parsed.arms[1]?.overlay).toEqual({ builder_model: 'haiku', tester: 'on' });
   });
 
-  it('lets a null clear what the base set', () => {
+  it('keeps a null as an explicit clear, which laid over the base replaces its value', () => {
     const parsed = parse_arms('{"task":"t","arms":{"A":{"critic_url":null,"builder_model":"x"}}}');
-    expect(parsed.arms[0]?.overlay).toEqual({ builder_model: 'x' });
+    const overlay = parsed.arms[0]?.overlay ?? {};
+    expect(Object.hasOwn(overlay, 'critic_url')).toBe(true);
+    expect({ ...base_config, critic_url: 'http://base', ...overlay }.critic_url).toBeUndefined();
   });
+
+  it.each([
+    ['fail_on_gate_edit', '"false"', /fail_on_gate_edit to "false", which must be true or false/],
+    ['git_checkpoints', '"no"', /git_checkpoints to "no"/],
+    ['lean_seats', '1', /lean_seats to 1/],
+    ['builder_model', '42', /builder_model to 42, which must be a non-empty string/],
+    ['critic_model', '""', /critic_model to "", which must be a non-empty string/],
+    ['max_iterations', '"3"', /max_iterations to "3", which must be a number/],
+    ['ladder', '"haiku"', /ladder to "haiku", which must be a list/],
+    ['gate_paths', '[1]', /gate_paths to \[1\], which must be a list/],
+  ])('refuses %s set to the wrong kind of value before any run', (key, value, message) => {
+    expect(() => parse_arms(`{"task":"t","arms":{"A":{"${key}":${value}}}}`)).toThrow(message);
+  });
+
+  it.each(['stop', 'STOP', 'Stop', 'matrix', 'Matrix'])(
+    'refuses the arm name %s, which would collide with a file the sweep keeps',
+    (name) => {
+      expect(() => parse_arms(`{"task":"t","arms":{"${name}":{}}}`)).toThrow(/kept for the sweep's own files/);
+    },
+  );
 
   it('accepts the settings other lanes build, so an arm can name them', () => {
     const parsed = parse_arms(
@@ -144,7 +166,7 @@ describe('run_matrix with arms', () => {
     };
   }
 
-  const out_dir = (): string => join(state_root, 'matrix', 'T1');
+  const out_dir = (): string => join(state_root, 'matrix', 't1');
 
   function read_document(name: string): MatrixDocument {
     return JSON.parse(readFileSync(join(out_dir(), name), 'utf8')) as MatrixDocument;
@@ -206,6 +228,88 @@ describe('run_matrix with arms', () => {
     ).rejects.toThrow(/would name two runs/);
   });
 
+  it('hands a run the config with the arm\'s null clears applied, not the base\'s value', async () => {
+    const seen: VolleyConfig[] = [];
+    const run_combo: ComboRunner = async (config) => {
+      seen.push(config);
+      return arm_summary({});
+    };
+    await run_matrix(
+      options({
+        base: { ...base_config, tester: 'on', critic_url: 'http://base' },
+        arms: parse_arms('{"task":"T1","arms":{"A":{"tester":null,"critic_url":null},"B":{}}}'),
+        run_combo,
+      }),
+    );
+    expect(seen[0]?.tester).toBeUndefined();
+    expect(seen[0]?.critic_url).toBeUndefined();
+    expect(JSON.stringify(seen[0])).not.toContain('http://base');
+    expect(seen[1]).toMatchObject({ tester: 'on', critic_url: 'http://base' });
+  });
+
+  it('tells the caller about each arm after it resolved', async () => {
+    const told: string[] = [];
+    await run_matrix(
+      options({
+        run_combo: async () => arm_summary({}),
+        on_arm_resolved: (arm, config) => told.push(`${arm}:${String(config.tester)}`),
+      }),
+    );
+    expect(told).toEqual(['C0:undefined', 'A1:on', 'A2:undefined']);
+  });
+
+  it('keeps the results out of a workspace that holds the state root, when a holdout is set', async () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'volley-arms-inside-'));
+    try {
+      const inside = join(workspace, '.state');
+      await expect(
+        run_matrix(
+          options({
+            base: { ...base_config, workspace, holdout: 'node h.mjs' },
+            state_root: inside,
+            run_combo: async () => arm_summary({}),
+          }),
+        ),
+      ).rejects.toThrow(/state root .* sits inside the workspace/);
+      expect(existsSync(inside)).toBe(false);
+      // No holdout, nothing hidden to protect.
+      await run_matrix(
+        options({ base: { ...base_config, workspace }, state_root: inside, run_combo: async () => arm_summary({}) }),
+      );
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps an arms file with a holdout command out of the workspace', async () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'volley-arms-file-'));
+    try {
+      const arms = parse_arms('{"task":"T1","arms":{"A":{"holdout":"node h.mjs"}}}');
+      const base = { ...base_config, workspace };
+      const run_combo: ComboRunner = async () => arm_summary({});
+      await expect(
+        run_matrix(options({ base, arms, arms_path: join(workspace, 'arms.json'), run_combo })),
+      ).rejects.toThrow(/arms file .* sits inside the workspace/);
+      await run_matrix(options({ base, arms, arms_path: join(tmpdir(), 'arms.json'), run_combo }));
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('shares one folder between two spellings of a task, as they share their run ids', async () => {
+    await run_matrix(
+      options({ arms: parse_arms('{"task":"T1","arms":{"A":{}}}'), run_combo: async () => arm_summary({}) }),
+    );
+    expect(existsSync(join(state_root, 'matrix', 't1', 'A', 'run-01', 'summary.json'))).toBe(true);
+    expect(readdirSync(join(state_root, 'matrix'))).toEqual(['t1']);
+  });
+
+  describe('an arm named like a file the sweep keeps', () => {
+    it('cannot stop its own sweep, because it cannot be named', () => {
+      expect(() => parse_arms('{"task":"t","arms":{"stop":{},"B":{}}}')).toThrow(/arm name "stop"/);
+    });
+  });
+
   describe('shards', () => {
     it('takes every nth run of the enumeration, run j going to shard (j mod n) + 1', async () => {
       const seen: string[] = [];
@@ -261,6 +365,44 @@ describe('run_matrix with arms', () => {
       const c0 = outcome.rows[0];
       expect(c0?.attempts[0]).toMatchObject({ skipped: true, iterations_to_converge: 4, total_cost_usd: 1.5 });
       expect(existsSync(join(out_dir(), 'C0', 'run-01', 'summary.json'))).toBe(true);
+    });
+
+    it('treats a finished summary without the holdout fields as unfinished, not a crash', async () => {
+      const { holdout_trajectory: _t, holdout_final: _f, ...comparison } = arm_summary({}).comparison;
+      const dir = plant('t1-c0-r01', { ...arm_summary({ run_id: 't1-c0-r01' }), comparison });
+      const ran: string[] = [];
+      const run_combo: ComboRunner = async (_c, _combo, _r, _a, run_id) => {
+        ran.push(run_id ?? '');
+        return arm_summary({});
+      };
+      await run_matrix(options({ run_combo }));
+      expect(ran).toContain('t1-c0-r01');
+      expect(existsSync(`${dir}.void-1`)).toBe(true);
+    });
+
+    describe('when the arm has changed since the finished run', () => {
+      function plant_config(dir: string, builder_model: string, critic_model: string): void {
+        writeFileSync(join(dir, 'config.json'), JSON.stringify({ builder_model, critic_model }));
+      }
+
+      it('refuses to count the old result as the new arm\'s, before any run', async () => {
+        plant_config(plant('t1-c0-r01', arm_summary({ run_id: 't1-c0-r01' })), 'opus', 'sonnet');
+        let ran = 0;
+        const run_combo: ComboRunner = async () => {
+          ran += 1;
+          return arm_summary({});
+        };
+        await expect(run_matrix(options({ run_combo }))).rejects.toThrow(
+          /t1-c0-r01 already finished with builder opus and critic sonnet, but "C0" now resolves to builder sonnet and critic sonnet/,
+        );
+        expect(ran).toBe(0);
+      });
+
+      it('reads it back when the models are the arm\'s', async () => {
+        plant_config(plant('t1-c0-r01', arm_summary({ run_id: 't1-c0-r01' })), 'sonnet', 'sonnet');
+        const outcome = await run_matrix(options({ run_combo: async () => arm_summary({}) }));
+        expect(outcome.rows[0]?.attempts[0]?.skipped).toBe(true);
+      });
     });
 
     it('reruns a finished sweep as nothing but its table', async () => {
