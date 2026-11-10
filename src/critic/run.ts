@@ -27,6 +27,7 @@ import type {
 import {
   CRITIC_ALLOWED_TOOLS,
   CRITIC_DISALLOWED_TOOLS,
+  lean_seat_call,
   settings_args,
 } from '../claude_cli_permissions.js';
 import { ignores_effort } from '../config.js';
@@ -340,15 +341,17 @@ function critic_call_config(deps: CriticDeps) {
 }
 
 /** Rung 1's leaf: the critic with its read tools (or the CLI's read-only
- * allowlist). A prefilter's is `prefilter_tools`, under the same tools and
- * list. */
+ * allowlist), in the lean session under `--lean-seats`. A prefilter's is
+ * `prefilter_tools`, under the same tools and list. */
 export function make_critic_tools_step(deps: CriticDeps): CriticCall {
-  return model_call({
-    ...critic_call_config(deps),
-    id: `${deps.seat ?? 'critic'}_tools`,
-    description: 'model call with read-only workspace tools',
-    ...critic_tool_options(deps.config, deps.tools),
-  });
+  return model_call(
+    lean_seat_call('critic', deps.config.lean_seats, {
+      ...critic_call_config(deps),
+      id: `${deps.seat ?? 'critic'}_tools`,
+      description: 'model call with read-only workspace tools',
+      ...critic_tool_options(deps.config, deps.tools),
+    }),
+  );
 }
 
 /** Rung 2's leaf: the same critic with no tools at all, so nothing enters

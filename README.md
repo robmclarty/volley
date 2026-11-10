@@ -467,6 +467,51 @@ block needs Claude Code 2.1.314 and the read block 2.1.257; `--dry-run` names
 the version and warns when it is older. `Bash` is not confined: a builder's
 commands can reach anything you can.
 
+### Lean seats
+
+A `claude_cli` seat's session starts with far more than its job needs. On a
+no-op prompt, today's critic writes about 18,000 tokens to the prompt cache
+before it does anything. Most of that is definitions of tools it never calls
+(subagents, skills, scheduling, web search, messaging), plus Claude Code's own
+system prompt. `--lean-seats` (`lean_seats`) runs the critic and the tester in
+a smaller session. It adds three things to each seat's argv:
+
+- `--tools` with the seat's exact list: `Read,Grep,Glob` for the critic, plus
+  `Edit,Write` for the tester. The critic still holds no write tool and no
+  shell, and neither seat gets `Bash`.
+- `--strict-mcp-config --mcp-config '{"mcpServers":{}}'`, so no MCP server joins
+  the session, the claude.ai connectors on your login included.
+- `--system-prompt` in place of `--append-system-prompt`: volley's seat prompt
+  becomes the whole system prompt.
+
+Everything else stays as it was: the seat's allow rules, its deny list, the
+`--settings` blocks, `--json-schema` and `--setting-sources project,local`, so
+the workspace's `CLAUDE.md` still reaches it. The builder's session is never
+changed.
+
+Measured on Claude Code 2.1.316 with sonnet, against the argv volley builds, a
+lean critic's no-op session wrote 4,191 cache tokens where today's wrote 18,227
+(77% fewer). A lean tester's wrote 4,344 where today's wrote 18,376 (76%
+fewer). The saving is about 14,000 tokens a session whatever the prompt, so on
+a real review it is a smaller share: about half to two thirds of a 21,000 to
+29,000 token session. It wasn't measured on opus. The full record is in
+`research/lean-seats-measurement.md`.
+
+What a lean seat gives up:
+
+- **Claude Code's own system prompt**: its general guidance on working in a
+  codebase and using its tools. The seat still sees the working directory
+  and its environment, and it still answers the schema. Whether reviews or
+  tests get worse without that guidance hasn't been measured yet. It is off
+  by default for that reason.
+- **The tools it never used**: subagents (`Task`), skills, web fetch and web
+  search, and the rest.
+
+Only a `claude_cli` seat has this session. The critic and the tester run on
+the critic's provider, so with the critic on `ollama`, `lmstudio` or
+`openrouter` the flag would change nothing. A run asking for it there is
+refused before any model call, rather than recorded as lean when it wasn't.
+
 ### Subscription seats and bare mode
 
 Under `VOLLEY_AUTH_MODE` `auto` (the default) or `oauth`, a `claude_cli` seat
@@ -519,7 +564,7 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--tester` | `off` | `on` runs a tester before the first build, which writes a failing test from the criteria; needs a check (see [The tester seat](#the-tester-seat)). Or `VOLLEY_TESTER`, or `tester` in a config file. |
 | `--tester-model` | the critic's | The tester's model, with `--tester on`; refused with it off. Or `VOLLEY_TESTER_MODEL`, or `tester_model` in a config file. |
 | `--critic-prefilter` | off | A `model` or `model@effort` on the critic's provider that judges first after a green check, with the critic's prompt, tools and permission list: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides (see [The critic prefilter](#the-critic-prefilter)). Its effort is its own, never `--critic-effort`. Or `critic_prefilter` in a config file. Refused by `volley critique`. |
-| `--lean-seats` | off | Reserved, not built yet. Run the read-mostly seats (critic, tester, prefilter) in a smaller Claude Code session. Or `lean_seats` in a config file. |
+| `--lean-seats` | off | Run the read-mostly `claude_cli` seats, the critic and the tester, in a smaller Claude Code session that holds only the tools each needs and volley's prompt as its whole system prompt; the builder is untouched (see [Lean seats](#lean-seats)). Refused when the critic isn't on `claude_cli`, and by `volley critique`. Or `lean_seats` in a config file. |
 | `--max-iterations` | `10` | Hard iteration cap. |
 | `--max-cost-usd` | none | Hard USD ceiling. Set it. |
 | `--git` | off | Commit after each phase (workspace must be a git repo). |

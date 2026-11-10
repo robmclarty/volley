@@ -1,0 +1,197 @@
+/**
+ * `--lean-seats` at the engine boundary: a lean read-mostly `claude_cli`
+ * seat's call differs from today's only in its argv (the system prompt moves
+ * from `system` to `--system-prompt`, and the lean flags follow the seat's
+ * own), and with the flag off, or on any other provider, the call is today's.
+ */
+import { describe, expect, it } from 'vitest';
+import { run } from 'fascicle';
+import type { GenerateOptions } from 'fascicle';
+import {
+  CRITIC_DISALLOWED_TOOLS,
+  LEAN_SEAT_TOOLS,
+  lean_seat_call,
+  lean_session_args,
+} from '../../src/claude_cli_permissions.js';
+import { make_critic_tools_step } from '../../src/critic/run.js';
+import { make_tester_step } from '../../src/tester/run.js';
+import type { CriticProvider, ResolvedConfig } from '../../src/types.js';
+import { temp_workspace, test_config } from '../helpers/harness.js';
+import { approve_reply, mock_engine } from '../helpers/mock_engine.js';
+
+const LEAN_FLAGS = ['--tools', '--strict-mcp-config', '--mcp-config', '--system-prompt'];
+
+type Seat = 'critic' | 'tester';
+
+/** The options one seat's call reached the engine with. */
+async function seat_call(
+  seat: Seat,
+  overrides: Partial<ResolvedConfig>,
+  workspace: string,
+): Promise<GenerateOptions<unknown>> {
+  const engine = mock_engine(() =>
+    seat === 'critic' ? approve_reply() : { content: 'wrote test/a.test.js' },
+  );
+  const config = test_config({ workspace, tester: seat === 'tester', ...overrides });
+  const deps = { engine, config, on_chunk: () => undefined };
+  const options = { install_signal_handlers: false };
+  if (seat === 'critic') await run(make_critic_tools_step(deps), 'review it', options);
+  else await run(make_tester_step(deps), 'write it', options);
+  const [call] = engine.calls;
+  if (call === undefined) throw new Error('no call');
+  return call.opts;
+}
+
+type ClaudeOptions = { allowed_tools: string[]; extra_args: string[] };
+
+function claude_options(opts: GenerateOptions<unknown>): ClaudeOptions {
+  return (opts.provider_options as { claude_cli: ClaudeOptions }).claude_cli;
+}
+
+/** A call's data, without the run's own handles (its abort signal and
+ * trajectory, and the stream callback), which are fresh each run. */
+function data_of(opts: GenerateOptions<unknown>): Record<string, unknown> {
+  const { abort: _abort, trajectory: _trajectory, on_chunk: _on_chunk, ...rest } = opts;
+  return rest;
+}
+
+/** Every value passed after `flag`. */
+function flag_values(argv: ReadonlyArray<string>, flag: string): string[] {
+  return argv.flatMap((arg, i) => (arg === flag && i + 1 < argv.length ? [argv[i + 1]!] : []));
+}
+
+describe('lean_seat_call', () => {
+  const call = {
+    provider: 'claude_cli',
+    model: 'opus',
+    system: 'judge it',
+    provider_options: { claude_cli: { allowed_tools: ['Read(/**)'], extra_args: ['--x', 'y'] } },
+  };
+
+  it('hands back the very call it was given when off', () => {
+    expect(lean_seat_call('critic', false, call)).toBe(call);
+  });
+
+  it('hands back the very call on any provider but claude_cli', () => {
+    for (const provider of ['ollama', 'lmstudio', 'openrouter']) {
+      const local = { ...call, provider };
+      expect(lean_seat_call('critic', true, local)).toBe(local);
+    }
+  });
+
+  it('moves the system prompt into --system-prompt and adds the lean flags after the seat’s own', () => {
+    expect(lean_seat_call('tester', true, call)).toEqual({
+      provider: 'claude_cli',
+      model: 'opus',
+      provider_options: {
+        claude_cli: {
+          allowed_tools: ['Read(/**)'],
+          extra_args: [
+            '--x',
+            'y',
+            '--tools',
+            'Read,Grep,Glob,Edit,Write',
+            '--strict-mcp-config',
+            '--mcp-config',
+            '{"mcpServers":{}}',
+            '--system-prompt',
+            'judge it',
+          ],
+        },
+      },
+    });
+  });
+
+  it('gives the critic and the prefilter the same reads, and the tester those and its writes', () => {
+    expect(LEAN_SEAT_TOOLS).toEqual({
+      critic: 'Read,Grep,Glob',
+      prefilter: 'Read,Grep,Glob',
+      tester: 'Read,Grep,Glob,Edit,Write',
+    });
+    expect(lean_session_args('critic', '')).not.toContain('--system-prompt');
+  });
+});
+
+describe('a lean critic', () => {
+  it('holds no write tool and no Bash, and keeps its deny list', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const argv = claude_options(await seat_call('critic', { lean_seats: true }, workspace)).extra_args;
+      const tools = flag_values(argv, '--tools');
+      expect(tools).toEqual(['Read,Grep,Glob']);
+      for (const denied of CRITIC_DISALLOWED_TOOLS.split(',')) {
+        expect(tools[0]!.split(',')).not.toContain(denied);
+      }
+      expect(tools[0]!.split(',')).not.toContain('Write');
+      expect(flag_values(argv, '--disallowedTools')).toEqual([CRITIC_DISALLOWED_TOOLS]);
+      // Nothing else this session adds hands a tool back.
+      expect(argv).not.toContain('--allowedTools');
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe.each<Seat>(['critic', 'tester'])('the %s on claude_cli', (seat) => {
+  it('differs under --lean-seats only by the system prompt moving and the lean flags', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const today = await seat_call(seat, {}, workspace);
+      const lean = await seat_call(seat, { lean_seats: true }, workspace);
+      const system = today.system;
+      if (typeof system !== 'string') throw new Error('today’s seat sends no system prompt');
+      expect(lean).not.toHaveProperty('system');
+
+      const today_cli = claude_options(today);
+      const lean_cli = claude_options(lean);
+      expect(lean_cli.allowed_tools).toEqual(today_cli.allowed_tools);
+      expect(lean_cli.extra_args).toEqual([
+        ...today_cli.extra_args,
+        ...lean_session_args(seat, system),
+      ]);
+      // Today's seat sends none of them.
+      for (const flag of LEAN_FLAGS) expect(today_cli.extra_args).not.toContain(flag);
+
+      // Everything else is the same call: model, schema, effort, prompt.
+      const { system: _system, provider_options: _today_options, ...today_rest } = data_of(today);
+      const { provider_options: _lean_options, ...lean_rest } = data_of(lean);
+      expect(lean_rest).toEqual(today_rest);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('keeps its effort under --lean-seats', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const lean = await seat_call(seat, { lean_seats: true, critic_effort: 'high' }, workspace);
+      expect(lean.effort).toBe('high');
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe.each<[Seat, CriticProvider]>([
+  ['critic', 'lmstudio'],
+  ['critic', 'openrouter'],
+  ['tester', 'lmstudio'],
+])('the %s on %s', (seat, critic_provider) => {
+  it('makes the same call with lean_seats set as without it', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const today = await seat_call(seat, { critic_provider }, workspace);
+      const lean = await seat_call(seat, { critic_provider, lean_seats: true }, workspace);
+      expect(lean.system).toBe(today.system);
+      expect(lean.provider_options).toBeUndefined();
+      expect(lean.tools?.map((tool) => tool.name)).toEqual(today.tools?.map((tool) => tool.name));
+      const strip = (opts: GenerateOptions<unknown>) => {
+        const { tools: _tools, ...rest } = data_of(opts);
+        return rest;
+      };
+      expect(strip(lean)).toEqual(strip(today));
+    } finally {
+      cleanup();
+    }
+  });
+});

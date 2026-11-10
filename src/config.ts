@@ -574,22 +574,24 @@ function resolve_critic_prefilter(value: unknown): PrefilterSeat | null {
   return { model, effort: effort as EffortRung };
 }
 
-/** The settings this build declares and doesn't act on yet, with the flag
- * that names each: its shape is settled, and its behaviour lands with the
- * change that builds it. Naming one is refused before any spend (P1), since a
- * flag that quietly did nothing would read as a treatment the run never had. */
-const RESERVED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
-  ['lean_seats', '--lean-seats'],
-];
-
-function refuse_reserved_settings(raw: VolleyConfig): void {
-  for (const [field, flag] of RESERVED) {
-    if (raw[field] !== undefined && raw[field] !== false) {
-      throw config_error(
-        `${flag} (${field}) is reserved and not built in this build of volley: leave it unset`,
-      );
-    }
+/** `--lean-seats`: on only where it changes a call. The read-mostly seats
+ * (critic, tester, prefilter) all run on the critic's provider, and only a
+ * `claude_cli` seat has the smaller session, so on any other provider the flag
+ * would change nothing, and a run recorded as lean would be one that wasn't:
+ * refused before any spend (P1). */
+function resolve_lean_seats(value: unknown, critic_provider: CriticProvider): boolean {
+  if (value === undefined || value === false) return false;
+  if (value !== true) {
+    throw config_error(`--lean-seats (lean_seats) must be true or false; got: ${JSON.stringify(value)}`);
   }
+  if (critic_provider !== 'claude_cli') {
+    throw config_error(
+      `--lean-seats (lean_seats) changes only claude_cli seats, and the critic, whose provider ` +
+        `the tester and the prefilter share, is on '${critic_provider}': drop --lean-seats, or ` +
+        `run the critic on claude_cli (--critic-provider claude_cli)`,
+    );
+  }
+  return true;
 }
 
 /** `--sandbox-image` (a merged flag/config value) wins over the
@@ -754,7 +756,6 @@ export function resolve_config(
   // the defaults.
   const critique = options.mode === 'critique';
   if (critique) refuse_builder_settings(raw);
-  refuse_reserved_settings(raw);
   const builder_env = critique ? {} : env;
 
   const has_prompt = typeof raw.prompt === 'string' && raw.prompt.length > 0;
@@ -929,6 +930,7 @@ export function resolve_config(
       options.uncontained_builder === 'ask' || !unguarded_builder(raw, builder_env),
     );
   }
+  const lean_seats = resolve_lean_seats(raw.lean_seats, critic_provider);
   const critic_model = raw.critic_model ?? DEFAULT_CRITIC_MODEL;
   const tester_model = resolve_tester_model(tester, raw.tester_model, builder_env, critic_model);
   // A critique refused it above, with the builder's settings.
@@ -982,7 +984,7 @@ export function resolve_config(
     tester,
     tester_model,
     critic_prefilter,
-    lean_seats: false,
+    lean_seats,
     holdout,
     builder_permission_mode,
     critic_preset,

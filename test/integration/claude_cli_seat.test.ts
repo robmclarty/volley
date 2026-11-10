@@ -130,3 +130,74 @@ describe('claude_cli seat effort', () => {
     }
   });
 });
+
+/** A check that fails the first time it runs and passes after, so a run with
+ * the tester on goes tester, builder, critic. */
+const RED_THEN_GREEN = "if [ -f .checked-once ]; then exit 0; else touch .checked-once; exit 1; fi";
+
+/** Every call one run made on the fake, its argv with the workspace's path
+ * written as `<ws>` so two runs' argv compare. */
+async function run_argv(overrides: Partial<Parameters<typeof test_config>[0]>): Promise<string[][]> {
+  const { workspace, cleanup } = temp_git_workspace();
+  const fake = install_fake_claude();
+  try {
+    vi.stubEnv('VOLLEY_CLAUDE_BIN', fake.bin);
+    vi.stubEnv('VOLLEY_AUTH_MODE', 'auto');
+    const result = await run_volley(test_config({ ...overrides, workspace }), {
+      renderer: silent_renderer(),
+      install_signal_handlers: false,
+    });
+    expect(result.status).toBe('success');
+    return fake.calls().map((call) => call.argv.map((arg) => arg.split(workspace).join('<ws>')));
+  } finally {
+    fake.remove();
+    cleanup();
+  }
+}
+
+/** Today's argv as the lean session sends it: `--append-system-prompt`'s
+ * text moves to `--system-prompt`, after the seat's own flags and the lean
+ * ones. */
+function as_lean(argv: string[], tools: string): string[] {
+  const at = argv.indexOf('--append-system-prompt');
+  expect(at).toBeGreaterThan(-1);
+  const system = argv[at + 1]!;
+  return [
+    ...argv.slice(0, at),
+    ...argv.slice(at + 2),
+    '--tools',
+    tools,
+    '--strict-mcp-config',
+    '--mcp-config',
+    '{"mcpServers":{}}',
+    '--system-prompt',
+    system,
+  ];
+}
+
+describe('claude_cli seat argv under --lean-seats', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('changes only the critic, by its lean flags, and leaves the builder byte-for-byte', async () => {
+    const [builder, critic] = await run_argv({});
+    const [lean_builder, lean_critic] = await run_argv({ lean_seats: true });
+    expect(lean_builder).toEqual(builder);
+    expect(lean_critic).toEqual(as_lean(critic!, 'Read,Grep,Glob'));
+    expect(lean_critic).not.toContain('--append-system-prompt');
+  });
+
+  it('changes the tester and the critic by their lean flags, and leaves the builder byte-for-byte', async () => {
+    const tester_on = { tester: true, check: RED_THEN_GREEN, check_resolved: 'command' as const };
+    const today = await run_argv(tester_on);
+    const lean = await run_argv({ ...tester_on, lean_seats: true });
+    expect(today).toHaveLength(3);
+    const [tester, builder, critic] = today;
+    expect(lean).toEqual([
+      as_lean(tester!, 'Read,Grep,Glob,Edit,Write'),
+      builder,
+      as_lean(critic!, 'Read,Grep,Glob'),
+    ]);
+  });
+});

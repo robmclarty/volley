@@ -1819,30 +1819,58 @@ describe('resolve_config: the critic prefilter', () => {
   });
 });
 
-describe('resolve_config: reserved settings', () => {
-  it('resolves each to its inert value when unset', () => {
+describe('resolve_config: lean seats', () => {
+  it('is off unset and off when false', () => {
     const { workspace, cleanup } = temp_workspace();
     try {
-      const config = resolve_config(base(workspace), { env: {} });
-      expect(config.lean_seats).toBe(false);
+      expect(resolve_config(base(workspace), { env: {} }).lean_seats).toBe(false);
+      expect(resolve_config({ ...base(workspace), lean_seats: false }, { env: {} }).lean_seats).toBe(false);
     } finally {
       cleanup();
     }
   });
 
-  it('refuses each by name before any spend, since none is built yet', () => {
+  it('is on with the critic on claude_cli, whatever the builder runs on', () => {
     const { workspace, cleanup } = temp_workspace();
     try {
-      const reserved: ReadonlyArray<readonly [Partial<VolleyConfig>, string]> = [
-        [{ lean_seats: true }, '--lean-seats (lean_seats)'],
-      ];
-      for (const [setting, named] of reserved) {
-        expect(() => resolve_config({ ...base(workspace), ...setting }, { env: {} })).toThrow(
-          `${named} is reserved and not built in this build of volley`,
+      expect(resolve_config({ ...base(workspace), lean_seats: true }, { env: {} }).lean_seats).toBe(true);
+      const local_builder = resolve_config(
+        { ...base(workspace), lean_seats: true, builder_provider: 'ollama', allow_unsandboxed_builder: true },
+        { env: {} },
+      );
+      expect(local_builder.lean_seats).toBe(true);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('refuses it before any spend when the critic, and so every read-mostly seat, is off claude_cli', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      for (const critic_provider of ['ollama', 'lmstudio', 'openrouter'] as const) {
+        expect(() =>
+          resolve_config(
+            { ...base(workspace), lean_seats: true, critic_provider },
+            { env: { OPENROUTER_API_KEY: 'sk-or-test' } },
+          ),
+        ).toThrow(
+          `--lean-seats (lean_seats) changes only claude_cli seats, and the critic, whose provider ` +
+            `the tester and the prefilter share, is on '${critic_provider}': drop --lean-seats, or ` +
+            `run the critic on claude_cli (--critic-provider claude_cli)`,
         );
       }
-      // Off is unset.
-      expect(resolve_config({ ...base(workspace), lean_seats: false }, { env: {} }).lean_seats).toBe(false);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('refuses a value that is not true or false', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const raw = { ...base(workspace), lean_seats: 'true' } as unknown as VolleyConfig;
+      expect(() => resolve_config(raw, { env: {} })).toThrow(
+        '--lean-seats (lean_seats) must be true or false; got: "true"',
+      );
     } finally {
       cleanup();
     }

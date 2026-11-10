@@ -17,6 +17,9 @@
  *   the dry run warns about.
  *
  * `Bash` stays unconfined: the blocks cover file tools only.
+ *
+ * Under `--lean-seats`, a read-mostly seat also holds only the tools its job
+ * uses (`lean_seat_call`).
  */
 import type { ResolvedConfig } from './types.js';
 
@@ -70,6 +73,83 @@ export const TESTER_DISALLOWED_TOOLS = [
   'Edit(/**/*.config.*)',
   'Edit(/**/.github/**)',
 ].join(',');
+
+/** A read-mostly `claude_cli` seat: one `--lean-seats` runs in the lean
+ * session. The builder is never one (C4). */
+export type LeanSeat = 'critic' | 'tester' | 'prefilter';
+
+/** The only tools each lean seat's session holds (`--tools`), which is what
+ * its job uses: reads and searches, and for the tester the writes its allow
+ * rules confine. No seat gets Bash, and the critic and the prefilter get no
+ * write tool at all (C1). `--json-schema` still adds the verdict's
+ * StructuredOutput on top. */
+export const LEAN_SEAT_TOOLS: Readonly<Record<LeanSeat, string>> = {
+  critic: 'Read,Grep,Glob',
+  prefilter: 'Read,Grep,Glob',
+  tester: 'Read,Grep,Glob,Edit,Write',
+};
+
+/** No MCP server at all: with `--strict-mcp-config`, the account's claude.ai
+ * connectors stay out of the session too, which settings files don't reach. */
+const NO_MCP_SERVERS = JSON.stringify({ mcpServers: {} });
+
+/** What the lean session adds to a seat's argv: its exact tools, no MCP
+ * servers, and the seat's prompt as the whole system prompt in place of an
+ * append to Claude Code's own. Each variadic flag takes one argument and is
+ * followed by another flag, and the prompt goes on stdin, so none swallows
+ * the next. */
+export function lean_session_args(seat: LeanSeat, system: string | undefined): string[] {
+  return [
+    '--tools',
+    LEAN_SEAT_TOOLS[seat],
+    '--strict-mcp-config',
+    '--mcp-config',
+    NO_MCP_SERVERS,
+    ...(system !== undefined && system.length > 0 ? ['--system-prompt', system] : []),
+  ];
+}
+
+/** The part of a seat's call the lean session reshapes. */
+type SeatCall = {
+  provider: string;
+  system?: string;
+  provider_options?: Readonly<Record<string, unknown>>;
+};
+
+/**
+ * A read-mostly seat's call under `--lean-seats` (`lean`). The cache
+ * measurement (research/lean-seats-measurement.md) found a `claude_cli`
+ * seat's no-op session writing about 18k cache tokens before it works,
+ * mostly tool definitions the seat never calls and Claude Code's own system
+ * prompt; this session writes about 4k. It changes only the argv: the
+ * system prompt leaves `system` (which fascicle sends as
+ * `--append-system-prompt`) for `--system-prompt`, and `lean_session_args`
+ * follow the seat's own flags. Its allow rules, deny list, `--settings`
+ * blocks, schema and setting sources stay as they are.
+ *
+ * Off, or on any provider but `claude_cli`, the call comes back as it came:
+ * a local seat has no such session (P4).
+ */
+export function lean_seat_call<T extends SeatCall>(
+  seat: LeanSeat,
+  lean: boolean,
+  call: T,
+): T | Omit<T, 'system'> {
+  if (!lean || call.provider !== 'claude_cli') return call;
+  const { system, ...rest } = call;
+  const options = call.provider_options ?? {};
+  const cli = (options['claude_cli'] ?? {}) as { extra_args?: ReadonlyArray<string> };
+  return {
+    ...rest,
+    provider_options: {
+      ...options,
+      claude_cli: {
+        ...cli,
+        extra_args: [...(cli.extra_args ?? []), ...lean_session_args(seat, system)],
+      },
+    },
+  };
+}
 
 const PERMISSION_BLOCKS = {
   permissions: {

@@ -23,6 +23,7 @@ import type {
   ToolApprovalHandler,
 } from 'fascicle';
 import {
+  lean_seat_call,
   settings_args,
   tester_allowed_tools,
   TESTER_DISALLOWED_TOOLS,
@@ -111,20 +112,23 @@ function tester_tool_options(
  * from which the phase records its usage, cost and timing. */
 export type TesterStep = Step<string, GenerateResult<string>>;
 
-/** The tester's one call: its system prompt, its tools, the critic's effort. */
+/** The tester's one call: its system prompt, its tools, the critic's effort,
+ * in the lean session under `--lean-seats`. */
 export function make_tester_step(deps: TesterDeps): TesterStep {
   const { config } = deps;
-  return model_call({
-    engine: deps.engine,
-    id: 'tester',
-    description: 'model call writing a failing test under the test and fixture gate paths',
-    provider: config.critic_provider,
-    model: tester_model(config),
-    system: resolve_tester_prompt(config.critic_provider, deps.tool_set),
-    on_chunk: deps.on_chunk,
-    ...(config.critic_effort !== null ? { effort: config.critic_effort } : {}),
-    ...tester_tool_options(config, deps),
-  });
+  return model_call(
+    lean_seat_call('tester', config.lean_seats, {
+      engine: deps.engine,
+      id: 'tester',
+      description: 'model call writing a failing test under the test and fixture gate paths',
+      provider: config.critic_provider,
+      model: tester_model(config),
+      system: resolve_tester_prompt(config.critic_provider, deps.tool_set),
+      on_chunk: deps.on_chunk,
+      ...(config.critic_effort !== null ? { effort: config.critic_effort } : {}),
+      ...tester_tool_options(config, deps),
+    }),
+  );
 }
 
 /** The prompt of the tester's call, from the run's criteria, writable
