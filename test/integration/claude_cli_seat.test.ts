@@ -131,9 +131,11 @@ describe('claude_cli seat effort', () => {
   });
 });
 
-/** A check that fails the first time it runs and passes after, so a run with
- * the tester on goes tester, builder, critic. */
-const RED_THEN_GREEN = "if [ -f .checked-once ]; then exit 0; else touch .checked-once; exit 1; fi";
+/** A check that fails the first two times it runs and passes after: with the
+ * tester on, the baseline before it and the check on its test are both red,
+ * and the build's check is green, so a run goes tester, builder, critic. */
+const RED_THEN_GREEN =
+  'n=$(cat .checks 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > .checks; [ "$n" -gt 2 ]';
 
 /** Every call one run made on the fake, its argv with the workspace's path
  * written as `<ws>` so two runs' argv compare. */
