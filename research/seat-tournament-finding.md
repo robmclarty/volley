@@ -168,12 +168,11 @@ The spec fixed a rule for each question before any run. Most rest on finals that
 
 ## For Rob's word
 
-- **`keyframes.md`**, not edited: add `src/holdout.ts` to M4's paths; add a constraint that
-  nothing of the holdout reaches a seat and it never changes a run's status or exit code,
-  held by `test/integration/holdout.test.ts`; add the prefilter and lean-seat tests to C1's
-  held-by; and correct D10, since the CLI defaults to the XDG state root. The diff is at
-  `~/Projects/volley/scratch/tournament/keyframes.diff`. It applies to this branch, and
-  `keyframes check --strict` has no findings on the result.
+- **`keyframes.md`**, settled: Rob had the diff applied on 2026-11-11. `src/holdout.ts` is in
+  M4's paths; C12 (hidden-holdout) says nothing of the holdout reaches a seat and it never
+  changes a run's status or exit code, held by `test/integration/holdout.test.ts`; C1's
+  held-by has the prefilter and lean-seat tests; and D10 says the CLI defaults to the XDG
+  state root. A later `--holdout-gate` would break C12 as written, so it needs Rob's word.
 - **A gap C1's tests don't cover**, older than this work: a read-only seat keeps
   `--setting-sources project,local`, so a hook a builder plants in the build root's
   `.claude/settings.json` would run inside the critic's session.

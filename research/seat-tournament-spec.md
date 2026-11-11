@@ -492,8 +492,9 @@ All settled by Rob, 2026-11-09.
   repo (`b62fc1b`, `252a97a`), and a recheck put both probe runs back, so no run is set aside.
   The six `lane/*` branches, the gauntlet's `driver` branch and the six clones are deleted;
   all were merged or reproducible. The pinned build, the replay results, the logs and the 13
-  `refs/keep/first-build/*` refs are kept for `research/headroom-test-spec.md`. Still open for
-  Rob: the diff, the lean seats ruling, and the branch.
+  `refs/keep/first-build/*` refs are kept for `research/headroom-test-spec.md`. Rob then had
+  the diff applied to `keyframes.md`. Still open for Rob: the lean seats ruling, and the
+  branch.
 
 ## Deferred
 
