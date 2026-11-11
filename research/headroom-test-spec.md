@@ -189,6 +189,6 @@ reading before step 1. Stop at step 4 and show me V1's gates and its calibration
 
 - **2026-11-10.** Spec written. Nothing in it is built. The recorded commits of all six
   lanes are kept under `refs/keep/first-build/` in the volley repo (13 refs: each lane's first
-  build and its fix commits). The gauntlet repo is clean at `579000e`. The pinned build at
+  build and its fix commits). The gauntlet repo is clean at `252a97a`. The pinned build at
   `scratch/tournament/builds/stage-b` (`e0b8b31`) has `--holdout`, so it can score a build of
   volley at an older seed. Waiting on Rob's read of this spec.

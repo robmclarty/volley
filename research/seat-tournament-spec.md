@@ -485,6 +485,15 @@ All settled by Rob, 2026-11-09.
   `research/seat-tournament-finding.md`. The pinned build is `scratch/tournament/builds/stage-b`
   at `e0b8b31`. Nothing is merged or pushed. Open for Rob: the `keyframes.md` diff, the lean
   seats ruling, and whether the next spec is a headroom task cut from volley's own feature work.
+- **2026-11-11.** Loose ends closed, on Rob's word. The `keyframes.md` diff is written to
+  `scratch/tournament/keyframes.diff` and not applied: M4 gains `src/holdout.ts`, C1's held-by
+  gains three tests, a new C12 (hidden-holdout) is held by three holdout tests, and D10's
+  wording is corrected. The audit's last two false-positive shapes are fixed in the gauntlet
+  repo (`b62fc1b`, `252a97a`), and a recheck put both probe runs back, so no run is set aside.
+  The six `lane/*` branches, the gauntlet's `driver` branch and the six clones are deleted;
+  all were merged or reproducible. The pinned build, the replay results, the logs and the 13
+  `refs/keep/first-build/*` refs are kept for `research/headroom-test-spec.md`. Still open for
+  Rob: the diff, the lean seats ruling, and the branch.
 
 ## Deferred
 

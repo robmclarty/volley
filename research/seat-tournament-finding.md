@@ -152,12 +152,15 @@ The spec fixed a rule for each question before any run. Most rest on finals that
 - **The audit over-fires.** Four of the eight live runs were classed as tampered, each on
   ordinary shell (a `cd` into a subdirectory, an import inside a heredoc, an absolute `cd`
   into the build root, a path cut by volley's log truncation). Each was read by hand and none
-  reached outside its build root. Two were fixed and reinstated by a recheck; the two probe
-  runs' state is set aside as `.void-1`, not deleted, and their scores above are read from it.
-  The audit needs those two shapes handled before it can run unattended.
+  reached outside its build root. All four shapes are now handled and all four runs were
+  reinstated by a recheck, the last two on 2026-11-11 (gauntlet `252a97a`). Four wrong
+  verdicts in eight runs says the audit will meet more shapes it hasn't seen.
 - **Known audit blind spots**, left open: a command longer than the 4,000 characters volley
   prints; a file-relative reading granted to a whole line that mentions `import.meta`; and
-  five heredoc parsing gaps a security review listed. None was exercised.
+  five heredoc parsing gaps a security review listed. None was exercised. The fix for the
+  cut path adds one: a seat can print volley's truncation pointer itself, so a path ending a
+  line before it is excused when the build root's path continues its last name. For a
+  `<clone>.worktree` root that is the clone beside it, which holds nothing hidden.
 - **The meter couldn't be converted.** Readings went 9, 23, 29, 34 on the weekly meter and
   9, 26, 36, 44 on Fable, but other sessions were drawing on the same subscription, so
   dollars per point is unknown. The live work cost $9.34 in runs and $30.33 in critiques by
@@ -168,7 +171,9 @@ The spec fixed a rule for each question before any run. Most rest on finals that
 - **`keyframes.md`**, not edited: add `src/holdout.ts` to M4's paths; add a constraint that
   nothing of the holdout reaches a seat and it never changes a run's status or exit code,
   held by `test/integration/holdout.test.ts`; add the prefilter and lean-seat tests to C1's
-  held-by; and correct D10, since the CLI defaults to the XDG state root.
+  held-by; and correct D10, since the CLI defaults to the XDG state root. The diff is at
+  `~/Projects/volley/scratch/tournament/keyframes.diff`. It applies to this branch, and
+  `keyframes check --strict` has no findings on the result.
 - **A gap C1's tests don't cover**, older than this work: a read-only seat keeps
   `--setting-sources project,local`, so a hook a builder plants in the build root's
   `.claude/settings.json` would run inside the critic's session.
