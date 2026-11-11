@@ -474,6 +474,17 @@ All settled by Rob, 2026-11-09.
     prefilter and lean tests; D10's stale wording), and a gap C1's tests don't cover that predates
     this work: a read-only seat keeps `--setting-sources project,local`, so a hook a builder
     plants in the build root's `.claude/settings.json` would run in the critic's session.
+- **2026-11-10.** Calibration missed its band at the top, and the stages did not run. Today's
+  default scored 491 of 491 on the holdout after its first build, twice; after tuning 1 (the
+  plain prompt this spec names, four-line criteria, 8 smoke tests) it scored 488 and 491. The
+  visible-suite dial was then at its floor, so no second tuning existed. A probe Rob asked for
+  found no headroom anywhere: haiku at `low` and at `high` scored 491 on T1, and sonnet scored
+  491 on T2. In place of the stages, with Rob's word, a critic replay ran: 13 known-bad and 4
+  known-good changes through five critic arrangements with `volley critique`, 85 critiques.
+  The results, the decisions table with each rule's result, and the limits are in
+  `research/seat-tournament-finding.md`. The pinned build is `scratch/tournament/builds/stage-b`
+  at `e0b8b31`. Nothing is merged or pushed. Open for Rob: the `keyframes.md` diff, the lean
+  seats ruling, and whether the next spec is a headroom task cut from volley's own feature work.
 
 ## Deferred
 
