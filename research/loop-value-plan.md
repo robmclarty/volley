@@ -388,7 +388,7 @@ step and commit it on seat-tournament, staging by name.
   config is at `scratch/tournament/vt/configs/v1.config.mjs`. L2's own list of doubts is at
   `scratch/tournament/vt/review/l2-self-reported-doubts.md`. The worst of them are C12 residue: a
   seat's `ps` can see a sibling run's holdout argv, and the holdout copies share one TMPDIR.
-  A fresh opus `xhigh` review of L2 was running when the pause came, and its findings go to
-  `scratch/tournament/vt/review/`, if it finished. `hash_holdout.mjs` was fixed to import under
+  A fresh opus `xhigh` review of L2 was running when the pause came, and its findings come back
+  to this session, with its scratch fixtures under `scratch/tournament/vt/review/`. `hash_holdout.mjs` was fixed to import under
   `node -` (gauntlet `3ce47e3`). No seat has run. To resume: read the review's findings, give
   L2 its one fix round, commit `driver/` by name, then step 3, the gate.
