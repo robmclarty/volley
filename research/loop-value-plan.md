@@ -366,3 +366,12 @@ step and commit it on seat-tournament, staging by name.
   guard and the audit are the run-time stops.
 - **2026-11-11, step 0.** Rob took the leans on Q2 to Q4 (D6, D7, D8) and gave the word to
   execute. Every open question is settled. Next: step 1.
+- **2026-11-11, step 1.** Free disk 45 GiB. A fresh seed clone with a real install
+  (`scratch/tournament/w/measure-1`, seed commit `81a82c9`) reads 338 MiB under `du`, but free
+  space didn't move: pnpm on APFS clones from its store, so a run clone's real cost is near zero,
+  and disk is not a constraint at this plan's sizes. The install took 4 s. L1 (freeze, opus
+  `xhigh`) and L2 (driver, opus `high`) are running side by side. Neither commits: the
+  orchestrator commits each after its judge or review. L1 writes
+  `volley-tasks/tools/hash_holdout.mjs` and `task.json`'s `holdout.frozen_sha256`, and L2's
+  driver refuses to score against any other tree. The run state root is
+  `~/.local/state/volley/loop-value`.
