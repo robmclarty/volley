@@ -276,6 +276,19 @@ cap per run holds on A, C and C+. P has no dollar cap, only the time cap.
   [Q1 (default-seat)](#q1).
   - because: Rob's call, 2026-11-11. The prior evidence and the second build are sonnet, and the
     lanes spec sized its arms on it.
+- <a id="d6"></a>**D6 (plain-surface)**: P runs `claude -p --permission-mode acceptEdits
+  --allowedTools Bash`, with Claude Code's default tools (Task sub-agents included, their cost
+  counted), the seed's own `CLAUDE.md` and project settings loaded, and none of volley's settings
+  blocks. Settles [Q2 (plain-permissions)](#q2).
+  - because: it's what a person would type, which is what "plain" is meant to measure.
+- <a id="d7"></a>**D7 (q1-runs-regardless)**: Question 1 runs on volley's loop as specced, whatever
+  question 0 says short of "hinders". A "P + brief" arm is an Idea for Rob, not built. Settles
+  [Q3 (q1-if-neutral)](#q3).
+  - because: the lanes spec's arms are volley arms, and Rob took the lean.
+- <a id="d8"></a>**D8 (brief-lines)**: `/plumbbob:plan` gets one sentence appended asking for a
+  `like:` and a `proof:` line under each step in the spec's format; `brief.md` is the Steps section
+  only, and C+ carries the rest of the conversation. Settles [Q4 (brief-format)](#q4).
+  - because: without those lines C tests a plumbbob plan, not the spec's brief.
 - <a id="d4"></a>**D4 (pinned-harness)**: Every A, C and C+ run uses the pinned
   `builds/stage-b` (`e0b8b31`), and the P runner sits in the gauntlet driver, outside volley.
   This plan changes no file under volley's `src/`.
@@ -294,20 +307,20 @@ cap per run holds on A, C and C+. P has no dollar cap, only the time cap.
     prior evidence and the second build are sonnet, a sonnet first build sits mid-band on V1, and
     it is what the lanes spec sized. An opus pair is a later arm if row 0 says neutral.
 - <a id="q2"></a>**Q2 (plain-permissions)**: What permission surface does P's `claude -p` get?
-  *resolve by:* step 0
+  *resolved:* 2026-11-11, the lean (Rob)
   - *plain:* A headless session must be told what it may do, or it can't edit or run anything.
     The choice decides how "plain" P is.
   - *lean:* What a person would type: `--permission-mode acceptEdits --allowedTools Bash`,
     Claude Code's default tools (Task sub-agents included, their cost counted), the seed's own
     `CLAUDE.md` and project settings loaded, and none of volley's settings blocks.
 - <a id="q3"></a>**Q3 (q1-if-neutral)**: If question 0 comes back neutral, does question 1 still
-  run on volley's loop as specced? *resolve by:* step 0
+  run on volley's loop as specced? *resolved:* 2026-11-11, the lean (Rob)
   - *plain:* plumbbob's real builds are plain Claude Code sessions, so a brief that helps only
     inside volley's loop is half the answer plumbbob wants.
   - *lean:* Yes, as specced. A "P + brief" arm is noted as an Idea for Rob, and isn't built
     unless he asks.
 - <a id="q4"></a>**Q4 (brief-format)**: How does the brief get its `like:` and `proof:` lines,
-  when plumbbob 0.15's Steps carry only a title, `done when` and `seam`? *resolve by:* step 0
+  when plumbbob 0.15's Steps carry only a title, `done when` and `seam`? *resolved:* 2026-11-11, the lean (Rob)
   - *plain:* The lanes spec's brief is defined by those two lines, and plumbbob doesn't write
     them yet. Without them, C tests a plumbbob plan, not the spec's brief.
   - *lean:* `/plumbbob:plan` gets one sentence appended to its argument, asking for a `like:` and
@@ -351,3 +364,5 @@ step and commit it on seat-tournament, staging by name.
   wait on step 0. Rob has turned off the PreToolUse hook for now, while other work is being
   reworked, and plans to turn it back on later. Runs under this plan don't depend on it: the
   guard and the audit are the run-time stops.
+- **2026-11-11, step 0.** Rob took the leans on Q2 to Q4 (D6, D7, D8) and gave the word to
+  execute. Every open question is settled. Next: step 1.
