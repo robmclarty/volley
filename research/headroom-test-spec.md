@@ -192,3 +192,11 @@ reading before step 1. Stop at step 4 and show me V1's gates and its calibration
   build and its fix commits). The gauntlet repo is clean at `252a97a`. The pinned build at
   `scratch/tournament/builds/stage-b` (`e0b8b31`) has `--holdout`, so it can score a build of
   volley at an older seed. Waiting on Rob's read of this spec.
+- **2026-11-11.** Rob gave the word. Steps 1 and 2 are running side by side: an opus author is
+  writing V1 under `gauntlet/volley-tasks/v1/`, and a sonnet agent is making H4's second build
+  in a one-commit seed clone at `scratch/tournament/headroom/v1/second-build/` (seed commit
+  `1fc137f` there). Scoreable builds of the recorded commits go under
+  `scratch/tournament/headroom/v1/builds/`. The reference for V1 is `seat-tournament` at
+  `80f347e`. The `/usage` reading before step 1 was asked for as the work started, not before.
+  Next: step 3, a fresh opus agent rules on the second build's failures, checks H3 and H6, and
+  writes `calibration.md`; then stop at step 4.
