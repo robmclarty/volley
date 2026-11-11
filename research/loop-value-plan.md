@@ -383,3 +383,12 @@ step and commit it on seat-tournament, staging by name.
   `fd06631` 35, `ce29846` and the reference 36. H6 is 73.3%. A fresh opus judge ruled all three
   cases fair, and the second build's B22 and B23 failures true. On its advice, the hash now puts
   each file's length before its bytes, so its framing is one-to-one. Waiting on L2's review.
+- **2026-11-11, paused by Rob.** L2's first build is done, uncommitted in the gauntlet's `driver/`:
+  the `vt` command group, 196 of 196 tests, and a clean `--dry-run` of the base config. Its base
+  config is at `scratch/tournament/vt/configs/v1.config.mjs`. L2's own list of doubts is at
+  `scratch/tournament/vt/review/l2-self-reported-doubts.md`. The worst of them are C12 residue: a
+  seat's `ps` can see a sibling run's holdout argv, and the holdout copies share one TMPDIR.
+  A fresh opus `xhigh` review of L2 was running when the pause came, and its findings go to
+  `scratch/tournament/vt/review/`, if it finished. `hash_holdout.mjs` was fixed to import under
+  `node -` (gauntlet `3ce47e3`). No seat has run. To resume: read the review's findings, give
+  L2 its one fix round, commit `driver/` by name, then step 3, the gate.
