@@ -270,6 +270,12 @@ cap per run holds on A, C and C+. P has no dollar cap, only the time cap.
     docs, since it includes all three hardening commits. A seat's Bash isn't confined, so
     distance alone protects nothing. The audit is what catches a reach, and the neutral names
     keep an accidental listing from naming anything.
+- <a id="d5"></a>**D5 (sonnet-default-seat)**: The default seat for P, A, C, C+ and the brief's
+  author is the tournament's C0: sonnet builder and sonnet critic, effort unset,
+  `max_iterations` 3, `max_cost_usd` 12. P runs on sonnet with no effort set. Settles
+  [Q1 (default-seat)](#q1).
+  - because: Rob's call, 2026-11-11. The prior evidence and the second build are sonnet, and the
+    lanes spec sized its arms on it.
 - <a id="d4"></a>**D4 (pinned-harness)**: Every A, C and C+ run uses the pinned
   `builds/stage-b` (`e0b8b31`), and the P runner sits in the gauntlet driver, outside volley.
   This plan changes no file under volley's `src/`.
@@ -279,7 +285,7 @@ cap per run holds on A, C and C+. P has no dollar cap, only the time cap.
 ## Open questions
 
 - <a id="q1"></a>**Q1 (default-seat)**: Which builder and critic is "volley's default" for P, A,
-  C, C+ and the brief's author? *resolve by:* step 0
+  C, C+ and the brief's author? *resolved:* 2026-11-11, sonnet, as the lean says (Rob)
   - *plain:* The code's default is opus for both seats, effort unset, `max_iterations` 10. The
     tournament and the lanes spec call sonnet "the default seat" (C0: sonnet builder and critic,
     effort unset, `max_iterations` 3, $12 cap). These give different runs, and P's model follows
@@ -341,3 +347,7 @@ step and commit it on seat-tournament, staging by name.
   stands at gauntlet `818f558`, 33 cases, not yet frozen. Free disk is 46 GiB, and one seed clone
   with its install is 345 MiB (`headroom/v1/second-build`). Next: step 0, Rob's answers to Q1 to
   Q4.
+- **2026-11-11.** Rob approved the plan and settled Q1: sonnet is the default seat (D5). Q2 to Q4
+  wait on step 0. Rob has turned off the PreToolUse hook for now, while other work is being
+  reworked, and plans to turn it back on later. Runs under this plan don't depend on it: the
+  guard and the audit are the run-time stops.
