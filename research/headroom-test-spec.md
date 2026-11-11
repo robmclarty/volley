@@ -200,3 +200,12 @@ reading before step 1. Stop at step 4 and show me V1's gates and its calibration
   `80f347e`. The `/usage` reading before step 1 was asked for as the work started, not before.
   Next: step 3, a fresh opus agent rules on the second build's failures, checks H3 and H6, and
   writes `calibration.md`; then stop at step 4.
+- **2026-11-11, step 4.** V1 passes H1 to H6 (gauntlet `86d8f38`, `818f558`). The suite has
+  33 cases (20 behaviour, 7 finding, 6 constraint). Seed 6, recorded first build 26 (74% of
+  behaviour and finding), fix round and every later commit 33, the second build 27. The judge
+  ruled all six of the second build's failures true and changed no case. The seed export
+  leaves out `research/seat-tournament-spec.md`, and the judge recommends keeping it out.
+  Weak points: every build that implements the feature passes all 20 behaviour cases, so the
+  spread is in 7 finding cases covering two defects; the three hardening commits score the
+  same as the fix round, and the judge sketched five fair cases (PX1 to PX6, not added) that
+  would separate them. Stopped for Rob's read of V1 before V2 to V6.
