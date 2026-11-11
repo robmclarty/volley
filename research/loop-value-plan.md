@@ -375,3 +375,11 @@ step and commit it on seat-tournament, staging by name.
   `volley-tasks/tools/hash_holdout.mjs` and `task.json`'s `holdout.frozen_sha256`, and L2's
   driver refuses to score against any other tree. The run state root is
   `~/.local/state/volley/loop-value`.
+- **2026-11-11, L1 done.** V1 is frozen at gauntlet `c3a764d`: 36 cases (23 behaviour, 7 finding,
+  6 constraint), `frozen_sha256` `09682bcb0ce28da7ec012a900345f6a5d8050faba44cbdd4ad238cadcd07b2db`.
+  PX1, PX5 and PX6 are B21, B22 and B23. H1 to H6 pass, with two author passes and one judge pass
+  agreeing case for case: seed 6, first build 28, `0d6866c` 27 (not 28 as this plan guessed: it
+  fails B21, as `f2ed4ba` does), second build 28, fix round 35, `f2ed4ba` 34, `4cc6b74` and
+  `fd06631` 35, `ce29846` and the reference 36. H6 is 73.3%. A fresh opus judge ruled all three
+  cases fair, and the second build's B22 and B23 failures true. On its advice, the hash now puts
+  each file's length before its bytes, so its framing is one-to-one. Waiting on L2's review.
