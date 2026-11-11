@@ -51,8 +51,8 @@ autonomy.
   tools, with its presets, history trim and step countdown, and the measure of what it changed.
   - paths: src/builder.ts, src/builder/, src/changes.ts
 - **M4 (check)**: The deterministic gate: checkride's structured runner, any shell command, or
-  none.
-  - paths: src/check/
+  none. And the hidden holdout, which scores a build and gates nothing.
+  - paths: src/check/, src/holdout.ts
 - **M5 (critic)**: The read-only critic: its presets, prompt composition, tools and
   schema-validated verdict.
   - paths: src/critic/
@@ -70,7 +70,10 @@ autonomy.
 - **C1 (read-only-critic)**: The critic never writes. It reads and searches the build root, and
   the harness writes `feedback.md` and `verdict` for it.
   - held-by: file:test/unit/claude_cli_permissions.test.ts#"disallows every write and Bash",
-    file:test/unit/critic_tools.test.ts#"exposes exactly the three read-only tools"
+    file:test/unit/critic_tools.test.ts#"exposes exactly the three read-only tools",
+    file:test/unit/claude_cli_permissions.test.ts#"holds the prefilter to the critic",
+    file:test/unit/claude_cli_permissions.test.ts#"holds a lean prefilter to the critic's list too",
+    file:test/unit/lean_seats.test.ts#"holds no write tool and no Bash, and keeps its deny list"
 - **C2 (contained-builder)**: A builder other than `claude_cli`, and a tester on any provider
   but `claude_cli`, runs only inside the sandbox, unless the operator opts out with
   `--allow-unsandboxed-builder`. The all-Claude path never needs Docker.
@@ -112,6 +115,12 @@ autonomy.
 - **C11 (exact-pins)**: Dependencies are pinned exactly, at versions past pnpm's 48-hour
   release-age window. fascicle and checkride are exempt.
   - held-by: file:.npmrc#"save-exact=true", file:pnpm-workspace.yaml#"minimumReleaseAgeExclude"
+- **C12 (hidden-holdout)**: Nothing of a `--holdout` reaches a seat: not its command, its files,
+  its output or its score. It scores a build and never changes a run's status or exit code.
+  - because: a seat that can see the holdout can build to it, and the score stops measuring.
+  - held-by: file:test/integration/holdout.test.ts#"reaches no seat across a run whose first build is sent back",
+    file:test/integration/holdout.test.ts#"throws away what it writes, so its files reach no seat",
+    file:test/integration/holdout.test.ts#"leaves the status, the exit code and every model call as they are without it"
 
 ## Scenarios
 
@@ -173,8 +182,8 @@ autonomy.
   death, then judges without tools, and that verdict is marked degraded.
   - because: a fragile local critic was killing runs after the builder had done good work.
 - **D10 (state-dir)**: `--state-dir` keeps each run at `<root>/<run_id>/`, outside the workspace.
-  Without it, the CLI keeps `<workspace>/.volley/`, and `volley acp` defaults to the XDG state
-  root.
+  Without it, the CLI and `volley acp` default to the XDG state root. Only an embedder that
+  passes `state_dir: null` keeps `<workspace>/.volley/`.
   - because: a per-run directory never needs rotating, and under acp nothing of volley's should
     appear in the repo.
 - **D11 (acp-asks)**: Under `volley acp`, uncontained and not opted out, every builder command and
