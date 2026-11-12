@@ -408,3 +408,11 @@ step and commit it on seat-tournament, staging by name.
   fix round is running. Rob settled two rule readings (above, under the decision rules). Both
   arms' seats see the account's claude.ai connectors, since neither passes `--strict-mcp-config`.
   That is equal between the arms, and noted for Rob.
+- **2026-11-11, step 2 done, almost.** L2's fix round closed every blocking item and minors 8, 10
+  and 11, and added `vt audit --recheck`. Driver tests pass, 210 of 210, and it is committed at
+  gauntlet `2bd0608`. Rob allowed `/private/tmp` for the per-run TMPDIRs (mode 0700, deleted once
+  scored), outside the plan's file roots. An automated security review of the commit found two
+  more gaps. A seat could write to home paths the audit lets it read (`~/.claude/skills`,
+  `~/.local/bin`) and plant something a later run loads. And P's audit read a `stream.jsonl` the
+  seat could edit. Both are being closed (write hits plus a home fingerprint before and after each
+  run, and a driver-kept copy of the stream with its hash) before the gate starts.
