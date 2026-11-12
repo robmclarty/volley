@@ -166,6 +166,13 @@ Each row applies its tests in order, and the first that decides, decides.
 
 Wall clock decides only when everything above it ties, at a 1.5× band.
 
+Two readings Rob settled on 2026-11-11, before any run, after the driver's review:
+
+- **An arm with no claims of done has no false pass rate.** When either arm in a row has none,
+  the row skips the *f* tests and decides on *t* alone.
+- **Row 0b tests Hinders before Neutral.** No rescues with regressions reads hinders, not
+  neutral.
+
 ### The go/no-go gate
 
 P and A go first, three runs each, on the frozen suite. **If every one of the six scores 36 of
@@ -392,3 +399,12 @@ step and commit it on seat-tournament, staging by name.
   to this session, with its scratch fixtures under `scratch/tournament/vt/review/`. `hash_holdout.mjs` was fixed to import under
   `node -` (gauntlet `3ce47e3`). No seat has run. To resume: read the review's findings, give
   L2 its one fix round, commit `driver/` by name, then step 3, the gate.
+- **2026-11-11, step 2.** The first L2 review was lost in the pause, and a fresh one ran. It found
+  7 blocking and 5 minor issues (`scratch/tournament/vt/review/findings.md`, repros beside it).
+  The worst were P scored while its detached shells still ran, audit false hits on ordinary reads
+  of the volley seed, a shared TMPDIR holding sibling holdout copies, P inheriting the
+  orchestrator's environment and user settings (raising its effort to `high`), and a P that died
+  on an API error counting as a claim. The reviewer judged all of them closable in one round. L2's
+  fix round is running. Rob settled two rule readings (above, under the decision rules). Both
+  arms' seats see the account's claude.ai connectors, since neither passes `--strict-mcp-config`.
+  That is equal between the arms, and noted for Rob.
