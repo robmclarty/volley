@@ -416,3 +416,10 @@ step and commit it on seat-tournament, staging by name.
   `~/.local/bin`) and plant something a later run loads. And P's audit read a `stream.jsonl` the
   seat could edit. Both are being closed (write hits plus a home fingerprint before and after each
   run, and a driver-kept copy of the stream with its hash) before the gate starts.
+- **2026-11-12 04:35 UTC, step 3 started.** The gate, `vt run gate --arms p,a --repeat 3`, is
+  running (gauntlet `296175e`, then `a31b976` for the audit). The two security gaps are closed:
+  a write to a home path is a hit, a home fingerprint taken before and after each run holds the
+  run when it moves (an unfinished run checks its `before` against home at audit time), and every
+  seat log is teed through the driver with a sha256 and audited from the driver's copy. Driver
+  tests pass, 220 of 220 at `296175e`, plus the new evidence test at `a31b976`. The OS temp dir
+  holds about 9,000 `driver-*` folders left by the driver's tests, for Rob to clear.
