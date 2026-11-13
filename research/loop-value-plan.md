@@ -491,3 +491,11 @@ step and commit it on seat-tournament, staging by name.
   under the seats' `--setting-sources project,local` it doesn't load. So the brief's author needs
   either user settings (which load `effortLevel: high` and every plugin) or the fallback: a sonnet
   sub-agent in the spec's format, which the plan makes a ruling stop.
+- **2026-11-13, step 5 done, step 6 running.** Rob ruled that the brief's author runs with
+  plumbbob enabled in its clone's own project settings, so effort stays unset and no other user
+  plugin loads. `vt brief` (gauntlet `84631e5`) ran one guarded sonnet session on `/plumbbob:plan`
+  with D8's sentence: 148 s, audit ok, scan clean. Its record: Claude Code 2.1.322, plumbbob
+  0.16.0 (auto-updated from the 0.15.0 the plan names), plus Claude Code's own builtin plugins.
+  The brief is six steps with `seam:`, `like:` and `proof:` lines (gauntlet `5e17690`). C's
+  prompt is `prompt.md` and the brief (4 KB). C+'s adds the 138 KB transcript. Both are pinned in
+  `variants.json`. Question 1 is running: `vt run q1 --arms c:3,cplus:3`, against A's five.
