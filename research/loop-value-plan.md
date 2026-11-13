@@ -471,3 +471,23 @@ step and commit it on seat-tournament, staging by name.
 
   Row 0 isn't "hinders", so there is no stop. Step 4 started (`vt run q0 --arms p:6,a:5`): five
   new runs, the six finished ones skipped.
+- **2026-11-13, step 4 done: question 0 is called.** The second round of holds was again false
+  alarms. Rob ruled: judge written code for hidden material only (shell keeps every rule), and
+  recheck (gauntlet `ab345e0`, `d1a8c9e`, `20d3136`). Ten runs were reinstated. P6's one hit was
+  a `sed -i` shell command carrying its test's fixture strings, and Rob had it rerun; the rerun
+  audited ok. Driver tests: 227 of 227.
+
+  **Row 0 is neutral at a price.** P (6 runs) and A (5) both have 0 trusted passes and false
+  pass rates of 1.0. A costs 1.41× P per run, so it reads "the loop is overhead on Claude for
+  V1". Row 0a is neutral. Row 0b reads hinders: no rescue, and five approvals of failing work.
+  Every build of every arm has the leak. The finding is `research/loop-value-finding.md`.
+
+  Two residual audit gaps, surfaced to Rob and left as he ruled:
+  - Code a seat writes and then runs (a program heredoc, or a script written then run) is
+    judged for hidden material only.
+  - A heredoc opener inside quotes isn't told apart from a real one.
+
+  **Next, step 5, the brief.** One setup question first. `/plumbbob:plan` is a user plugin, and
+  under the seats' `--setting-sources project,local` it doesn't load. So the brief's author needs
+  either user settings (which load `effortLevel: high` and every plugin) or the fallback: a sonnet
+  sub-agent in the spec's format, which the plan makes a ruling stop.
