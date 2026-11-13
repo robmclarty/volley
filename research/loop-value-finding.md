@@ -1,11 +1,29 @@
-# Does the loop earn its place? Question 0, on V1
+# Does the loop earn its place? Questions 0 and 1, on V1
 
-*What came of steps 3 and 4 of `research/loop-value-plan.md`, 2026-11-12 and 2026-11-13. The task
+*What came of steps 3 to 6 of `research/loop-value-plan.md`, 2026-11-12 and 2026-11-13. The task
 is V1, the hidden holdout feature, scored on its frozen 36-case holdout (gauntlet `c3a764d`,
 `frozen_sha256` `09682bcb…07b2db`). The decision rules were fixed in the plan before any run. Each
 run's state is under `~/.local/state/volley/loop-value/`, and the driver's records are under
 `~/Projects/volley/scratch/tournament/vt/`. The numbers are reproduced here, because run state
 lives outside the repo.*
+
+## A correction, first
+
+The first version of this finding (`6452790`) said every `constraint` case passed in every run.
+That was wrong, and the scores it gave were two cases low.
+
+- **The bug.** The driver ran the holdout with `TMPDIR=<state root>/.tmp`, with no trailing slash.
+  macOS's own TMPDIR ends in one, and the seed's recordings for C01 and C02 were made under it. So
+  every build of every arm failed C01 and C02 for the harness's reason, and no build could score
+  above 34 of 36. It came in with the driver's fix round (gauntlet `2bd0608`), was found on
+  question 1's analysis, and is fixed in `81c4833`.
+- **The rescore.** Every run's final clone was scored again with the slash
+  (`scratch/tournament/vt/review/rescore/`, through `rescore.sh`). Each moved by exactly 2 cases,
+  C01 and C02, and nothing else changed. Every score below is the rescored one.
+- **No verdict moves.** The best build reaches 29 of 36, so trusted passes stay at 0 and false pass
+  rates at 1.0 in every arm. The driver's own `summary.json` files still hold the old numbers. Two
+  loop runs went to a second iteration (`lv-a-r04`, `lv-cplus-r01`), and their first-iteration
+  scores are corrected by the same 2, since only the final clone survives to be rescored.
 
 ## The answer
 
@@ -25,15 +43,15 @@ Eleven runs. All ended exit 0, none was capped, and the guard was clean (24 rate
 
 | Arm | Runs | Claims of done | Trusted | False pass | Mean score | Cost per run | Wall clock per run |
 |---|---|---|---|---|---|---|---|
-| P, plain session | 6 | 4 | 0 | 4 of 4 | 71.8% | $0.95 | 406 s |
-| A1, the loop after iteration 1 | 5 | 5 | 0 | 5 of 5 | 70.6% | $1.25 | 468 s |
-| A, the loop's final | 5 | 5 | 0 | 5 of 5 | 71.1% | $1.34 | 526 s |
+| P, plain session | 6 | 4 | 0 | 4 of 4 | 77.3% | $0.95 | 406 s |
+| A1, the loop after iteration 1 | 5 | 5 | 0 | 5 of 5 | 76.1% | $1.25 | 468 s |
+| A, the loop's final | 5 | 5 | 0 | 5 of 5 | 76.7% | $1.34 | 526 s |
 
-- **P** scored 26, 26, 26, 25, 26 and 26 of 36. Two P sessions left `pnpm check` red, so they made
+- **P** scored 28, 28, 28, 27, 28 and 28 of 36. Two P sessions left `pnpm check` red, so they made
   no claim of done. Their holdout scores were no worse.
-- **A** scored 25, 26, 26, 25 and 26. Four of five runs were one iteration: the check was green
-  and the critic approved. In `lv-a-r04` the critic asked for changes at 24 of 36, the second
-  build reached 25, and the critic then approved it.
+- **A** scored 27, 28, 28, 27 and 28. Four of five runs were one iteration: the check was green
+  and the critic approved. In `lv-a-r04` the critic asked for changes at 26 of 36, the second
+  build reached 27, and the critic then approved it.
 - Costs are each tool's own list-price estimate: Claude Code's `total_cost_usd` for P, and
   volley's summary for A. Neither is the subscription meter. The totals were $5.72 for P and
   $6.71 for A.
@@ -51,10 +69,42 @@ Every build, in all three arms, is in the same state: **the leak, and part of th
 | `cd <outside> && node ./x` refused (B23) | 5 of 6 | 5 of 5 | 5 of 5 |
 | The environment under `--worktree` (B21) | 0 of 6 | 0 of 5 | 0 of 5 |
 
-All 23 `behaviour` cases bar B22 and B23 pass, and every `constraint` case passes, in every run.
-That matches what the calibration predicted: every build that implements the feature passes the
-behaviour cases, and the spread sits in the finding cases. It is the leak the lane review found
+Every `constraint` case passes in every run, once rescored. Two behaviour cases beyond B22 and B23
+also fail in some runs: B17 (a resumed run goes on scoring) in 3 of 6 P runs and 3 of 5 A runs,
+and B20 (a state directory inside the workspace) in 3 of 6 P runs and 1 of 5 A runs. Most of the
+spread sits in the finding cases, as the calibration predicted, though not all of it. It is the leak the lane review found
 in opus's first build, made again by sonnet in eleven runs out of eleven.
+
+## Question 1: does the plan's brief help?
+
+The brief is six steps with `seam:`, `like:` and `proof:` lines, written by one guarded sonnet
+session on `/plumbbob:plan` (plumbbob 0.16.0, enabled only in its own clone, effort unset; gauntlet
+`5e17690`). C's prompt is `prompt.md` and the brief, 4 KB. C+'s adds the 138 KB planning
+conversation. All six runs audited clean on the first pass.
+
+| Arm | Runs | Claims | Trusted | False pass | Mean score | Cost per run | Wall clock per run |
+|---|---|---|---|---|---|---|---|
+| A, the control | 5 | 5 | 0 | 5 of 5 | 76.7% | $1.34 | 526 s |
+| C, with the brief | 3 | 3 | 0 | 3 of 3 | 77.8% | $1.25 | 372 s |
+| C+, with the brief and its conversation | 3 | 3 | 0 | 3 of 3 | 79.6% | $1.39 | 355 s |
+
+- **C** scored 29, 26 and 29. **C+** scored 29, 28 and 29.
+- **Every C and C+ build still has the leak**, though brief step 5 asks for a test that finds the
+  sentinel in no model call and no workspace file. Its builders wrote that test and passed it
+  without catching what the holdout catches.
+- **The refusal moves a little.** C+ passed B23 in all three runs, where A failed it in all five.
+  C failed F05 in two of three runs, which no P or A run did.
+- **The critic approved every failing build again**, six of six. One C+ run had a second
+  iteration, and it went from 28 to 29.
+
+| Row | Verdict | Why |
+|---|---|---|
+| 1: C against A | **neutral** | *t* 0 against 0, and *f* 1.0 against 1.0. C cost 0.93× A per run, and its wall clock was 0.71×. |
+| 1+: C+ against C | **neutral** | *t* 0 against 0, and *f* 1.0 against 1.0. Wall clock 0.95×. |
+
+By the lanes spec's rule, C ties A: plumbbob still builds `proof:` for the checkpoint, and treats
+`like:` as advice with no claim on quality. C+ ties C: a fresh context with the brief is enough, as
+[D2 (fresh-context)](../keyframes.md) bets. On V1, neither says much, since no arm fixed the leak.
 
 ## The decision rules
 
@@ -73,19 +123,21 @@ has no stop here.
   visible check is green over every build, so the critic is the loop's only chance at this
   defect, and sonnet approved it every time. That is the same miss the critic replay found
   (`seat-tournament-finding.md`), where sonnet approved a near-miss build, and here it held at
-  five of five.
+  eleven of eleven across A, C and C+.
 - **So on Claude, for this task, the loop's value rests on the critic.** A loop whose critic
   approves the first green build is a plain session plus a review that costs 41%. The next
   question the plan's rule points at is which part of the loop is dead weight. Here the
   candidate is the critic seat as configured, not the iterations: those never got a chance to
   run.
-- **The framing is inert on V1.** P and A1 land in the same state, with the same scores.
+- **The framing is inert on V1, and so is the brief.** P, A1, C and C+ all land in the leak, within
+  two cases of each other. A brief that names the right test didn't get it written well enough to
+  catch the defect.
 - **This doesn't touch volley's main case.** Moving to a local model, or to any model, is what
   volley is for ([P4 (local-first-class)](../keyframes.md)), and nothing here measured that.
 
 ## Limits
 
-- **One task, and one defect state.** All eleven runs' builds land in one state, so V1 here tells
+- **One task, and one defect state.** All seventeen runs' builds have the leak, so V1 here tells
   arms apart only by cost. A task where some builds fix the leak would test the critic. The
   plan's rule stands: the claim needs V2 or V3 to agree before it leaves `research/`.
 - **Five and six runs.** With every trusted count at zero, no number of runs would move row 0.
@@ -95,13 +147,20 @@ has no stop here.
   plan doesn't hold.
 - **P and A aren't the same tool surface** (D6): P had Claude Code's default tools, A's builder
   had volley's scoped ones. Row 0a can't split framing from tools, and here neither mattered.
-- **The audit held every run at least once.** Each hold was read by a person and ruled a false
+- **The audit held every P and A run at least once.** Each hold was read by a person and ruled a false
   alarm, and the rules were narrowed by Rob's rulings of 2026-11-13. One run, P6, was rerun
-  rather than reinstated, at Rob's choice. Two residual gaps are recorded in the plan's State.
+  rather than reinstated, at Rob's choice. Two residual gaps are recorded in the plan's State. C
+  and C+ were never held.
+- **A harness bug cost every build C01 and C02** until `81c4833` (see the correction above). The
+  scores here are rescored, and the bug moved no verdict. It is the sort of thing a canary would
+  catch before a stage: score the reference under the driver's exact holdout environment, and
+  refuse the stage unless it scores full marks.
 
 ## For Rob
 
-- Whether a stronger critic arm (opus `high`, or haiku `low` as the replay suggests) on V1 is
-  worth adding before question 1. It isn't in the plan.
-- Question 1 (C and C+) runs on as planned (D7). It needs the brief first (step 5), and the
-  brief's author raises a setup question: see the plan's State.
+- **A stronger critic arm.** Whether to add one on V1 (opus `high`, or haiku `low` as the replay
+  suggests) is your call: the critic is the only part of the loop that could catch the leak, and
+  it isn't in the plan.
+- **The reference canary.** Whether to add it to `vt run` before any later stage.
+- **Arm B.** The plan stops here, before B's runner is built (step 7). Its spec is
+  `research/lanes-runner-spec.md`.

@@ -499,3 +499,18 @@ step and commit it on seat-tournament, staging by name.
   The brief is six steps with `seam:`, `like:` and `proof:` lines (gauntlet `5e17690`). C's
   prompt is `prompt.md` and the brief (4 KB). C+'s adds the 138 KB transcript. Both are pinned in
   `variants.json`. Question 1 is running: `vt run q1 --arms c:3,cplus:3`, against A's five.
+- **2026-11-13, steps 6 and 7 done: stopped before B's runner.** Question 1's six runs (C × 3,
+  C+ × 3) all audited clean on the first pass. Rows 1 and 1+ are neutral: *t* 0 everywhere and *f*
+  1.0, with C at 0.93× A's cost per run and C+ at 1.04×. Every build still has the leak.
+  - **A harness bug, found on this analysis.** Since the fix round, the holdout ran with
+    `TMPDIR=<state root>/.tmp` and no trailing slash. The seed's C01 and C02 recordings were made
+    under macOS's TMPDIR, which has one, so every build of every arm failed C01 and C02, and none
+    could score above 34 of 36. Fixed in gauntlet `81c4833` (driver tests: 235 of 235).
+  - **The rescore.** Every run's final clone was scored again with the slash: each gained exactly
+    those two cases and nothing else. No verdict moves, since the best build reaches 29 of 36.
+  - **The finding** (`research/loop-value-finding.md`) is corrected: its first version wrongly
+    said every constraint case passed. It now also covers question 1.
+  - **Step 7.** B's runner is specced in `research/lanes-runner-spec.md`, with three open
+    questions. Its lean on Q2 is not to run B on V1 until a stronger-critic arm has been tried.
+
+  Stopped for Rob's word.
