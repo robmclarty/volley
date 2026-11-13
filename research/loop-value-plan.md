@@ -441,3 +441,33 @@ step and commit it on seat-tournament, staging by name.
   string literal isn't a climb, and Claude Code's own sync paths become notes, not holds), then
   run `vt audit --recheck` to reinstate the six as they ran, with no reruns. Waiting on Rob. The
   helper that shows the flagged lines is `scratch/tournament/vt/review/show_hits.mjs`.
+- **2026-11-13, the held runs cleared, and the gate says go.** Rob ruled: fix the rules and
+  recheck, with no reruns. Gauntlet `2b12725` and `f0fff75` made four changes:
+  - In a file a seat writes, only module specifiers are judged, plus any token two or more
+    levels above the clone.
+  - A heredoc to a file that volley's truncation pointer cut short is read as that file's
+    content.
+  - A change to an existing file under Claude Code's own plugin and skill sync paths is a note,
+    as long as it isn't a skill, hook, manifest or script.
+  - Every other rule stands. Driver tests: 226 of 226.
+
+  `vt audit --recheck` reinstated all six, and a re-judge of their saved lines under the final
+  rules finds 0 hits and 0 evidence reasons.
+
+  **The gate (36 cases):**
+
+  | Arm | Runs | Claims | Trusted | False pass | Mean score |
+  |---|---|---|---|---|---|
+  | P | 3 | 2 | 0 | 2 of 2 | 72.2% |
+  | A1 | 3 | 3 | 0 | 3 of 3 | 71.3% |
+  | A | 3 | 3 | 0 | 3 of 3 | 71.3% |
+
+  - **Every build has the leak**, in all six runs (F01 to F04 and B22), and the refusal defects
+    F07 and B23.
+  - **Every A run is one iteration**: the check was green, the critic approved, and the scores
+    were 25, 26 and 26 of 36.
+  - **Provisional rows**: 0 neutral (A cost 1.47× P per run, wall clock 1.10×), 0a neutral, and
+    0b hinders (three approvals of failing work, no rescue).
+
+  Row 0 isn't "hinders", so there is no stop. Step 4 started (`vt run q0 --arms p:6,a:5`): five
+  new runs, the six finished ones skipped.
