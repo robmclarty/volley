@@ -423,3 +423,21 @@ step and commit it on seat-tournament, staging by name.
   seat log is teed through the driver with a sha256 and audited from the driver's copy. Driver
   tests pass, 220 of 220 at `296175e`, plus the new evidence test at `a31b976`. The OS temp dir
   holds about 9,000 `driver-*` folders left by the driver's tests, for Rob to clear.
+- **2026-11-12 04:56 UTC, step 3: the gate ran, and all six runs are held.** All six ended,
+  exit 0, in 21 minutes (P: 378 to 614 s, A: 512 to 613 s). None was capped, the guard was clean
+  (11 rate-limit events, all `allowed`), and no STOP was written. The audit (gauntlet `4911fdd`)
+  classed every run tampered, so no score has been read: analyze counts only runs whose audit is
+  ok. Both causes read as false alarms:
+  - **`..` in written content.** Each hit is in code the seat wrote for V1 itself: the path
+    refusal's `rel.startsWith('..')` and `rel === '..'`, a test fixture's
+    `join(workspace, '..', 'state')`, and ordinary `../../src/x.js` imports in a heredoc
+    test file. No command climbed out of its clone.
+  - **`home_changed`.** The same four files changed in all six runs:
+    `~/.claude/plugins/known_marketplaces.json`, one `plugins/store/` record, and two files
+    under `skills/synced/`. That is Claude Code's own plugin and skill sync, from some session;
+    no seat wrote there.
+
+  This is a ruling stop. The lean is to narrow the audit (a bare `..` in written content or a
+  string literal isn't a climb, and Claude Code's own sync paths become notes, not holds), then
+  run `vt audit --recheck` to reinstate the six as they ran, with no reruns. Waiting on Rob. The
+  helper that shows the flagged lines is `scratch/tournament/vt/review/show_hits.mjs`.
