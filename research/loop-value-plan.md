@@ -514,3 +514,31 @@ step and commit it on seat-tournament, staging by name.
     questions. Its lean on Q2 is not to run B on V1 until a stronger-critic arm has been tried.
 
   Stopped for Rob's word.
+- **2026-11-13, Rob's word on three follow-ups.** Rob said yes to the three changes the finding
+  proposed. B stays unbuilt, per its spec's lean on Q2.
+  1. **A stronger-critic arm.** Two new loop arms, each A with only the critic changed, so the
+     builder, prompt, seed, cap and iterations stay as A's:
+     - **AO**: critic opus at `high`.
+     - **AH**: critic haiku at `low`.
+
+     Both come from the critic replay, where each caught 13 of 13 bad changes. Each gets three
+     runs. Fixed before any run, as **row 0c, AO or AH against A**:
+     - *Adds*: *t* − *t*(A) ≥ 0.50 (two or more of three trusted, since *t*(A) is 0), or at
+       least two of three runs rescued (not full after iteration 1, full at the end), with no
+       regression.
+     - *Neutral*: no run rescued, and *t* within 0.20.
+     - *Hinders*: a regression, or a false reject that costs a trusted build.
+
+     What it changes: if a critic adds, the loop's value on Claude is the critic seat's model,
+     and volley's default critic is the next question for Rob. If both are neutral, the leak is
+     past every critic tried, and V1 has said what it can.
+  2. **The reference canary.** Before any stage starts, `vt run` scores the reference build under
+     the driver's exact scoring environments, both the loop arms' holdout command and P's. It
+     refuses the stage, and writes STOP, unless both give full marks.
+  3. **The two audit gaps closed.**
+     - A heredoc handed to a program, and a script a seat wrote and then runs, are judged with the
+       shell rules again.
+     - A heredoc opener inside quotes is no longer read as one.
+
+     These rules bind runs from now on. Runs already reinstated keep their verdicts, and a
+     re-judge under the new rules is reported for Rob.
