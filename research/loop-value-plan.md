@@ -542,3 +542,21 @@ step and commit it on seat-tournament, staging by name.
 
      These rules bind runs from now on. Runs already reinstated keep their verdicts, and a
      re-judge under the new rules is reported for Rob.
+- **2026-11-13, the follow-ups built; AO and AH running.** Gauntlet `96e1e0f` and `a0231b7`
+  (driver tests: 248 of 248) add:
+  - the AO and AH arms, with row 0c in analyze;
+  - the reference canary, which passed for real at 36/36 in both scoring environments;
+  - the audit gaps closed.
+
+  Rob ruled on two points:
+  - A bare `..` in code handed to a non-shell interpreter is a value, not a climb. It was widened
+    to a bare `../` with no name after it, under the same reasoning.
+  - Row 0c's readings are as implemented: "with no regression" binds both Adds clauses, Hinders is
+    tested before Neutral, and a rescue is a build that wasn't full after iteration 1 and is full
+    at the end.
+
+  Interpreters are now named by path and version (`/usr/bin/python3`, `python3.12`), and a shell
+  anywhere on a heredoc's line makes it a shell program. Re-judged under the final rules, all 18
+  standing attempts have no new hits. Still open: a written script moved by `mv` or `cp` before it
+  runs isn't followed, and the sweep-timing test is flaky under a slow run. `vt run q0c --arms
+  ao:3,ah:3` is running.
