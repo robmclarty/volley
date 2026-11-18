@@ -76,6 +76,29 @@ On the leak, over the subjects that have it:
 The other defect families are reported in the same table, with no rule: they are the first data on
 defects that some builds have and some don't.
 
+## Step 3, the break-it critic in the loop
+
+Rob's word, 2026-11-18: "yes run it". The rule below is fixed before any run.
+
+**Arm AB.** Arm AO with one more change: the critic's prompt is the pinned break-it prompt.
+Builder sonnet, critic opus at `high`, `max_iterations` 3, the $12 cap, the same prompt, criteria,
+check and holdout as arm A. Three runs, as AO and AH had (`vt run q0d --arms ab:3`).
+
+**What is measured, per run.** From each iteration's holdout log and review, read by step 1's
+rubric: whether the leak is in the first build, whether the review names it, whether it blocks on
+it, and whether the final build still has it (any of F01 to F04 failing). The same for the other
+families. Beside it: the verdict at the end, iterations used, cost and time, and row 0c's reading
+of AB against A (trusted pass rate, and cases gained).
+
+**The rule, on repair of the leak**, over runs whose first build has it:
+
+- **The break-it critic repairs it** if the final build is free of the leak in at least 2 of 3.
+- **It doesn't** if it is free of it in none.
+- **One of 3**: reported, not called.
+
+A run that ends without the critic's approval is counted by its final build all the same, and the
+count of runs that reach the iteration cap unapproved is reported.
+
 ## Held, and limits
 
 - [C1 (read-only-critic)](../keyframes.md): the critic is volley's own, read-only and held to the
@@ -128,3 +151,5 @@ defects that some builds have and some don't.
   opus's 13 namings, 3 of haiku's 4. No arm claimed the leak on the fix round. b-opus sent back
   all 23. The table and its reading are in `research/loop-value-finding.md`. The rule's next step,
   that critic in the loop on V1, waits for Rob's word.
+- **2026-11-18, step 3 added on Rob's word.** Arm AB (AO with the break-it prompt), three runs,
+  the repair rule fixed above before any run.
