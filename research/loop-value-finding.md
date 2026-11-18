@@ -264,6 +264,40 @@ more often. It still ranks it below other things, and the loop's three iteration
 The replay plan's other branch is what is left to try: a seat that runs the build and shows the
 leak happening, or a critic told what matters most.
 
+## The tester in the loop: it doesn't repair the leak, and it pins defects in place
+
+Run 2026-11-18 (`research/critic-replay-v1-plan.md`, step 4), the rule fixed first. Arms AT and
+ATO are A with `--tester on`: the tester writes failing tests from the criteria before the first
+build. AT's tester is sonnet and ATO's is opus. Three runs each, all six audited ok. An agent read
+each tester's files for what a defective build would fail
+(`scratch/tournament/vt/review/tester-coverage.json`).
+
+| Arm | Leak in the final build | Final scores of 36 | Ended approved | Mean cost | Against A's cost |
+|---|---|---|---|---|---|
+| AT, tester sonnet | 3 of 3 | 26, 27, 27 | 3 of 3 | $1.54 | 1.15× |
+| ATO, tester opus | 3 of 3 | 27, 29, 27 | 3 of 3 | $2.21 | 1.64× |
+
+**The rule's call, for both arms: it doesn't.** No final build is free of the leak. Row 0c reads
+each arm against A as neutral.
+
+- **No tester wrote a test that a defective build would fail**, for any of the eight defect
+  families, in any of the six runs. The tests check that the holdout runs once per build, that a
+  red holdout leaves the status alone, that the record's fields are right, and that the command,
+  output and score are absent from prompts and feedback. None has a holdout that writes a file and
+  then asks whether it is gone. None refuses an inside path, and none resumes a run.
+- **Some tests require the defect.** One sonnet tester's test asserts that the file its holdout
+  wrote is still in the workspace afterwards, which is the leak. Five of the six run with the
+  state directory inside the workspace and read the holdout's record from there, which is B20: a
+  build that refused that layout, as the reference does, would fail them.
+- **So B20 got worse.** Without a tester, a critic that named B20 got it fixed 4 of 4 times. Here
+  4 of 6 final builds have it.
+- **The opus tester is no different in kind.** Its tests are longer and cost three times as much,
+  and they cover the same things.
+
+The tester writes from the same reading of the criteria the builder has, so it tests what the
+builder would build anyway. It adds confidence in the happy path and none on the cases the
+holdout holds. Then the check and the critic both treat its tests as settled.
+
 ## The decision rules
 
 | Row | Verdict | Why |
@@ -322,9 +356,15 @@ has no stop here.
   section above has the runs.
 - **Two replay reviews are still held** (s16 on sonnet, s21 on haiku) for a refused read above the
   subject's directory. They don't change the replay's call.
-- **What I'd try next, and it needs your word:** a seat that runs the build (the tester), so the
-  leak is shown, not argued; and V2 or V3, since one task can't say whether any of this holds
-  elsewhere.
+- **The tester doesn't repair the leak either** (the section above). Its tests come from the same
+  reading of the criteria as the build, and some pin a defect in place.
+- **Where that leaves V1.** A reviewer, a stronger reviewer, a break-it critic and a tester all
+  end with the leak in the build. What found it in the lanes was a reviewer told to break the
+  work, with a shell, and many more rounds. Two things are untried and need your word:
+  - a critic that can run the build (a prober with a shell), which
+    [C1 (read-only-critic)](../keyframes.md) forbids as it stands, so it is a question for you and
+    not something to build;
+  - V2 or V3, since everything here is one task.
 - **The reference canary** is built (gauntlet `96e1e0f`). It scores the reference in both of the
   driver's scoring environments before every stage, and passed at 36/36 before AO and AH ran.
 - **Arm B.** The plan stops here, before B's runner is built (step 7). Its spec is
