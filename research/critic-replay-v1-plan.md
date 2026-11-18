@@ -121,3 +121,10 @@ defects that some builds have and some don't.
     verbose log the audit reads. The verdict comes from the run's `summary.json`.
 
   `vt replay run` started: about 75 critiques, three at a time.
+- **2026-11-17, the replay is done and called: the break-it prompt works.** 73 reviews counted, 2
+  held (b-sonnet s16, b-haiku s21: each a refused read above the subject's directory; left for
+  Rob, not rerun). Classified blind by an opus agent, the 18 leak quotes read by hand. The leak:
+  b-opus 13 of 22 (59%), b-haiku 4 of 21, b-sonnet 1 of 21, r-sonnet 0 of 5. Blocking: 4 of
+  opus's 13 namings, 3 of haiku's 4. No arm claimed the leak on the fix round. b-opus sent back
+  all 23. The table and its reading are in `research/loop-value-finding.md`. The rule's next step,
+  that critic in the loop on V1, waits for Rob's word.

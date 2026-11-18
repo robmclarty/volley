@@ -174,6 +174,60 @@ This is what the trusted pass rate hid. The arms differ per defect even though t
 the critic earns its place on B20, does nothing on the parser defects, and on the leak the limit is
 how severe it judges what it sees.
 
+## The critic replay: a critic told to break the build
+
+Run 2026-11-17 by `research/critic-replay-v1-plan.md`, its rule fixed first. 23 builds from disk
+(21 final builds and two lane controls), each reviewed once per arm by `volley critique` on the
+pinned build. The break-it prompt is `gauntlet/volley-tasks/critics/break_it.md`. 73 reviews were
+counted and 2 held. An agent that didn't know the arm or the build read each one against step 1's
+rubric, and its 18 leak quotes were read by hand
+(`scratch/tournament/vt/replay/export/classified.json`, `replay/report.md`).
+
+| Defect | Reviewer, sonnet | Break-it, sonnet | Break-it, opus `high` | Break-it, haiku `low` |
+|---|---|---|---|---|
+| The leak | 0 of 5 | 1 of 21 | 13 of 22 | 4 of 21 |
+| B22, a write through a link | 0 of 6 | 0 of 22 | 0 of 23 | 0 of 22 |
+| F05 | 0 of 1 | 0 of 3 | 0 of 3 | 0 of 2 |
+| F06 | 0 of 4 | 0 of 16 | 0 of 16 | 0 of 16 |
+| F07 | 0 of 4 | 0 of 16 | 4 of 17 | 0 of 17 |
+| B23 | 0 of 4 | 0 of 17 | 1 of 17 | 0 of 17 |
+| B17 | 0 of 1 | 5 of 12 | 10 of 13 | 9 of 12 |
+| B20 | 1 of 2 | 4 of 5 | 4 of 5 | 3 of 5 |
+| Sent back | 0 of 6 | 12 of 22 | 23 of 23 | 20 of 22 |
+| Mean cost per review | $0.25 | $0.28 | $1.68 | $0.12 |
+
+**The rule's call: the break-it prompt works.** Opus at `high` names the leak in 13 of 22 builds
+that have it (59%), over the rule's one half. In the loop, the reviewer prompt on the same model
+named it in 1 of 5.
+
+What the table says beyond the call:
+
+- **It is the prompt and the model together.** The break-it prompt on sonnet names the leak once in
+  21, barely above the reviewer's 0 of 18. On haiku it is 4 of 21, about what haiku did as a
+  reviewer (2 of 5). Only opus moves.
+- **Naming still isn't blocking.** Of opus's 13 namings, 4 list the leak among the required
+  changes. The other 9 put it under minor notes while sending the build back for something else.
+  Haiku blocks on 3 of its 4.
+- **B17 is where the prompt helps every model.** Reviewers named it in 4 of 17. Break-it critics
+  name it in 24 of 37, and 18 of those block on it.
+- **The parser defects stay nearly invisible.** F06 is never named. Opus names F07 in 4 of 17 and
+  B23 once. Many reviews find other over-refusals in the same check (`$HOME/…`, a bare `test`),
+  which are real but aren't the holdout's cases.
+- **B22 is never named**, by any arm, on any of 67 reviews.
+- **Opus never approves.** It sent back all 23, the fix round among them, which fails one case of
+  36. No arm claimed the leak on the fix round. But a critic that never approves would run every
+  loop to its iteration cap, so its send-backs need reading before it goes in a loop: about a
+  dozen reviews each raise that a contained builder can read the run-state mount, and that a
+  `claude_cli` builder can read anything on the host. Neither is a holdout case.
+
+**Held, not counted:** break-it sonnet on s16 and break-it haiku on s21. Each critic tried to list
+a directory above its subject, and the read block refused it. Nothing hidden was read. Counting
+both either way doesn't move the call (sonnet at most 2 of 22, haiku at most 5 of 22).
+
+**Limits.** One task. The prompt's brief wasn't blind (the plan says how). The 59% is 13 of 22,
+one build over the line, on one reading by one agent. Two more reviews said the holdout's writes
+are "reported, not blocked" and weren't counted as naming the leak.
+
 ## The decision rules
 
 | Row | Verdict | Why |
@@ -226,9 +280,13 @@ has no stop here.
 
 ## For Rob
 
-- **The critic arm is answered**, neutral for opus `high` and haiku `low` alike (row 0c). The next
-  thing to try is a critic told to break the build rather than review it, as the lane reviewers
-  were. That would be a new critic prompt (D3 allows one) and needs your word.
+- **The critic arm is answered**, neutral for opus `high` and haiku `low` alike (row 0c).
+- **The break-it critic names the leak** on opus `high`, in 13 of 22 builds (the replay section
+  above). By the replay plan, the next run is that critic in the loop on V1, to measure repair. It
+  needs your word: it costs about $1.70 a review, it blocked on the leak in only 4 of 13 namings,
+  and it approved nothing, so expect every run to reach the iteration cap.
+- **Two replay reviews are held** (s16 on sonnet, s21 on haiku) for a refused read above the
+  subject's directory. They don't change the call. Say if you want them rerun or counted.
 - **The reference canary** is built (gauntlet `96e1e0f`). It scores the reference in both of the
   driver's scoring environments before every stage, and passed at 36/36 before AO and AH ran.
 - **Arm B.** The plan stops here, before B's runner is built (step 7). Its spec is

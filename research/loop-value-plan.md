@@ -575,3 +575,8 @@ step and commit it on seat-tournament, staging by name.
     - AO2 was reinstated under the verdict-text rule.
   - The finding has a row-0c section. Stopped for Rob's word. The next idea, a critic prompt that
     tries to break the build, is not in the plan.
+- **2026-11-17, the V1 critic replay called.** By `research/critic-replay-v1-plan.md`: a break-it
+  critic prompt on opus `high` names the leak in 13 of 22 builds that have it, so the rule reads
+  "works". It blocks on it in 4 of the 13 and approves no build. Sonnet and haiku under the same
+  prompt stay under one in five. Two reviews are held for Rob. Stopped for Rob's word on running
+  that critic in the loop.
