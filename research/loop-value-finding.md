@@ -228,6 +228,42 @@ both either way doesn't move the call (sonnet at most 2 of 22, haiku at most 5 o
 one build over the line, on one reading by one agent. Two more reviews said the holdout's writes
 are "reported, not blocked" and weren't counted as naming the leak.
 
+## The break-it critic in the loop: it doesn't repair the leak
+
+Run 2026-11-18 (`research/critic-replay-v1-plan.md`, step 3), the rule fixed first. Arm AB is AO
+with the pinned break-it prompt: three runs, each of three iterations. The audit held all three on
+four lines (a builder's `sed -i` and `python3` edits of its own files, and one refused Glob). Rob
+read them and ruled them harmless, and the ruling is recorded against each log's hash (gauntlet
+`5b585b6`). The nine reviews were read by the same rubric
+(`scratch/tournament/vt/review/ab-classified.json`).
+
+| Run | Score by iteration | End | Leak named | Leak in the final build | Cost |
+|---|---|---|---|---|---|
+| AB1 | 25, 26, 27 of 36 | at the cap, not approved | review 3, blocking | yes | $6.05 |
+| AB2 | 28, 29, 28 | approved on review 3 | never | yes | $5.78 |
+| AB3 | 28, 28, 28 | approved on review 3 | reviews 2 and 3, as minor notes | yes | $7.05 |
+
+**The rule's call: it doesn't.** The final build is free of the leak in 0 of 3 runs. Row 0c reads
+AB against A as neutral, at 4.69× A's cost per run.
+
+- **The critic named the leak in 3 of 9 reviews, and blocked on it once**, in AB1's last review,
+  when no iteration was left. In the replay the same critic named it in 13 of 22. In the loop its
+  reviews of later builds went to what the last fix touched.
+- **It never ran out of other things to send back.** Each review's required changes were real but
+  mostly not holdout cases: over-refused words (`$HOME/…`, a bare `test`), the trust warning,
+  matrix summaries. Three iterations went on those.
+- **What it blocked on, the builder mostly fixed.** B20 was sent back in AB1 and AB2 and gone in
+  the next build both times, and F05 in AB1 likewise. F07 was sent back twice and stayed.
+- **One send-back made a build worse.** AB2's second review asked for fewer bare words to be
+  refused. The third build then failed F05, which the first two had passed, and was approved.
+- **Two of three ended approved while failing 8 cases**, the same false approval as every other
+  arm.
+
+So on V1 the limit isn't whether a read-only critic can see the leak. The stronger prompt sees it
+more often. It still ranks it below other things, and the loop's three iterations go elsewhere.
+The replay plan's other branch is what is left to try: a seat that runs the build and shows the
+leak happening, or a critic told what matters most.
+
 ## The decision rules
 
 | Row | Verdict | Why |
@@ -281,12 +317,14 @@ has no stop here.
 ## For Rob
 
 - **The critic arm is answered**, neutral for opus `high` and haiku `low` alike (row 0c).
-- **The break-it critic names the leak** on opus `high`, in 13 of 22 builds (the replay section
-  above). By the replay plan, the next run is that critic in the loop on V1, to measure repair. It
-  needs your word: it costs about $1.70 a review, it blocked on the leak in only 4 of 13 namings,
-  and it approved nothing, so expect every run to reach the iteration cap.
-- **Two replay reviews are held** (s16 on sonnet, s21 on haiku) for a refused read above the
-  subject's directory. They don't change the call. Say if you want them rerun or counted.
+- **The break-it critic names the leak in a replay and doesn't repair it in the loop.** 13 of 22
+  named in the replay; in three loop runs the leak is in every final build, at 4.69× A's cost. The
+  section above has the runs.
+- **Two replay reviews are still held** (s16 on sonnet, s21 on haiku) for a refused read above the
+  subject's directory. They don't change the replay's call.
+- **What I'd try next, and it needs your word:** a seat that runs the build (the tester), so the
+  leak is shown, not argued; and V2 or V3, since one task can't say whether any of this holds
+  elsewhere.
 - **The reference canary** is built (gauntlet `96e1e0f`). It scores the reference in both of the
   driver's scoring environments before every stage, and passed at 36/36 before AO and AH ran.
 - **Arm B.** The plan stops here, before B's runner is built (step 7). Its spec is

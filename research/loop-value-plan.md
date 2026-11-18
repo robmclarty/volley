@@ -580,3 +580,7 @@ step and commit it on seat-tournament, staging by name.
   "works". It blocks on it in 4 of the 13 and approves no build. Sonnet and haiku under the same
   prompt stay under one in five. Two reviews are held for Rob. Stopped for Rob's word on running
   that critic in the loop.
+- **2026-11-18, the break-it critic ran in the loop (arm AB) and is called.** Three runs, by step
+  3 of `research/critic-replay-v1-plan.md`: the leak is in every final build, so the rule reads
+  "doesn't". Row 0c reads AB against A as neutral at 4.69× A's cost. The audit held all three;
+  Rob ruled them harmless and they were reinstated under a recorded ruling. Stopped for Rob.

@@ -168,3 +168,9 @@ count of runs that reach the iteration cap unapproved is reported.
   Read from the set-aside records, and not counted until the ruling: every build of every run
   fails F01 to F04, so the leak is in the final build of 3 of 3. r01 ended at the cap unapproved
   ($6.05). r02 and r03 were approved on the third review ($5.78, $7.05).
+- **2026-11-18, step 3 called: the break-it critic doesn't repair the leak.** Rob ruled the four
+  held lines harmless ("Reinstate all three"). The driver records the ruling against each log's
+  hash and the recheck put the runs back (gauntlet `5b585b6`, driver tests 266 of 266). The leak
+  is in the final build of 3 of 3. It was named in 3 of 9 reviews and blocked on once, in a last
+  review. Two runs ended approved, one at the cap. Mean cost $6.29, 4.69× A. The section is in
+  `research/loop-value-finding.md`. Nothing further is planned here; the next step is Rob's.
