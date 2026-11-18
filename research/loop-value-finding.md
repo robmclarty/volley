@@ -106,6 +106,37 @@ By the lanes spec's rule, C ties A: plumbbob still builds `proof:` for the check
 `like:` as advice with no claim on quality. C+ ties C: a fresh context with the brief is enough, as
 [D2 (fresh-context)](../keyframes.md) bets. On V1, neither says much, since no arm fixed the leak.
 
+## Row 0c: a stronger critic
+
+Rob's follow-up, with the rule fixed in the plan before any run: AO and AH are A with only the
+critic changed, to opus at `high` and to haiku at `low`, the two critics that caught 13 of 13 bad
+changes in the critic replay. Three runs each, all after the TMPDIR fix, so their scores need no
+rescore.
+
+| Arm | Runs | Trusted | False pass | Final scores | First build sent back | Cost per run |
+|---|---|---|---|---|---|---|
+| A, sonnet critic (rescored) | 5 | 0 | 5 of 5 | 27, 28, 28, 27, 28 | 1 of 5 | $1.34 |
+| AO, opus `high` | 3 | 0 | 3 of 3 | 27, 28, 28 | 2 of 3 | 2.26× A |
+| AH, haiku `low` | 3 | 0 | 3 of 3 | 28, 27, 26 | 2 of 3 | 0.96× A |
+
+**Both rows read neutral**: no run was rescued, and *t* is 0 against 0.
+
+- **The stronger critics did send work back more often**, and each send-back gained the build one
+  or two cases. Then the critic approved the second build, which still had the leak.
+- **They found real defects, just not this one.** Their first-round feedback named the resume
+  dropping the holdout (B17), a state directory allowed inside the workspace (B20), and `volley
+  matrix` writing holdout results into the workspace. None named the defect every build has: the
+  holdout runs in the live build root, and what it writes stays there.
+- So on V1 the loop's ceiling isn't the critic's model. A critic reads the diff for what the
+  prompt asks, and the leak is a missing behaviour (put the build root back after the holdout),
+  not a wrong line. That is the kind of defect a review finds by trying to break the build: the
+  lane review did, and no critic here did.
+
+The run counts behind this: one AH run (`lv-ah-r03`) was interrupted by an outside SIGINT, then
+held on an edit script's path-refusal fixtures, and rerun on Rob's word. One AO run (`lv-ao-r02`)
+was held on the critic's own review prose and reinstated under the audit rule that judges a
+critic's verdict as written text.
+
 ## The decision rules
 
 | Row | Verdict | Why |
@@ -158,9 +189,9 @@ has no stop here.
 
 ## For Rob
 
-- **A stronger critic arm.** Whether to add one on V1 (opus `high`, or haiku `low` as the replay
-  suggests) is your call: the critic is the only part of the loop that could catch the leak, and
-  it isn't in the plan.
+- **The critic arm is answered**, neutral for opus `high` and haiku `low` alike (row 0c). The next
+  thing to try is a critic told to break the build rather than review it, as the lane reviewers
+  were. That would be a new critic prompt (D3 allows one) and needs your word.
 - **The reference canary.** Whether to add it to `vt run` before any later stage.
 - **Arm B.** The plan stops here, before B's runner is built (step 7). Its spec is
   `research/lanes-runner-spec.md`.

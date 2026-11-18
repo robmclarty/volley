@@ -560,3 +560,18 @@ step and commit it on seat-tournament, staging by name.
   standing attempts have no new hits. Still open: a written script moved by `mv` or `cp` before it
   runs isn't followed, and the sweep-timing test is flaky under a slow run. `vt run q0c --arms
   ao:3,ah:3` is running.
+- **2026-11-17, row 0c called.** AO (critic opus `high`) and AH (critic haiku `low`), three runs
+  each, are both neutral. Neither had a trusted pass or a rescue, and every build still has the
+  leak.
+  - **Cost and send-backs:** AO costs 2.26× A per run and AH 0.96×. Each sent back 2 of 3 first
+    builds, against A's 1 of 5, and each send-back gained one or two cases. Their feedback named
+    real defects (B17's resume, B20's state dir, `volley matrix` writing into the workspace), but
+    never the leak.
+  - **Driver fixes on the way** (gauntlet `bc3e191` and `68f8b45`, 253 tests):
+    - The critic's verdict text is judged as written prose.
+    - A person can rerun a run that was dropped on a held attempt.
+  - **How the runs got counted:**
+    - AH3 was interrupted by an outside SIGINT, then held, and rerun on Rob's word.
+    - AO2 was reinstated under the verdict-text rule.
+  - The finding has a row-0c section. Stopped for Rob's word. The next idea, a critic prompt that
+    tries to break the build, is not in the plan.
