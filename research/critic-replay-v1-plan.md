@@ -111,3 +111,13 @@ defects that some builds have and some don't.
   written by opus at `high` from the reviewer preset and the harness append alone) and its
   `break_it.json`. A scan finds no mention of holdouts, leaks, build roots or sentinels in it.
   `vt replay` is still being built.
+- **2026-11-17, the replay is running.** `vt replay` is built (gauntlet `e80dd91`, driver tests
+  265 of 265). 23 subjects, all usable, each with a green check: 21 final builds (the P runs that
+  claimed done, and every loop run) and the two controls. Every subject but the fix round fails
+  all of F01 to F04. Two readings of the plan, made before any critique:
+  - B22 is its own family. The fix round has B22 and not the leak, so it stays out of the rule's
+    count (22 leak subjects per B arm) and is the control for a false claim of the leak.
+  - `--json` isn't passed to `volley critique`, because in the pinned build it silences the
+    verbose log the audit reads. The verdict comes from the run's `summary.json`.
+
+  `vt replay run` started: about 75 critiques, three at a time.
