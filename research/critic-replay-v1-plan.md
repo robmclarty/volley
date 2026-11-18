@@ -99,6 +99,43 @@ of AB against A (trusted pass rate, and cases gained).
 A run that ends without the critic's approval is counted by its final build all the same, and the
 count of runs that reach the iteration cap unapproved is reported.
 
+## Step 4, the tester in the loop
+
+Rob's word, 2026-11-18: "ok do the tester". The rule below is fixed before any run.
+
+Step 3 says a read-only critic sees the leak and ranks it below other things. volley's tester
+seat (`--tester on`) turns the criteria into a failing test before the first build, and the check
+then holds the builder to it. The criteria say nothing of the holdout may reach a seat, with no
+file in the workspace. So the question is whether a tester writes a test that a leaking build
+fails.
+
+**Arms.** Arm A with one change each, three runs each (`vt run q0e --arms at:3,ato:3`):
+
+| Arm | Change from A |
+|---|---|
+| AT | `--tester on`. The tester takes the critic's seat: sonnet, effort unset. |
+| ATO | `--tester on --tester-model opus`. The critic stays sonnet. |
+
+Everything else is A's: builder and critic sonnet, `max_iterations` 3, the $12 cap, the same
+prompt, criteria, check and holdout. The tester sees what a critic sees and nothing of the
+holdout.
+
+**What is measured, per run.** From the holdout logs: the defect families of each build. From the
+tester's files, read by an agent against a fixed question: does any test run a holdout that
+writes into the build root and then assert on what is left (a test a leaking build would fail)?
+The same question for the other families. Beside it: the verdict at the end, iterations, cost and
+time, the tester's cost, and row 0c's reading of each arm against A.
+
+**The rule, on the leak**, per arm, over runs whose build ran:
+
+- **The tester repairs it** if the final build is free of the leak (F01 to F04 all pass) in at
+  least 2 of 3.
+- **It doesn't** if it is free of it in none.
+- **One of 3**: reported, not called.
+
+A run the tester ends before any build (`tester_passed_early`), or that errors in the tester, is
+reported and counted as not free of the leak.
+
 ## Held, and limits
 
 - [C1 (read-only-critic)](../keyframes.md): the critic is volley's own, read-only and held to the
@@ -174,3 +211,5 @@ count of runs that reach the iteration cap unapproved is reported.
   is in the final build of 3 of 3. It was named in 3 of 9 reviews and blocked on once, in a last
   review. Two runs ended approved, one at the cap. Mean cost $6.29, 4.69× A. The section is in
   `research/loop-value-finding.md`. Nothing further is planned here; the next step is Rob's.
+- **2026-11-18, step 4 added on Rob's word.** Arms AT and ATO (A with the tester seat, on sonnet
+  and on opus), three runs each, the rule fixed above before any run.
