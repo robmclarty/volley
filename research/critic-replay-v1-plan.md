@@ -93,3 +93,11 @@ defects that some builds have and some don't.
 
 - **2026-11-17.** Plan written. Step 1's classification is running. The replay's runner
   (`vt replay`) and the break-it prompt are not built yet.
+- **2026-11-17, step 1 done.** The per-defect table is in `research/loop-value-finding.md`. The
+  loop works end to end on B20 (named in 6 of 8, repaired 4 of 4). No critic names the three
+  parser defects (0 of 49). The leak is named in 3 of 10 reviews by opus and haiku, never by
+  sonnet, and never as blocking. That sharpens what the replay should show: whether a break-it
+  prompt makes a critic name the leak more often, and also whether it treats it as blocking. The
+  rule stays as written (naming, at one half). Blocking is reported beside it: the share of
+  namings in a `changes_requested` review whose feedback lists the leak among its required
+  changes.

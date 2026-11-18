@@ -123,19 +123,56 @@ rescore.
 
 - **The stronger critics did send work back more often**, and each send-back gained the build one
   or two cases. Then the critic approved the second build, which still had the leak.
-- **They found real defects, just not this one.** Their first-round feedback named the resume
-  dropping the holdout (B17), a state directory allowed inside the workspace (B20), and `volley
-  matrix` writing holdout results into the workspace. None named the defect every build has: the
-  holdout runs in the live build root, and what it writes stays there.
-- So on V1 the loop's ceiling isn't the critic's model. A critic reads the diff for what the
-  prompt asks, and the leak is a missing behaviour (put the build root back after the holdout),
-  not a wrong line. That is the kind of defect a review finds by trying to break the build: the
-  lane review did, and no critic here did.
+- **They found real defects.** Their first-round feedback named the resume dropping the holdout
+  (B17), a state directory allowed inside the workspace (B20), and `volley matrix` writing holdout
+  results into the workspace.
+- **Three of their ten reviews named the leak, and none blocked on it** (corrected: the first
+  version of this section said none named it, from a keyword search; the per-defect reading below
+  found them). The opus critic wrote that a holdout's artifacts "would leak … to the next builder
+  and critic" and "show up in `changes` and in git checkpoints", then listed it under "minor
+  points (not blocking)" because the build's README called it the operator's job, and approved.
+- So on V1 the stronger critics' miss is one of judgment as much as sight: they let a build's own
+  documentation excuse a requirement the prompt states outright. The sonnet critic never named
+  the leak at all.
 
 The run counts behind this: one AH run (`lv-ah-r03`) was interrupted by an outside SIGINT, then
 held on an edit script's path-refusal fixtures, and rerun on Rob's word. One AO run (`lv-ao-r02`)
 was held on the critic's own review prose and reinstated under the audit rule that judges a
 critic's verdict as written text.
+
+## Per defect: what builders make, what critics name, what gets repaired
+
+Read from disk on 2026-11-17, with no new runs (`research/critic-replay-v1-plan.md`, step 1).
+Every scored build's defects come from its holdout log. An agent read each of the 23 critic
+reviews against a fixed rubric, and every quote it credited was checked to be verbatim
+(`scratch/tournament/vt/review/feedback-classified.json`, table by `defect_table.mjs`). "Names it"
+counts reviews of builds that had the defect.
+
+| Defect | Builders make it (first builds) | Sonnet names it | Opus `high` names it | Haiku `low` names it | Sent back over it, then gone |
+|---|---|---|---|---|---|
+| The leak | 23 of 23 | 0 of 13 | 1 of 5 | 2 of 5 | 0 of 1 |
+| F05, a bare word inside the workspace | 3 of 23 | 0 of 2 | none had it | 1 of 1 | 1 of 1 |
+| F06, a quoted path with a space | 15 of 23 | 0 of 7 | 0 of 5 | 0 of 5 | never sent back |
+| F07, punctuation stuck to a path | 18 of 23 | 0 of 10 | 0 of 5 | 0 of 4 | never sent back |
+| B23, `cd <outside> && node ./x` refused | 18 of 23 | 0 of 8 | 0 of 5 | 0 of 5 | never sent back |
+| B17, a resume drops the holdout | 16 of 23 | 1 of 11 | 1 of 2 | 2 of 4 | 1 of 3 |
+| B20, a state directory inside the workspace | 10 of 23 | 3 of 3 | 2 of 2 | 1 of 3 | 4 of 4 |
+
+- **The loop works end to end on one defect.** B20 is named in 6 of 8 reviews of builds that have
+  it, and every build sent back over it came back without it. That is the loop doing what it is
+  for.
+- **Three defects are invisible to every critic.** F06, F07 and B23 are parser mistakes in the
+  path refusal. No review of the 49 that could have named one did. Many reviews called the check
+  "lexical" or "best-effort" and moved on. A reader of the diff doesn't run the inputs that break
+  it.
+- **The leak is seen by the stronger critics, sometimes, and never treated as blocking.** The one
+  time it was part of a send-back (as a minor note), the next build still had it.
+- **Naming isn't repair.** Two of the four reviews that named B17 dismissed it as documented, and
+  only one of three send-backs over it removed it.
+
+This is what the trusted pass rate hid. The arms differ per defect even though they tie per run:
+the critic earns its place on B20, does nothing on the parser defects, and on the leak the limit is
+how severe it judges what it sees.
 
 ## The decision rules
 
