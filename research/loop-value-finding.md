@@ -192,6 +192,7 @@ has no stop here.
 - **The critic arm is answered**, neutral for opus `high` and haiku `low` alike (row 0c). The next
   thing to try is a critic told to break the build rather than review it, as the lane reviewers
   were. That would be a new critic prompt (D3 allows one) and needs your word.
-- **The reference canary.** Whether to add it to `vt run` before any later stage.
+- **The reference canary** is built (gauntlet `96e1e0f`). It scores the reference in both of the
+  driver's scoring environments before every stage, and passed at 36/36 before AO and AH ran.
 - **Arm B.** The plan stops here, before B's runner is built (step 7). Its spec is
   `research/lanes-runner-spec.md`.
