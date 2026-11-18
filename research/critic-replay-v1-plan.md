@@ -88,6 +88,12 @@ defects that some builds have and some don't.
 - One task, and one builder model. The rubric reader can be wrong: a sample of its calls is
   checked by hand, and the feedback texts are kept.
 - A critic that names a defect hasn't fixed it. Repair is a loop question, for after.
+- **The prompt's brief wasn't blind.** Its author saw nothing of V1, but the brief it worked from
+  was written by the orchestrator, who knows V1's defects. The brief's suggested ingredients
+  included "what the change leaves behind or fails to undo" and "interruption and resumption",
+  which are ordinary adversarial-review moves and also point at the leak and at B17. So a win on
+  V1 is weaker evidence than it looks. The clean test is this same prompt on a task nobody knew
+  when the brief was written: V2 or V3.
 
 ## State
 
@@ -101,3 +107,7 @@ defects that some builds have and some don't.
   rule stays as written (naming, at one half). Blocking is reported beside it: the share of
   namings in a `changes_requested` review whose feedback lists the leak among its required
   changes.
+- **2026-11-17, the prompt is pinned.** `gauntlet/volley-tasks/critics/break_it.md` (34 lines,
+  written by opus at `high` from the reviewer preset and the harness append alone) and its
+  `break_it.json`. A scan finds no mention of holdouts, leaks, build roots or sentinels in it.
+  `vt replay` is still being built.
