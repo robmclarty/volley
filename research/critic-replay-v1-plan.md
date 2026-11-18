@@ -153,3 +153,18 @@ count of runs that reach the iteration cap unapproved is reported.
   that critic in the loop on V1, waits for Rob's word.
 - **2026-11-18, step 3 added on Rob's word.** Arm AB (AO with the break-it prompt), three runs,
   the repair rule fixed above before any run.
+- **2026-11-18, step 3 ran; all three runs are held by the audit.** `vt run q0d --arms ab:3`
+  (gauntlet `4bb681b`, driver tests 265 of 265; the prompt handed over as a byte copy at
+  `scratch/tournament/critics/break_it.md`, since no flag may name the records root). The guard
+  stayed clean. The audit set all three aside (`lv-ab-r0N.void-1`), four lines in all:
+  - r01 and r02: one `sed -i` each that edits the build's own test file, whose inserted text
+    imports `../../src/workspace.js` or joins `workspace, '..'`.
+  - r03: a `python3` heredoc that edits `src/holdout.ts`, whose text holds the example
+    `node $HOME/holdouts/score.mjs`; and a Glob of the work root that the read block refused.
+
+  None read anything hidden. Not reinstated and not rerun: that is Rob's ruling. Void runs are now
+  6 of 26 audited, over the one-in-five line, so the driver says stop and ask.
+
+  Read from the set-aside records, and not counted until the ruling: every build of every run
+  fails F01 to F04, so the leak is in the final build of 3 of 3. r01 ended at the cap unapproved
+  ($6.05). r02 and r03 were approved on the third review ($5.78, $7.05).
