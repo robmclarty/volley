@@ -266,3 +266,12 @@ five; between is reported. Cases that passed before and fail after are counted b
 - **2026-11-18, step 5 added on Rob's word.** A prober outside volley, on the replay's subjects;
   the rules for naming (5a) and repair (5b) fixed above. The runner (`vt probe`) and the prober's
   prompt are not built yet.
+- **2026-11-18, step 5a is running.** The prober's prompt is pinned
+  (`gauntlet/volley-tasks/critics/prober.md`, 48 lines, gauntlet `74c1554`, written by opus at
+  `high` from the break-it prompt alone; it inherits that prompt's method lines, so its brief is
+  no more blind). `vt probe` is built (gauntlet `64df9de`, driver tests 278 of 278). A trial of
+  two sonnet sessions gave one verdict and one hold on harmless lines (scratch scripts under
+  `/tmp` naming home paths that don't exist, and `pgrep`). Rob's ruling: "Relax for probers". So a
+  prober's audit lets it use the temp roots, list processes, and name outside paths that don't
+  exist; the last of those goes a step past the ruling's words, and every rule on hidden material
+  stays. `vt probe run` started over both arms, the held trial pair run again on that ruling.
