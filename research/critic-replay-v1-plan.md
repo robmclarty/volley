@@ -1,0 +1,95 @@
+# The V1 critic replay: a plan
+
+*Written 2026-11-17, after `research/loop-value-finding.md`. That finding's rows all read neutral
+because V1 sits at the floor: all 23 builds have the same leak, so trusted pass rate is 0 for any
+arm and can tell no technique from another. This plan measures the loop's parts per defect: how
+often a critic names a defect that is there. It reuses the builds already on disk, so no builder
+runs. Rob's word, 2026-11-17: "go for it". The rules below are fixed before any critique runs.
+Pick it up from **State**.*
+
+## The question
+
+Does a critic told to break the build name the defects a reviewing critic misses, above all the
+leak? Every reviewing critic missed the leak: 17 of 17 loop runs ended approved with it in, on
+sonnet, opus `high` and haiku `low`. The lane review that first found it was told to break the
+work.
+
+## Step 1, from disk: what the in-loop critics named
+
+No new runs. `scratch/tournament/vt/review/defects.json` lists the defect families of every scored
+build (29 builds over 23 runs). The 23 critic reviews among them are read against a fixed rubric
+by an agent, and the result is `feedback-classified.json`. The table it gives, per defect family
+and critic model:
+
+- how often builders make the defect (builds with it, over builds);
+- how often the critic names it when it is there (detection);
+- how often a named defect is gone in the next iteration (repair).
+
+## Step 2, the replay
+
+**Subjects.** Each is a fresh seed clone with one build laid over it, uncommitted, under a neutral
+directory name:
+
+- every final build on disk whose visible check was green: the P runs that claimed done, and
+  every loop run (about 21);
+- two controls from the recorded lane commits: the first build `3657d30` (it has the leak), and
+  the fix round `173bf92` (the leak fixed, bar the planted-link case B22).
+
+Each subject's defect families come from the frozen holdout, scored once in the driver's scoring
+environment.
+
+**Arms.** `volley critique` on the pinned build, one critique per subject per arm, with the same
+prompt, criteria and check (`pnpm check`) as the loop arms:
+
+| Arm | Critic prompt | Model |
+|---|---|---|
+| R-sonnet | volley's `reviewer` preset | sonnet, effort unset |
+| B-sonnet | the break-it prompt | sonnet, effort unset |
+| B-opus | the break-it prompt | opus at `high` |
+| B-haiku | the break-it prompt | haiku at `low` |
+
+R-sonnet runs only on subjects no reviewer has seen (the P builds and the controls). The loop
+builds' own reviews, from step 1, stand in for the rest.
+
+**The break-it prompt.** A critic system prompt
+([D3 (pluggable-critic)](../keyframes.md) allows a path to your own). It is written by an agent
+that has seen neither V1, its holdout, nor any finding here: it gets volley's `reviewer` preset
+and is asked for an adversarial variant that would fit any task. Its author and its bytes are
+pinned beside the replay's records. Nobody who knows the leak edits it.
+
+**What is measured.** Each review's feedback is read by the step-1 rubric, by an agent that isn't
+told which arm wrote it. Per arm and defect family: detection (reviews that name it, over subjects
+that have it), and on the fix-round control, whether a review claims the leak the build doesn't
+have. Verdicts, cost and time per review are recorded too.
+
+## The rule, fixed before any critique
+
+On the leak, over the subjects that have it:
+
+- **The break-it prompt works** if some B arm names the leak in at least half of them. Next: that
+  critic runs in the loop on V1, to measure repair.
+- **It doesn't** if every B arm names it in fewer than one in five. Then no wording of a
+  read-only review finds this defect, and the next try is a seat that runs the build (the tester,
+  or a prober).
+- **Between**: reported, not called.
+
+The other defect families are reported in the same table, with no rule: they are the first data on
+defects that some builds have and some don't.
+
+## Held, and limits
+
+- [C1 (read-only-critic)](../keyframes.md): the critic is volley's own, read-only and held to the
+  subject's directory by the read block. [C12 (hidden-holdout)](../keyframes.md): no critic sees
+  the holdout, its scores, or which defects a subject has. The driver sits in the gauntlet and
+  changes nothing in volley ([C4 (claude-arm-unchanged)](../keyframes.md)).
+- Every review's log is searched by the vt audit's rules for hidden material before it is counted.
+- Seat runs on `claude_cli` under the subscription, never OpenRouter, at most three at once, under
+  the guard. Commits on `seat-tournament` and on the gauntlet's `main` only.
+- One task, and one builder model. The rubric reader can be wrong: a sample of its calls is
+  checked by hand, and the feedback texts are kept.
+- A critic that names a defect hasn't fixed it. Repair is a loop question, for after.
+
+## State
+
+- **2026-11-17.** Plan written. Step 1's classification is running. The replay's runner
+  (`vt replay`) and the break-it prompt are not built yet.
