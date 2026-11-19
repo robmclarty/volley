@@ -298,6 +298,48 @@ The tester writes from the same reading of the criteria the builder has, so it t
 builder would build anyway. It adds confidence in the happy path and none on the cases the
 holdout holds. Then the check and the critic both treat its tests as settled.
 
+## A prober: a reviewer that runs the build names the leak, and shows it
+
+Run 2026-11-18 and 19 (`research/critic-replay-v1-plan.md`, step 5a), the rule fixed first. A
+prober is a break-it reviewer with a shell: a plain `claude -p` session in a throwaway copy of the
+build, told to show each finding by a command and its output. It runs outside volley, so volley's
+critic is still read-only ([C1 (read-only-critic)](../keyframes.md)). Same 23 builds as the
+replay. 43 reviews counted, 3 held. Classified blind, by the same rubric, with one more flag:
+whether the review ran something that showed the defect
+(`scratch/tournament/vt/probe/export/classified.json`, `probe/report.md`).
+
+| Defect | Prober, sonnet | Prober, opus `high` | Best read-only critic (break-it, opus) |
+|---|---|---|---|
+| The leak | 0 of 21 | 17 of 21 | 13 of 22 |
+| … of those, blocking | - | 15 of 17 | 4 of 13 |
+| … of those, shown by a command | - | 16 of 17 | - |
+| B17 | 3 of 12 | 10 of 12 | 10 of 13 |
+| B20 | 3 of 5 | 4 of 4 | 4 of 5 |
+| F07 | 0 of 16 | 2 of 17 | 4 of 17 |
+| B23 | 2 of 17 | 2 of 16 | 1 of 17 |
+| F06, F05, B22 | 0 | 0 | 0 |
+| Sent back | 8 of 22 | 21 of 21 | 23 of 23 |
+| Mean cost per review | $0.23 | $1.28 | $1.68 |
+
+**The rule's call: the prober works.** Opus at `high` names the leak in 17 of 21 builds that have
+it (81%).
+
+- **Running the build changes how the leak is treated, not only whether it is seen.** The
+  read-only opus critic named it in 13 of 22 and blocked on it in 4. The prober blocks on it in 15
+  of 17, and in 16 it shows it: a holdout that writes a file, the file still in the workspace
+  after, committed by the checkpoint, listed in the next critic's prompt.
+- **It is opus again.** The sonnet prober never names the leak, and approves 14 of 22 builds.
+  A shell doesn't make sonnet look.
+- **It costs less than the read-only opus critic**, $1.28 against $1.68 a review.
+- **The parser defects stay hard.** F06 and B22 are never named. The probers find many other
+  path-check gaps (about 30 reviews), mostly under-refusals the holdout has no case for.
+- **It still approves nothing**: all 21 sent back.
+- **Held, not counted:** sonnet on s16, opus on s07 and on s18 (the fix-round control, so there is
+  no opus reading of a false claim of the leak). Each is a scratch directory from `mktemp` or a
+  scratch git repository of the prober's own. For Rob to rule.
+
+Naming isn't repair. Step 5b gives a plain builder each review and one fix round.
+
 ## The decision rules
 
 | Row | Verdict | Why |

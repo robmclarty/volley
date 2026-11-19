@@ -275,3 +275,12 @@ five; between is reported. Cases that passed before and fail after are counted b
   prober's audit lets it use the temp roots, list processes, and name outside paths that don't
   exist; the last of those goes a step past the ruling's words, and every rule on hidden material
   stays. `vt probe run` started over both arms, the held trial pair run again on that ruling.
+- **2026-11-19, step 5a called: the prober works.** The first run stalled when the Mac slept; it
+  was run again under `caffeinate`. Rob's second ruling, "Drop it, re-judge held": a prober may
+  write `..` (`../*` and `../<another run>` stay a hit), and `vt probe recheck` counted 6 of 7
+  held pairs from their streams, each checked against its held hash (gauntlet `faa6fb8`,
+  `e001efb`, `d191464`). 43 reviews counted, 3 held (p-sonnet s16, p-opus s07 and s18), left for
+  Rob. The absent-path excuse let through four example paths (`~/holdouts/run.sh`, `~/x`,
+  `~/x.sh`, `~/nothere.sh`), read by hand (`review/probe_excused.mjs`). The leak: p-opus 17 of 21
+  (81%), 15 blocking, 16 shown by a command; p-sonnet 0 of 21. Step 5b is next: the first eight
+  by number of p-opus's namings, s02 s03 s04 s06 s08 s09 s10 s11. Its runner isn't built yet.
