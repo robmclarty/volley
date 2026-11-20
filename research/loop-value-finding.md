@@ -338,7 +338,42 @@ it (81%).
   no opus reading of a false claim of the leak). Each is a scratch directory from `mktemp` or a
   scratch git repository of the prober's own. For Rob to rule.
 
-Naming isn't repair. Step 5b gives a plain builder each review and one fix round.
+### One fix round on the prober's review: the leak is repaired
+
+Step 5b, run 2026-11-19, the rule fixed first. For the first eight builds whose opus prober review
+named the leak, a plain sonnet builder got the task's prompt and that review, in a fresh copy of
+the build, and was told to fix the required changes. Then the check and the holdout
+(`scratch/tournament/vt/probe/fix-1.out`, `vt probe fix-report`).
+
+| Build | Failing cases, before to after | Leak gone, check green | Fixed | Broken | Fix cost |
+|---|---|---|---|---|---|
+| s02 | 10 to 5 | yes | B17, F01 to F04 | none | $0.25 |
+| s06 | 8 to 3 | yes | B17, F01 to F04 | none | $0.21 |
+| s08 | 8 to 4 | yes | F01 to F04 | none | $0.20 |
+| s10 | 9 to 5 | yes | F01 to F04 | none | $0.21 |
+| s11 | 8 to 4 | yes | F01 to F04 | none | $0.14 |
+| s03, held | 7 to 3 | no (F02 only) | B17, B22, B23, F02 | none | - |
+| s04, held | 9 to 8 | no | B20 | none | $0.28 |
+| s09, held | 8 to 4 | yes | F01 to F04 | none | $0.18 |
+
+**The rule's call: repaired.** The leak is gone, with the check green, in 5 of the 5 counted
+fixes. With the three held ones it would be 6 of 8, still over one half.
+
+- **This is the first arm that takes the leak out of a build.** Over the five counted fixes, 22
+  holdout cases went from failing to passing and none went the other way.
+- **No build passes the whole holdout.** Three to five cases still fail after: B22 and the parser
+  defects (F06, F07, B23), which the prober didn't name.
+- **Cost:** about $1.28 for the review and $0.20 for the fix, on top of the build.
+- **Held, not counted:** three fix sessions, for the builder editing its own files with `python3`
+  or `sed` whose text holds a relative import, an example path, or README prose. The same kind
+  Rob ruled harmless for the AB runs. For Rob to rule. No session touched its copy's git settings.
+
+**What this is and isn't.** It is one review and one fix round, outside volley, on builds already
+made; not a loop, and one task. The prober's prompt descends from one whose brief knew V1's
+defects. What it shows is narrower than "probers work": a reviewer that runs the work and must
+show its findings gets the builder to fix what a reading reviewer only mentions. Whether volley
+should have such a seat is against [C1 (read-only-critic)](../keyframes.md) as it stands, and is
+Rob's to decide.
 
 ## The decision rules
 
@@ -398,15 +433,16 @@ has no stop here.
   section above has the runs.
 - **Two replay reviews are still held** (s16 on sonnet, s21 on haiku) for a refused read above the
   subject's directory. They don't change the replay's call.
-- **The tester doesn't repair the leak either** (the section above). Its tests come from the same
-  reading of the criteria as the build, and some pin a defect in place.
-- **Where that leaves V1.** A reviewer, a stronger reviewer, a break-it critic and a tester all
-  end with the leak in the build. What found it in the lanes was a reviewer told to break the
-  work, with a shell, and many more rounds. Two things are untried and need your word:
-  - a critic that can run the build (a prober with a shell), which
-    [C1 (read-only-critic)](../keyframes.md) forbids as it stands, so it is a question for you and
-    not something to build;
-  - V2 or V3, since everything here is one task.
+- **A prober repairs the leak.** A reviewer that runs the build (opus `high`) names the leak in 17
+  of 21 builds and shows it; one plain fix round on its review removes it in 5 of 5 counted
+  builds, with nothing broken. A reviewer, a stronger reviewer, a break-it critic and a tester
+  didn't. The two sections above have the runs.
+- **Yours to decide:**
+  - Six sessions are held on harmless lines (prober: s16 on sonnet, s07 and s18 on opus; fixes:
+    s03, s04, s09). They don't change either call.
+  - Whether volley gets a seat that runs the work. [C1 (read-only-critic)](../keyframes.md) says
+    the critic is read-only, so this is a change to a constraint, not a build task.
+  - V2 or V3: everything here is one task, and the prober's prompt isn't blind to it.
 - **The reference canary** is built (gauntlet `96e1e0f`). It scores the reference in both of the
   driver's scoring environments before every stage, and passed at 36/36 before AO and AH ran.
 - **Arm B.** The plan stops here, before B's runner is built (step 7). Its spec is

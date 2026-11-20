@@ -284,3 +284,10 @@ five; between is reported. Cases that passed before and fail after are counted b
   `~/x.sh`, `~/nothere.sh`), read by hand (`review/probe_excused.mjs`). The leak: p-opus 17 of 21
   (81%), 15 blocking, 16 shown by a command; p-sonnet 0 of 21. Step 5b is next: the first eight
   by number of p-opus's namings, s02 s03 s04 s06 s08 s09 s10 s11. Its runner isn't built yet.
+- **2026-11-19, step 5b called: repaired.** `vt probe fix --arm p-opus` on s02 s03 s04 s06 s08
+  s09 s10 s11 (gauntlet `ccc9c8d`; git on a session's copy hardened after, `2c468bd`; driver
+  tests 283 of 283). Five fixes counted, three held (s03, s04, s09: the builder's own `python3`
+  and `sed` edits), left for Rob. The leak is gone with the check green in 5 of 5 counted; 22
+  cases fixed, none broken. With the held three it would be 6 of 8. No fix session touched its
+  copy's git settings. The sections are in `research/loop-value-finding.md`. This plan is done;
+  what comes next is Rob's.

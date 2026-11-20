@@ -587,3 +587,8 @@ step and commit it on seat-tournament, staging by name.
 - **2026-11-18, the tester ran in the loop (arms AT and ATO) and is called.** By step 4 of
   `research/critic-replay-v1-plan.md`: the leak is in every final build of both arms, so the rule
   reads "doesn't". Row 0c reads each against A as neutral. Stopped for Rob.
+- **2026-11-19, a prober names the leak and one fix round repairs it.** Step 5 of
+  `research/critic-replay-v1-plan.md`, outside volley: an opus reviewer with a shell names the
+  leak in 17 of 21 builds; a plain sonnet fix round on its review removes it in 5 of 5 counted,
+  with nothing broken. Six sessions are held for Rob. Stopped for Rob: whether volley gets such a
+  seat is a change to C1.
