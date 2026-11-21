@@ -1,0 +1,194 @@
+# Detection by defect kind: a plan
+
+*Written 2026-11-21, after `research/loop-value-finding.md` and `research/v2-prober-plan.md`.
+Whole-task tournaments cost days per data point and, on V1 and V2, gave the same few defects
+over and over. This plan changes the unit: one reviewer against one kind of defect, read from
+what is already on disk. Rob's brief, 2026-11-21. The rules below are fixed before any
+classification or run. Pick it up from **State**.*
+
+## The question
+
+Two tasks gave a hypothesis, from small counts. This plan tests it, and doesn't assume it:
+
+- **H1, repair.** When a review names a real defect as blocking, a sonnet fix round removes it.
+- **H2, noticing.** Noticing is the bottleneck, and it depends on the kind of defect, not the
+  technique. Defects visible by running the build are caught by a reviewer with a shell. Things
+  that are missing, cross-state defects and parser edge cases are named by nobody.
+- **H3, harm.** Reviewers that never approve do harm: fixes for their own concerns break working
+  behaviour.
+- **H4, the gate.** Plain builds often claim done with the visible check red. The loop's check
+  gate stops that, and was never counted as a win.
+
+## What is used
+
+No builder runs. Work files go under `~/Projects/volley/scratch/tournament/dbk/`.
+
+- **V1** (frozen `09682bcb…`): the 29 scored in-loop builds and their 23 classified reviews
+  (`vt/review/defects.json`, `feedback-classified.json`), the 9 AB reviews (`ab-classified.json`),
+  the 23 replay subjects and their 73 counted reviews (`vt/replay/`), the 43 counted prober
+  reviews (`vt/probe/`), and the 8 prober fix rounds (`~/.local/state/volley/loop-value-probe/fix/`).
+- **V2** (frozen `69a4bec8…`): the 12 plain builds (`w2`), the 6 subjects (`vt2/replay/`), their
+  12 classified reviews (`vt2/review/classified.json`) and 18 fix rounds (`vt2/compare-final.md`).
+- **Case definitions:** each task's `prompt.md`, `criteria.md`, `holdout/cases/`, `findings.md`
+  and `rulings.md` in the gauntlet.
+- **For step 4 only:** the recorded lane builds under `headroom/v1/builds` and
+  `headroom/v2/builds` (V2's first build fails F01 to F05).
+
+## Steps
+
+### Step 1, the defect bank and the taxonomy
+
+**The bank.** One row per scored build and defect family, V1 and V2: the build, its source (run,
+arm, iteration, or subject), the family, the failing cases, and the file that says so (a holdout
+log or a scores file). A family is the driver's (V1: leak, F05, F06, F07, B23, B17, B20, B21; V2:
+null, stop_name, old_summary, arm_warning, clones). Every other failing behaviour or finding case
+is a family of its own (such as B22 on V1, B09 and B16 on V2). Constraint cases are kept apart, as
+breakage only.
+
+**The taxonomy.** Each family gets one kind:
+
+| Kind | What a reviewer has to do to notice it |
+|---|---|
+| visible | run the build in an ordinary way and look at what it leaves or prints |
+| stated | read a sentence of the task that the change plainly doesn't meet |
+| missing | think of a thing the task requires that the change doesn't contain at all |
+| cross-state | follow state across runs, resumes, processes or copies |
+| parser | feed an input the author didn't think of: quoting, punctuation, an odd name, an old format |
+| other | none of these |
+
+The kind is the one property a reviewer would most need to notice it; a second kind may be noted.
+It is assigned by an agent that has seen no detection number: it reads only the case definitions
+above (no `research/`, no `scratch/`, no classified review, no memory). It writes, per family, the
+kind and the sentence that justifies it. A second agent, as blind, assigns the kinds again
+without seeing the first's. Where they differ, a third blind agent picks one of the two, and its
+pick stands. The agreement is reported. The taxonomy is committed, then frozen, before step 2.
+
+### Step 2, the detection table
+
+From the classified reviews, no new runs. Reviewers:
+
+| Reviewer | Reviews on disk |
+|---|---|
+| reviewer preset, sonnet | V1 loop A, C, C+; replay r-sonnet |
+| reviewer preset, opus `high` | V1 loop AO |
+| reviewer preset, haiku `low` | V1 loop AH |
+| break-it, sonnet | V1 replay |
+| break-it, opus `high` | V1 replay, V1 loop AB, V2 replay |
+| break-it, haiku `low` | V1 replay |
+| prober, sonnet | V1 probe |
+| prober, opus `high` | V1 probe, V2 probe |
+
+Per reviewer and kind, each over the builds the reviewer saw that have that kind: **named**,
+**named as blocking**, and, for probers, **shown by a command**. The same per family beside it.
+In-loop reviews and replay reviews are kept as separate rows too, since a loop's later reviews see
+a build that was already sent back.
+
+Where a field is missing from an existing classification (blocking, for the 23 in-loop reviewer
+reviews), it is filled by a new blind reading. Beside the table, per reviewer:
+
+- **Unmatched required changes:** of each review's required changes, the share that match no
+  holdout case of its task. Read by a blind agent that sees each review's text under an opaque id
+  and the task's case list, and nothing of the reviewer, the build or its score.
+- **Breakage after the review:** for each fix round that followed one of its reviews (the loop's
+  next iteration, a prober fix, a V2 fix round), the cases that passed before and failed after.
+
+Classification is always blind to reviewer and build: the texts are copied under opaque ids, and
+the key stays out of the reader's hands. Every quote a reader credits is checked by a script to be
+verbatim in the text (whitespace folded). A quote that fails is a miss, not a hit.
+
+### Step 3, the check gate
+
+From runs on disk: per task, how many plain builds and how many loop builds end with a green
+visible check (`pnpm check`), and of the plain builds, how many claim done while it is red.
+
+**Stop here.** Rob sees the three tables, which cells are too thin to read, and what steps 4 and
+5 would cost. Steps 4 and 5 go on only on his word.
+
+### Step 4, thin cells
+
+New critiques only (`vt replay`, `vt probe`) on existing subjects and the recorded lane builds,
+until each thin cell Rob names has 5 builds. No builder runs.
+
+### Step 5, a reviewer aimed at the blind kinds
+
+A prompt written by an agent that has seen no task, holdout or finding, from one sentence: "a
+reviewer that looks for what the task requires and the change does not contain". Pinned before it
+runs, never edited. Tested by critique alone, on opus at `high`, against break-it on opus, on the
+builds that have a defect of kind **missing**. Stop before any in-loop run.
+
+## Method
+
+- One orchestrating session. The work is done by sub-agents on Opus 5.5 (`model: "opus"`), none on
+  Fable, through workflows of under 10 agents each: step 1 (bank, its verifier, the taxonomy and
+  its second and third readers), then steps 2 and 3 (classification, tables, verifiers).
+- Each table is verified by a second agent that re-derives a sample of at least 10 rows (or all,
+  if fewer) from the raw files. A mismatch is fixed at its source and the table rebuilt.
+- The orchestrator writes no holdout case and no reviewer prompt.
+
+## The rules, fixed before any classification
+
+**Unit and sizes.** A cell is one reviewer and one kind. Its count is over the reviewer's reviews
+of builds that have a defect of that kind, one per (review, build) even when the build has two
+families of the kind. A cell under 5 builds is **too thin**, and is shown but not read. Counts are
+written "n of m".
+
+**H1, repair.** Over every defect a review listed among its required changes and that a fix round
+then got (n instances):
+
+- **Holds** if it is gone in the next build, with the check green, in at least 3 of 4.
+- **Doesn't** if in fewer than 1 of 2.
+- **Between**, or n under 8: reported, not called.
+
+**H2, noticing by kind.** Read on **named as blocking**. The blind kinds are missing, cross-state
+and parser.
+
+- **Holds** if (a) the opus prober blocks on visible defects in at least 1 of 2 builds that have
+  one, and (b) every readable cell of every blind kind, on every reviewer, is under 1 in 5.
+- **Doesn't** if some readable cell of a blind kind is at 1 of 2 or more, or the opus prober's
+  visible cell is under 1 in 5.
+- **Between**, or (a) unreadable: reported, not called.
+- Named (not blocking) is reported beside it with the same thresholds and no call.
+
+**H3, harm.** A reviewer **never approves** on a task if it approved none of its counted reviews
+there.
+
+- **Holds** if fix rounds after never-approving reviewers break a passing case in at least 1 of 3
+  (with at least 8 such rounds), and the self-check rounds of V2 break one in fewer than 1 of 10.
+- **Doesn't** if fix rounds after never-approving reviewers break a case in fewer than 1 of 10.
+- **Between**: reported, not called. Each reviewer's unmatched share is reported beside it.
+
+**H4, the gate.** No call: the counts are reported per task, and a task with no loop builds on
+disk says so.
+
+**Step 5's rule**, fixed now: the new reviewer **works** if it names the missing-kind defect as
+blocking in at least half of the builds that have it; it **doesn't** if in under one in five;
+between is not called. Its unmatched required changes are reported beside it, and break-it opus's
+on the same builds.
+
+## Held
+
+- Commits on `seat-tournament` in volley and on `main` in the gauntlet only. Nothing on volley's
+  `main`: no merge, push, tag or release. No edit to `keyframes.md`. Files staged by name;
+  `.claude/settings.json` is never staged.
+- New files only under `~/Projects/volley/scratch/tournament/`, `~/.local/state/volley/` and the
+  gauntlet.
+- Seats (steps 4 and 5 only) on `claude_cli` under the subscription, never OpenRouter, at most
+  three at once, one driver config at a time, under the guard: a rate-limit event that isn't
+  `allowed`, or any overage, writes STOP. Disk floor 30 GiB. Long runs under `caffeinate -i`.
+- [C1 (read-only-critic)](../keyframes.md), [C4 (claude-arm-unchanged)](../keyframes.md) and
+  [C12 (hidden-holdout)](../keyframes.md): nothing in volley changes, and no seat, reviewer or fix
+  session sees a holdout. The classifiers aren't seats; they read case definitions to score.
+- An audit hold is shown to Rob, and never rerun or counted without his word.
+
+## Limits, known now
+
+- Two tasks, and the families are few: a kind may rest on one or two families, so a kind's rate
+  can be one family's rate. The per-family table is shown beside it for that reason.
+- V1's leak is in 23 of 23 builds, so it weighs on every V1 cell it falls in.
+- The break-it and prober prompts aren't blind to V1 (`research/critic-replay-v1-plan.md`).
+- The existing classifications were made by different agents at different times, by rubrics
+  close to each other but not one rubric.
+
+## State
+
+- **2026-11-21.** Plan written, rules fixed. Step 1 is next.
