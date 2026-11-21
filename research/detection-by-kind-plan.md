@@ -282,3 +282,34 @@ on the same builds.
   - p-opus s07: `git worktree` commands on scratch copies of its own.
   The 45 new reviews and V2's 12 earlier ones are being classified blind, by one rubric.
   Free disk is 33 GiB.
+- **2026-11-21, 4a and 5 done: step 5 reads "works", on the line; stopped for Rob.** The 57 V2
+  reviews were copied under new opaque ids with no index and classified blind by three opus
+  readers, one rubric for every V2 family (`dbk/classify/v2r-*.json`). The tables are in
+  `dbk/tables-4a/` (`run_all_4a.sh`). Step 2's `dbk/tables/` still rebuilds byte for byte.
+  - **Checks.** 665 of 665 quotes are verbatim. A second blind reader agreed on 149 of 150 named
+    or blocking calls and 17 of 18 case matches. On V2's 12 earlier reviews, the new reading
+    agrees with step 2's on blocking in 93 of 96 pairs.
+  - **The verifier caught uneven `arm_warning` credit.** Two readers counted mentions of other
+    per-arm warnings (unsandboxed builder, flat ladder); one didn't. F05 tests only the billing
+    meter, and the rubric says a family is named when the review describes what its cases test.
+    So a blind reader re-judged `arm_warning` on all 57 by that rule (5 named, 4 blocking), as an
+    override (`v2r-armwarning-strict.json`). Eight credits went off, and no blocking call by kind
+    moved. The lenient tables are kept in `dbk/tables-4a-lenient/`.
+  - **Step 5: works, at 3 of 6, exactly on the line.** The missing-thing reviewer (opus `high`)
+    blocks on a missing-kind defect in s02, s05 and s06. Break-it opus on the same builds: 2 of
+    6, both through B16. On the billing warning alone, which every build has: missing-opus 2 of
+    6, between; break-it opus 0 of 6. Required changes matching no case: missing-opus 22 of 29,
+    break-it opus 24 of 28. missing-opus approved 0 of 6. **The call rests on the held m-opus
+    s07**: counted as caught it is 4 of 7 (works), and as missed 3 of 7 (between).
+  - **The new V2 reviewers**, blocking on the missing kind: reviewer sonnet 0 of 7, reviewer opus
+    2 of 5, reviewer haiku 1 of 7, break-it sonnet 1 of 7, break-it haiku 2 of 7, prober sonnet 1
+    of 6. Cross-state (clones, B09) stays near zero: every new reviewer has 0 of 3 to 5. s07's
+    null and stop_name sit on one build, so they are too thin to read. Reviewer sonnet and haiku
+    and break-it sonnet each approved 5 of 7 V2 builds.
+  - **H1 holds**: 24 of 28, with 3 new V2 B09 repairs. **H3 is between**: 5 of 17, unchanged.
+    No fix round followed the new reviews.
+  - **H2: the plan's rule has a conflict, for Rob.** "Doesn't" (a readable blind cell at 1 of 2
+    or more) is now met, by missing-opus at 3 of 6. "Between, or (a) unreadable: not called" also
+    applies, because (a) has no visible cell. The plan doesn't say which wins. Without
+    missing-opus, no blocking cell reaches 1 of 2, so it reads as it did at step 2.
+  - Six held pairs wait for Rob's ruling (the entry above). No in-loop run was started.
