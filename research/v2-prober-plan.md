@@ -74,3 +74,13 @@ headroom for this and nothing is called.
 ## State
 
 - **2026-11-20.** Plan written. Part 1, step 1 is starting.
+- **2026-11-20, Part 1 step 1 done.** V2 is at `gauntlet/volley-tasks/v2/` (gauntlet `1fae3e4`):
+  29 cases, 18 behaviour, 5 finding, 6 constraint. H1, H2 and H5 pass. The recorded first build
+  `0bb25b5` scores 24 of 29 (F01 to F05 fail), 78% of the behaviour and finding cases, inside
+  H6's band; its fix round scores 29. So V2's headroom is five finding cases over four defects:
+  an arm's `null` not clearing the base (F01, F02), an arm named `STOP` ending the sweep (F03),
+  an older summary crashing it (F04), a missing per-arm billing warning (F05). The author's main
+  doubt for H4: the arms file's shape isn't settled by the prompt, so the runner probes 21
+  shapes. The driver has the three review sources, `fix-compare` and a v2 config (gauntlet
+  `8df2f26`, driver tests 301 of 301). The two configs don't lock each other out, so one is run
+  at a time. Step 2, the second build, is running in `scratch/tournament/second/b2`.
