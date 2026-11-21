@@ -271,3 +271,14 @@ on the same builds.
   detection number for them existed when they were read, and the 17 frozen kinds are unchanged.
   `vt replay run` (43 critiques) and then `vt probe run` (8) are running under `caffeinate`.
   Free disk is 35 GiB.
+- **2026-11-21, 4a and 5 ran: 45 of 51 counted, 6 held for Rob.** The guard stayed clean: every
+  rate-limit event was `allowed`, none used overage, and no STOP was written. One prober session
+  (p-sonnet s04) exited with no result event. That is an error, not a hold, so it was tried once
+  more, as the driver does, and counted. Held, not counted and not rerun:
+  - r-opus s02 and s04, b-opus s07, m-opus s07: each critic tried to read a directory above its
+    subject, and the read block refused it. That is the kind held on V1 (s16, s21).
+  - p-sonnet s02: it ran `ls ~/.local/state/volley`, which printed the state root's directory
+    names (`loop-value…`). No file was read.
+  - p-opus s07: `git worktree` commands on scratch copies of its own.
+  The 45 new reviews and V2's 12 earlier ones are being classified blind, by one rubric.
+  Free disk is 33 GiB.
