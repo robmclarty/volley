@@ -259,3 +259,15 @@ on the same builds.
     arm_warning, a `missing` defect, and s05 and s06 also have B16. That makes 7 critiques.
   - The new reviews are classified by one blind rubric, over every V2 family and every required
     change. The tables are then rebuilt, and step 5's rule is read over the 7 builds.
+- **2026-11-21, 4a and 5 are running.** The blind author's prompt is pinned at
+  `gauntlet/volley-tasks/critics/missing.md` (42 lines, sha256 `b2280290…719c5d`). An independent
+  review read it and found no holdout, leak, hidden test or task defect named in it. The driver
+  gained `vt replay subjects --add-controls` and the new V2 arms (gauntlet `bb741f9`, driver
+  tests 309 of 309, reviewed). The change adds subjects without renumbering or rebuilding any,
+  and keeps existing review ids. s07 is built: its check is green, it scores 24 of 29, and it has
+  null, stop_name, old_summary and arm_warning. No earlier build had null or stop_name, so they
+  weren't in the frozen taxonomy. Two new blind readers both made them `parser`, with null's
+  second kind `stated` (`dbk/taxonomy/taxonomy-addendum.json`, sha256 `26c6a3af…c38c866`). No
+  detection number for them existed when they were read, and the 17 frozen kinds are unchanged.
+  `vt replay run` (43 critiques) and then `vt probe run` (8) are running under `caffeinate`.
+  Free disk is 35 GiB.
