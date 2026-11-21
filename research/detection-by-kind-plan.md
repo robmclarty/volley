@@ -221,3 +221,29 @@ on the same builds.
   **No family is `visible` as its first kind**, the leak included. So under the rule as fixed,
   H2's part (a) has no cell, and H2 can't be called. The rule stays. A reading by second kind is
   reported beside it, with no call. Step 2 is next.
+- **2026-11-21, steps 2 and 3 done; stopped for Rob.** 160 counted reviews were copied under
+  opaque ids (`dbk/blind/`, key in `dbk/blind-key/`): V1 148, V2 12. AT and ATO's critics are
+  left out, since the reviewer table doesn't list them. Three blind opus classifiers filled the
+  missing fields: blocking on the 23 in-loop reviewer reviews; V1 B16 and B22, and V2 B02, B04 and
+  B05, which some old rubrics lacked; and every review's required changes, each matched to a case
+  or none. 568 of 568 credited quotes are verbatim. The verifier re-derived 1050 of 1050 detection
+  values and every sampled breakage, repair, gate and rule line from the raw files. It found one
+  wrong label (why the s03 prober fix is out: it is an audit hold). The label was fixed in
+  `build_bank.mjs` and the tables rebuilt, and no count moved. A second blind classifier agreed on
+  21 of 21 case matches and 67 of 67 named or blocking calls, over 16 reviews. One blindness
+  slip: `gaps.json` listed the 23 in-loop reviewer reviews by opaque id, so for those 23 the
+  classifiers could tell their setting. The tables and the arithmetic are in `dbk/tables/`
+  (`tables.md`, `rules.md`, rebuilt by `dbk/scripts/run_all.sh`). The rule readings:
+  - **H1 holds**: 21 of 25 blocking defects were gone in the next build with the check green. The
+    4 misses are B17 twice and F07 twice.
+  - **H2 isn't called**, since part (a) has no cell. Part (b) fails on its own: 8 of 18 readable
+    blind cells are at 1 in 5 or more (B17, which is cross-state, is blocked by break-it opus and
+    haiku and by the opus prober in 8 of 12 or 13). No cell reaches 1 of 2. Parser defects stay
+    near zero: F06 0 of 90, B22 0 of 160. By second kind, with no call, the opus prober blocks
+    on visible defects in 17 of 27 builds.
+  - **H3 is between**: 5 of 17 fix rounds after never-approving reviewers broke a case, and
+    self-check broke none of 6. 4 of the 5 are V2's C01 and C02. The share of required changes
+    that match no case: break-it opus 112 of 158, prober opus 34 of 92.
+  - **H4**: every plain build claimed done. 2 of 6 on V1 and 6 of 12 on V2 did so with the check
+    red. 26 of 26 V1 loop finals are green. V2 has no loop builds.
+  Steps 4 and 5 wait for Rob's word.
