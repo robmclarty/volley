@@ -1,0 +1,76 @@
+# The prober on a second task: a plan
+
+*Written 2026-11-20, after `research/loop-value-finding.md`. On V1 the one technique that took
+the main defect out of a build was a reviewer that runs the work (a prober) and one fix round on
+its review. But that is one task, and the prober's prompt descends from one whose brief knew V1's
+defects. This plan builds V2 and runs the same prompt on it, unchanged. Rob's word, 2026-11-20:
+"ok do it". Pick it up from **State**.*
+
+## Part 1: V2, by the headroom spec
+
+`research/headroom-test-spec.md` names V2: matrix arms (`--arms`, `--shard`), seed `c36c407`,
+recorded first build `0bb25b5`. It is built as V1 was, to gates H1 to H6, under
+`gauntlet/volley-tasks/v2/`:
+
+| Step | Work | Who |
+|---|---|---|
+| 1 | The holdout, runner, prompt, criteria, `findings.md`, `task.json`, to H1, H2 and H5 | author, opus at `xhigh` |
+| 2 | H4's second build, from the prompt and the seed alone | sonnet at `high` |
+| 3 | Rulings on the second build's failures, H3, the calibration table, the freeze | a fresh opus agent at `xhigh` |
+
+No agent is on Fable. The orchestrator doesn't write cases. **Stop** if a gate fails or the
+recorded first build lands outside H6's band (40% to 90%): V2 then can't answer this, and Rob
+hears why.
+
+## Part 2: three second rounds, on the same builds
+
+**Builds.** Six plain builds of V2: `claude -p`, sonnet, the plain arm's surface, as arm P on V1.
+Each is scored on the frozen holdout. A build that claims done with a green check is a subject.
+
+**Arms.** Each subject gets all three, each in a fresh copy, each ending in one plain sonnet fix
+session and then the check and the holdout:
+
+| Arm | What the fix session is given |
+|---|---|
+| S, self-check | The task's prompt, and one line: read your work against the task again and fix what is wrong. No review. |
+| R, read-only review | The task's prompt and a review by `volley critique` with the break-it prompt, opus at `high`. |
+| Pr, prober | The task's prompt and a review by the prober, opus at `high`. |
+
+The break-it and prober prompts are the pinned bytes used on V1
+(`gauntlet/volley-tasks/critics/`), unchanged. S is the control: it says what a second round is
+worth by itself, at a sonnet session's cost.
+
+**Measured, per subject and arm:** holdout cases failing before and after, cases fixed and
+broken, the check, cost and time (review and fix apart). The reviews are classified against V2's
+findings, blind to arm, as on V1.
+
+## The rules, fixed before any run
+
+A subject's **gain** under an arm is the cases it fixed less the cases it broke, with a red check
+after counted as no gain.
+
+- **The prober helps** if Pr's gain is greater than S's on at least 5 of the 6 subjects.
+- **It doesn't** if it is greater on 2 or fewer.
+- **Between**: reported, not called.
+
+The same rule reads R against S, and Pr against R. A subject whose arm is held or errored is left
+out of that pair's count, and a pair with fewer than 5 subjects left is not called. If fewer than
+4 of the 6 builds are subjects, or the builds' mean score is over 90% of the cases, V2 has no
+headroom for this and nothing is called.
+
+## Held
+
+- Commits on `seat-tournament` and on the gauntlet's `main` only. Nothing on volley's `main`, and
+  no edit to `keyframes.md`. New files only under `scratch/tournament/`, `~/.local/state/volley/`
+  and the gauntlet.
+- Seats on `claude_cli` under the subscription, never OpenRouter, at most three at once, under
+  the guard. Disk floor 30 GiB.
+- No seat, reviewer, prober or fix session sees the holdout
+  ([C12 (hidden-holdout)](../keyframes.md)). The prober and the fix sessions run outside volley,
+  whose critic stays read-only ([C1 (read-only-critic)](../keyframes.md)); the driver sits in the
+  gauntlet ([C4 (claude-arm-unchanged)](../keyframes.md)).
+- Audit holds are shown to Rob and never rerun or counted without his word.
+
+## State
+
+- **2026-11-20.** Plan written. Part 1, step 1 is starting.
