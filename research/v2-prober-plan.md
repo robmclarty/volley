@@ -155,3 +155,12 @@ headroom for this and nothing is called.
   on s01 is its own `pgrep` output naming other sessions' copies, and a relative scratch path the
   audit read as outside (nothing was left outside). No pair has five subjects with both sides
   counted, so nothing is called.
+- **2026-11-21, called: nothing helps on V2.** Rob's ruling, "Count all 7 as they ran": the seven
+  held sessions were counted from their hashed streams under a recorded ruling (gauntlet
+  `5ff0fc2`, driver tests 303 of 303), and the s01 prober review got its fix round. With six of
+  six counted on every source (`scratch/tournament/vt2/compare-final.md`): prober over
+  self-check 2 of 6, read-only over self-check 2 of 6, prober over read-only 1 of 6, so each
+  reads "doesn't". Mean gains: self-check 0.00, read-only +0.17, prober -0.33. The 12 reviews,
+  classified blind (`scratch/tournament/vt2/review/classified.json`), name F05 once and B08
+  once, both minor; 8 ask for changes to a plain sweep, and fixes broke C01 and C02 four times.
+  The section is in `research/loop-value-finding.md`. This plan is done.

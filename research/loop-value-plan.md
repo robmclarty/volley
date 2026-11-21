@@ -592,3 +592,6 @@ step and commit it on seat-tournament, staging by name.
   leak in 17 of 21 builds; a plain sonnet fix round on its review removes it in 5 of 5 counted,
   with nothing broken. Six sessions are held for Rob. Stopped for Rob: whether volley gets such a
   seat is a change to C1.
+- **2026-11-21, the prober on V2: it doesn't help.** By `research/v2-prober-plan.md`, on a second
+  task the prober's review and one fix round gain less than a fix round with no review (2 of 6),
+  and break the plain sweep three times. V1's prober result doesn't carry over. Stopped for Rob.

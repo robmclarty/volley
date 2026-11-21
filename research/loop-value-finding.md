@@ -375,6 +375,42 @@ show its findings gets the builder to fix what a reading reviewer only mentions.
 should have such a seat is against [C1 (read-only-critic)](../keyframes.md) as it stands, and is
 Rob's to decide.
 
+## The prober on a second task: it doesn't help
+
+Run 2026-11-21 by `research/v2-prober-plan.md`, its rules fixed before any run. V2 is matrix arms
+(`--arms`, `--shard`), built to the headroom spec's gates and frozen at `69a4bec8` (gauntlet
+`fefb8cb`). Six plain sonnet builds with a green check (it took twelve: six left `pnpm check`
+red) scored 25 to 28 of 29. Each got three second rounds, each one sonnet fix session: no
+review (self-check), the read-only break-it critic on opus, and the prober on opus, both prompts
+the V1 bytes unchanged. Seven sessions held by the audit were counted on Rob's ruling.
+
+| Second round | Mean gain | Builds improved | Broken cases | Review cost |
+|---|---|---|---|---|
+| Self-check | 0.00 | 0 of 6 | none | - |
+| Read-only review | +0.17 | 2 of 6 | B08 once, C01 and C02 once | $1.22 |
+| Prober | -0.33 | 2 of 6 | C01 and C02, three times | $1.14 |
+
+**The rule's calls: all three "doesn't".** The prober beats self-check on 2 of 6 builds, the
+read-only review beats self-check on 2 of 6, and the prober beats the read-only review on 1 of 6.
+
+- **Neither reviewer looked at what the builds got wrong.** Every build fails F05 (no billing
+  warning when an arm moves a seat onto an API key) and five fail B08 (a run finished by one
+  clone is redone by another). Of 12 reviews, one names F05 and one names B08, each as a minor
+  note. The prober never names F05.
+- **What they did send back, the builder fixed, and some of it broke the build.** Both reviewers
+  sent all 12 back, mostly for skips that ignore which task a run belonged to. 8 of 12 asked for
+  a change to how a sweep without arms behaves. The fixes that followed broke the seed's plain
+  sweep (C01, C02) four times, three after the prober.
+- **The one clear win is B16** (a bad arm must stop the sweep before any spend): named by 4
+  reviews, fixed in 3 builds.
+- **Self-check did nothing**: six sessions, no case moved either way.
+
+So V1's result doesn't carry over. On V1 the main defect was one a holdout writes and the next
+seat reads: a reviewer that runs the build can watch it happen. On V2 the defects are a missing
+warning and a cross-clone skip, which a reviewer finds only by thinking of them, and the prober
+didn't. Its prompt descends from a brief written knowing V1's defects; on a task nobody briefed
+it for, it reviewed like the read-only critic and cost about the same.
+
 ## The decision rules
 
 | Row | Verdict | Why |
