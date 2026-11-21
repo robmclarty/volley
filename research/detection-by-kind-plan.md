@@ -239,7 +239,7 @@ on the same builds.
   - **H2 isn't called**, since part (a) has no cell. Part (b) fails on its own: 8 of 18 readable
     blind cells are at 1 in 5 or more (B17, which is cross-state, is blocked by break-it opus and
     haiku and by the opus prober in 8 of 12 or 13). No cell reaches 1 of 2. Parser defects stay
-    near zero: F06 0 of 90, B22 0 of 160. By second kind, with no call, the opus prober blocks
+    near zero: F06 is blocked in 0 of 106 reviews of builds that have it, and B22 in 0 of 148. By second kind, with no call, the opus prober blocks
     on visible defects in 17 of 27 builds.
   - **H3 is between**: 5 of 17 fix rounds after never-approving reviewers broke a case, and
     self-check broke none of 6. 4 of the 5 are V2's C01 and C02. The share of required changes
