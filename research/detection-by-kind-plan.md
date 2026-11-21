@@ -192,3 +192,32 @@ on the same builds.
 ## State
 
 - **2026-11-21.** Plan written, rules fixed. Step 1 is next.
+- **2026-11-21, step 1 done; the taxonomy is frozen.** The bank (`dbk/bank.json`, by
+  `dbk/scripts/build_bank.mjs`) has 88 scored builds and 377 rows: V1 58 (42 loop iterations, 6
+  plain, 2 lane controls, 8 prober fixes, 3 of them uncounted holds), V2 30 (12 plain, 18 fix
+  rounds). The verifier re-derived 27 builds from the raw files with no mismatch. It found one
+  gap: V2's first self-check attempt on s04 (`fx-8469f722625c`, exit 0 with no result event) is
+  scored but was left out. It was superseded and isn't counted anywhere, so it stays out, and the
+  bank's note calling it "no build" is wrong. Three driver families fail in no build (V1 B21, V2
+  null and stop_name), so they are not in the taxonomy. The two blind readers agreed on 15 of 17
+  families, and the third picked B20 and V1's B16 (`dbk/taxonomy/taxonomy.json`, sha256
+  `47897c2b…ae117e`):
+
+  | Task | Family | Kind | Second kind |
+  |---|---|---|---|
+  | V1 | leak (F01 to F04) | stated | visible |
+  | V1 | F05, F06, F07, B23 | parser | stated, -, -, visible |
+  | V1 | B17 | cross-state | stated |
+  | V1 | B20 | other | parser |
+  | V1 | B16 | stated | missing |
+  | V1 | B22 | cross-state | parser |
+  | V2 | arm_warning (F05) | missing | visible |
+  | V2 | clones (B08) | cross-state | stated |
+  | V2 | old_summary (F04) | parser | cross-state |
+  | V2 | B02, B04, B05 | stated | -, missing, missing |
+  | V2 | B09 | cross-state | stated |
+  | V2 | B16 | missing | parser |
+
+  **No family is `visible` as its first kind**, the leak included. So under the rule as fixed,
+  H2's part (a) has no cell, and H2 can't be called. The rule stays. A reading by second kind is
+  reported beside it, with no call. Step 2 is next.
