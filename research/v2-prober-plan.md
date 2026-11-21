@@ -141,3 +141,7 @@ headroom for this and nothing is called.
   plan a subject needs a green check, and `volley critique` gives no verdict on a red one, so
   there are two subjects (s01 from r04, s02 from r05), under the plan's four. No arm has run.
   Stopped for Rob.
+- **2026-11-21, Rob's ruling: "Run more builds".** Plain sonnet builds of V2 go on, three at a
+  time, until six have a green check and a claim of done, at most 12 more
+  (`scratch/tournament/vt2/scripts/more_builds.sh`). The rules are otherwise unchanged. The
+  red-check rate of plain builds is reported as a finding of its own.
