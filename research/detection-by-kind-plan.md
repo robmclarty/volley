@@ -247,3 +247,15 @@ on the same builds.
   - **H4**: every plain build claimed done. 2 of 6 on V1 and 6 of 12 on V2 did so with the check
     red. 26 of 26 V1 loop finals are green. V2 has no loop builds.
   Steps 4 and 5 wait for Rob's word.
+- **2026-11-21, Rob's word: "ok do it"**, on the recommendation to run 4a and 5, and not 4b.
+  - **4a.** V2's recorded first build (`0bb25b5`, over the seed) becomes subject s07. The
+    existing s01 to s06 aren't rebuilt. Six reviewers that have no V2 data each review s01 to
+    s07: the reviewer preset on sonnet, on opus `high` and on haiku `low`; break-it on sonnet and
+    on haiku `low`; the prober on sonnet. Break-it opus and the prober on opus review s07. That
+    makes 44 critiques.
+  - **Step 5.** The prompt is written blind and pinned in the gauntlet. Its author gets only the
+    pinned build's `reviewer.md` and `harness_append.md` and the one sentence, as break-it's
+    author did. It runs as replay arm `m-opus` (opus `high`) on s01 to s07: every one has
+    arm_warning, a `missing` defect, and s05 and s06 also have B16. That makes 7 critiques.
+  - The new reviews are classified by one blind rubric, over every V2 family and every required
+    change. The tables are then rebuilt, and step 5's rule is read over the 7 builds.
