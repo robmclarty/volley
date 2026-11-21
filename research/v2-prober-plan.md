@@ -84,3 +84,18 @@ headroom for this and nothing is called.
   shapes. The driver has the three review sources, `fix-compare` and a v2 config (gauntlet
   `8df2f26`, driver tests 301 of 301). The two configs don't lock each other out, so one is run
   at a time. Step 2, the second build, is running in `scratch/tournament/second/b2`.
+- **2026-11-20, Part 1 steps 2 and 3 done; stopped before the freeze.** The second build (sonnet
+  at `high`, prompt and seed alone) scored 24 of 29 on the author's tree. The rulings agent found
+  four of its five failures were the suite's fault (B09, B18, C01, and F05 as written), which is
+  over H4's one in ten, so the freeze is Rob's. It fixed the four (gauntlet `b8f718d`,
+  see `gauntlet/volley-tasks/v2/rulings.md`): the fixed tree hashes to
+  `61f730b8f791a71c12594ffc1b958da5a5b7a2647ac20aa2412c0239ceddd7b2`, and H1, H2, H3, H5 and H6
+  pass on it. The second build scores 27 of 29 there (B08 and F05 true failures), 91% of the
+  behaviour and finding cases, above H6's band; the recorded first build stays at 24 (78%).
+  Open with the freeze:
+  - PX-F04, a proposed stronger F04 (strip the holdout fields from every summary of a run). It
+    fails both first builds and the second build, and moves no other recorded build.
+  - B08 is the closest call; if it were unfair the second build would score 28.
+  - Headroom is thin: a careful sonnet build fails 2 or 3 of 29.
+  - The audit knows V1's holdout scratch prefix (`vh1-`), not V2's (`vh2-`).
+  - Free disk is 30 GiB, at the floor. Nothing more runs until some is freed.
