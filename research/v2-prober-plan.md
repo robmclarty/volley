@@ -131,3 +131,13 @@ headroom for this and nothing is called.
   the config-key shapes, and V2 is frozen again; an agent is doing that, with every gate rerun
   and no recorded score allowed to move. The three builds made so far are scored again on the
   new freeze when they become subjects. Then the three builds not yet started.
+- **2026-11-21, V2 is frozen a second time; six builds are in; only two are subjects.** The
+  second freeze is `69a4bec8f36b2bd4bbab1627f11d171c209293ad53d4a08522fca2d57d4a5077` (gauntlet
+  `fefb8cb`): the probe also reads the prompt's vocabulary, B14 accepts short column titles, and
+  no recorded score moved. All six plain builds are audited ok (`lv-p-r02` under Rob's ruling).
+  On the frozen suite they score 25, 24, 26, 27, 26 and 27 of 29; every one fails B08 and F05.
+  But the visible check, `pnpm check`, is red on four of the six (r01, r02, r03, r06): each
+  builder ran the type check and the tests and said so, and not the project's check. By the
+  plan a subject needs a green check, and `volley critique` gives no verdict on a red one, so
+  there are two subjects (s01 from r04, s02 from r05), under the plan's four. No arm has run.
+  Stopped for Rob.
