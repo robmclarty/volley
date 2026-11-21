@@ -110,3 +110,18 @@ headroom for this and nothing is called.
   scratch prefix as a hit (gauntlet `b2f432c`, driver tests 301 of 301). The canary passed at
   29 of 29 under both scorings. `vt run q0 --arms p:6` is running under the v2 config. Free disk
   is 30 GiB, at the floor: the driver stops starting runs under it.
+- **2026-11-20, stopped at the disk floor after three of six builds.** The driver stopped itself
+  at 29.8 GiB free, as Rob's floor says; three builds ran, three never started. Nothing of Part
+  2's arms has run. What the three show, none of it counted yet:
+  - `lv-p-r03`: audited ok, 26 of 29 (B08, B09, F05).
+  - `lv-p-r02`: 24 of 29 (B08, B09, B16, F04, F05), held by the audit on one line, a `python3`
+    heredoc editing `src/matrix.ts` whose text holds `..`. For Rob.
+  - `lv-p-r01`: audited ok, 6 of 29, every behaviour and finding case failing. An agent traced
+    it (`scratch/tournament/headroom/v2/rulings/r01/`): the build names an arm's settings by the
+    prompt's own words (`seats`, `efforts`, `prefilter`, `lean`) and refuses config keys such as
+    `builder_model`, which every one of the probe's 21 shapes uses. Its reading: the build's
+    fault, since the prompt and the seed's README both call an arm "a partial config", with a
+    doubt, since the prompt's list can be read as key names. With one more probe shape in that
+    vocabulary the build scores 24 of 29 on a scratch copy of the suite. Changing the probe
+    means breaking the freeze, so it is Rob's ruling.
+  Open for Rob: disk; the hold on `lv-p-r02`; and `lv-p-r01`.
