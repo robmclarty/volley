@@ -99,3 +99,14 @@ headroom for this and nothing is called.
   - Headroom is thin: a careful sonnet build fails 2 or 3 of 29.
   - The audit knows V1's holdout scratch prefix (`vh1-`), not V2's (`vh2-`).
   - Free disk is 30 GiB, at the floor. Nothing more runs until some is freed.
+- **2026-11-20, V2 is frozen and Part 2 has started.** Rob's rulings: "Freeze with the stronger
+  F04", and "Delete the V1 run clones" for disk (each clone's change is kept as a patch under
+  `scratch/tournament/vt/clone-patches/`; it freed about 1 GiB, the rest being shared with the
+  package store). The frozen hash is
+  `9c346198b090b617f788d134dfd96f8ac3025989da57b7e69ca48873b67da029` (gauntlet `d47fa54`). Every
+  gate passes on it. The second build scores 26 of 29 (B08, F04, F05, all true failures), 87% of
+  the behaviour and finding cases; the recorded first build 24 (78%). The driver has V2's
+  families (null, stop_name, old_summary, arm_warning, clones) and reads any task's holdout
+  scratch prefix as a hit (gauntlet `b2f432c`, driver tests 301 of 301). The canary passed at
+  29 of 29 under both scorings. `vt run q0 --arms p:6` is running under the v2 config. Free disk
+  is 30 GiB, at the floor: the driver stops starting runs under it.
