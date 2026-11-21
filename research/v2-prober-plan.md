@@ -125,3 +125,9 @@ headroom for this and nothing is called.
     vocabulary the build scores 24 of 29 on a scratch copy of the suite. Changing the probe
     means breaking the freeze, so it is Rob's ruling.
   Open for Rob: disk; the hold on `lv-p-r02`; and `lv-p-r01`.
+- **2026-11-21, Rob freed disk and ruled: "yes to recommendations".** Free disk is 61 GiB.
+  `lv-p-r02` is reinstated under a recorded ruling. For `lv-p-r01`, the probe gains the prompt's
+  own vocabulary for an arm's settings (`seats`, `efforts`, `prefilter`, `lean`), tried after
+  the config-key shapes, and V2 is frozen again; an agent is doing that, with every gate rerun
+  and no recorded score allowed to move. The three builds made so far are scored again on the
+  new freeze when they become subjects. Then the three builds not yet started.
