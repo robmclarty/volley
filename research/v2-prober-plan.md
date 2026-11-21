@@ -145,3 +145,13 @@ headroom for this and nothing is called.
   time, until six have a green check and a claim of done, at most 12 more
   (`scratch/tournament/vt2/scripts/more_builds.sh`). The rules are otherwise unchanged. The
   red-check rate of plain builds is reported as a finding of its own.
+- **2026-11-21, Part 2 ran; the rule can't be called until Rob rules on seven holds.** Twelve
+  plain builds made six with a green check (6 of 12 left `pnpm check` red), scoring 25 to 28 of
+  29: s01 r07, s02 r09, s03 r10, s04 r04, s05 r05, s06 r08. Every subject fails F05. Reviews: the
+  read-only opus critic 6 of 6 counted, all sent back; the opus prober 5 counted, s01 held. Fix
+  rounds (`scratch/tournament/vt2/compare-1.md`): self-check 6 of 6 counted, every gain 0;
+  read-only 4 counted (s02, s03 held); prober 1 counted (s03 to s06 held). Each fix hold is the
+  builder's own `sed` or `python3` edit whose text holds `../../src/...` or `..`; the prober hold
+  on s01 is its own `pgrep` output naming other sessions' copies, and a relative scratch path the
+  audit read as outside (nothing was left outside). No pair has five subjects with both sides
+  counted, so nothing is called.
