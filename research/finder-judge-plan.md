@@ -164,3 +164,16 @@ same rules.
   finder review. Planned sessions: stage P 2, stage J1 124 (V1 88, V2 36).
 - **2026-11-22, Rob's word: "do them all".** Stages P and J1 on both tasks, one config at a time:
   V2 (prep, then judge), then V1 (prep, then judge), under `caffeinate`.
+- **2026-11-22, both sheets are in; a harness bug stopped the judge runs, and is fixed.** The
+  sheets: V2 has 10 scenarios and 6 constraints ($0.48, 56 s), V1 12 and 6 ($0.34, 52 s), in
+  `vt*/prep/sheet.md`. Both judge runs stopped themselves after 3 errors in a row: 11 of 30
+  sessions on V2 and 3 of 10 on V1 ended "exit 0 with no result event". All rate-limit events
+  were `allowed`. **The cause was the driver, not the sessions.** Each failed stream copy stops
+  at or just under 64 KiB (six are exactly 65,536 bytes), and the CLI's own transcript of a
+  failed session shows it finished with a full answer. The child wrote its stdout to a pipe,
+  the driver's reader fell behind, and the tail was lost when the child exited. The driver now
+  gives the child a file for stdout and reads it as it grows (gauntlet `f55a33c`, driver tests
+  333 of 333; the new test reproduced the loss before the fix). The same fix covers the probe,
+  fix and plain sessions. The two lone errors seen earlier (p-sonnet s04, a V1 fix) were likely
+  this bug too. Errored pairs, which are not audit holds, are rerun with the new
+  `--rerun-errored`, which keeps the old attempt ids in each record.
