@@ -139,6 +139,26 @@ blocking on a real defect of their build.
 - **Not** if kept is under 1 of 2, or noise kept is at least 3 of 4.
 - **Between**: reported, not called.
 
+### Step 7, the check gate on V2, counted
+
+Rob's word, 2026-11-21 ("yes do it"), on a proposal to count what the loop's check gate is
+worth. volley has no switch that turns the critic off, and a rubber-stamp critic would be a
+reviewer prompt, which the orchestrator doesn't write. So the arm is volley's default loop,
+arm A as it ran on V1: builder and critic on sonnet, `max_iterations` 3, the $12 cap, the
+frozen V2 holdout passed hidden (`vt run q1 --arms a:6`, V2's base config). Each
+iteration is labelled by what sent it back: the check (red) or the critic (green, changes
+asked). Against it, the 12 plain builds already on disk.
+
+**Measured:** runs that end with the check green and claim done; holdout cases failing at the
+end; iterations sent back by the check and by the critic; cost and wall clock per run.
+
+**The rules, fixed now** (over counted runs; a run held by the audit waits for Rob):
+- **The gate works on V2** if at least 5 of 6 A runs end green, against plain's 6 of 12. It
+  **doesn't** if 3 or fewer of 6 do. Between is 4 of 6, reported and not called.
+- **Quality:** A's mean holdout score against the 12 plain builds' mean, both counted as V2's
+  29 cases. A **adds** if its mean is at least 1 case higher, is **level** if within half a case,
+  and between is reported. With 6 runs this is weak, and it is said so.
+
 ## Method
 
 - One orchestrating session. The work is done by sub-agents on Opus 5.5 (`model: "opus"`), none on
