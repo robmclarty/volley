@@ -119,6 +119,28 @@ If V2's builds leave too little to fix to tell (fewer than 4 subjects with a rea
 finder named), the loop runs on V1's first eight replay subjects by number as well, under the
 same rules.
 
+## Stage H, a person's reading of the "noise"
+
+Added 2026-11-22, on Rob's word ("ok"), after J1. The judge keeps about 4 in 5 of the finder's
+required changes that match no holdout case, and confirms each one in the files. So either the
+holdout under-measures, or the finder and the judge share an agreeable bias. No model can settle
+that, so Rob does.
+
+**The sample.** 20 findings, each one judge decision line from the j-task arm. Each is marked
+required and covers at least one finder required change that matches no case, and none that
+matches a real defect. They are spread over the finders: V1 break-it opus 7, V1 prober opus 7,
+and V2 break-it opus, prober opus and missing-opus 2 each. Within each group, they are the lines
+with the lowest sha256 of `fj-h|<judge review id>|<line>`. Each is shown with the task's name,
+the finder's words and the judge's line, and nothing of the reviewer, the build or its score.
+
+**Rob rates each:** real and worth fixing, real but trivial, or not real.
+
+**The rule, fixed now:**
+- **The holdout under-measures** if at least 12 of 20 are rated real and worth fixing.
+- **The critics share an agreeable bias** if at least 12 of 20 are rated real but trivial, or
+  not real.
+- **Otherwise: mixed**, reported and not called.
+
 ## What this doesn't do
 
 - No change to volley. If the loop helps, a finder seat, a judge seat and a ledger shown to the
