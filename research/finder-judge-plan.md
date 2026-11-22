@@ -225,3 +225,7 @@ the finder's words and the judge's line, and nothing of the reviewer, the build 
     billing warning) and B20.
   - **The plan stops here.** J2 runs only if a J1 arm works, and neither does. Cost per judge
     session is in `dbk/fj/tables/tables.md`.
+- **2026-11-22, stage H's sheet is ready for Rob.** `dbk/fj/stage-h.md`, 20 findings, by
+  `dbk/scripts/fj_h_sample.mjs` (the key in `dbk/fj-key/stage-h-key.json`). The pools of
+  findings that qualify: V1 break-it 14, V1 prober 9, V2 break-it 7, V2 prober 9, V2
+  missing-thing 2. The sheet names no reviewer and no build.
