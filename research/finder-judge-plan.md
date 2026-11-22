@@ -146,3 +146,19 @@ same rules.
 - **2026-11-22.** Plan written, rules fixed. Next: the two blind prompts and the driver's
   `vt prep` and `vt judge`, reviewed before any seat runs. Then a stop for Rob, with the pinned
   prompts and what stages P and J1 cost.
+- **2026-11-22, the prompts are pinned and the driver is ready; stopped for Rob before any
+  seat.** `gauntlet/volley-tasks/critics/prep.md` (50 lines, sha256 `bbc25476…e0c414`) and
+  `judge.md` (51 lines, sha256 `3c5518b1…40ff24`), each by a blind opus author at `high`. Neither
+  names a holdout, a leak, a hidden test or a task defect. **A departure from "one sentence":**
+  each author also got a context paragraph from the orchestrator: where the seat runs, what it
+  is handed (for the judge: sometimes a sheet, sometimes a ledger), the output format, and for
+  prep the keyframes item syntax. It held nothing of any task. The review caught that the records
+  listed only the sentence; `prep.json` and `judge.json` now carry the paragraph as `context`.
+  The driver has `vt prep`, `vt judge` and a `judge:<arm>:<source>` fix source (gauntlet
+  `493acf9`). The review and a commit security check found four problems, all fixed in
+  `fbbf13b` (driver tests 328 of 328): the read-only seats had the prober's relaxed audit, so a
+  read through `../..` went unflagged; the ledger wasn't scanned for hidden names; a build's
+  changed `.claude/` could load a hook into a judge's session (a pair whose `.claude/` differs
+  from the seed's is now refused, and 0 of the 30 real subjects differ); and the author records.
+  Not built yet, and needed for J2's later rounds: a fixed build as a subject for the next
+  finder review. Planned sessions: stage P 2, stage J1 124 (V1 88, V2 36).
