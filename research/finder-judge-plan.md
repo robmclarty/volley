@@ -177,3 +177,29 @@ same rules.
   fix and plain sessions. The two lone errors seen earlier (p-sonnet s04, a V1 fix) were likely
   this bug too. Errored pairs, which are not audit holds, are rerun with the new
   `--rerun-errored`, which keeps the old attempt ids in each record.
+- **2026-11-22, stages P and J1 done: the judge is "between" on both arms; J2 doesn't run.**
+  All 124 judge sessions were counted (0 held, 0 errors after the fix). They were read blind by
+  three readers under new opaque ids, with 1026 of 1026 quotes verbatim. The verifier rebuilt
+  every count and call from the raw files and agreed with 78 of 79 hand calls. Its one difference
+  moves j-sheet's noise dropped from 40 to 41 and no call (`dbk/fj/tables/`).
+
+  | | j-task | j-sheet |
+  |---|---|---|
+  | Real kept | 86 of 94 | 81 of 94 |
+  | Promoted (real defects named as minor, made required) | 0 of 18 | 0 of 18 |
+  | Noise dropped | 33 of 152 | 40 of 152 |
+  | Approvals | 4 of 62 (2 on a build with a real blocked defect) | 4 of 62 (1) |
+  | Call | between | between |
+
+  - **The judge keeps nearly everything.** It keeps the real defects (91%) but drops only about
+    1 in 5 of the changes that match no holdout case. It confirms them in the files and ties them
+    to the task, and it never made the leak required where the finder had called it minor (0 of
+    11). j-task's noise dropped is 2 changes over the 1-in-5 line.
+  - **The sheet: level or worse.** j-sheet keeps 5 fewer real defects: the leak 31 of 40 against
+    40 of 40, and B20 8 of 11 against 11 of 11. It keeps more of V2's (13 of 14 against 6 of 14,
+    mostly B16). It drops 7 more noise changes.
+  - **Stage P coverage, no rule:** the sheets fully cover 6 of 19 families and partly cover 11.
+    They cover 4 of 5 `stated` families and 0 of 7 `parser` ones fully, and they miss F05 (the
+    billing warning) and B20.
+  - **The plan stops here.** J2 runs only if a J1 arm works, and neither does. Cost per judge
+    session is in `dbk/fj/tables/tables.md`.
