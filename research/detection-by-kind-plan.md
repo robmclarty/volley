@@ -336,3 +336,26 @@ on the same builds.
     applies, because (a) has no visible cell. The plan doesn't say which wins. Without
     missing-opus, no blocking cell reaches 1 of 2, so it reads as it did at step 2.
   - Six held pairs wait for Rob's ruling (the entry above). No in-loop run was started.
+- **2026-11-21, step 6 done: the citation rule isn't worth building.** All 474 required changes
+  over 205 reviews were read blind (`dbk/cite/`; the inputs carry no case label). One slip: the
+  first two V1 judges both read the same half, because "odd positions" was ambiguous. A third
+  judge then read the other half, so each change has exactly one primary reading. The double
+  half gives agreement on 186 changes: kappa 0.955 strict, 0.869 loose. The verifier rebuilt all
+  144 kept and noise rows and all 12 calls from the raw files, and agreed on 15 of 16 strict and
+  16 of 16 loose hand calls. Its one difference moves no call. Pooled over both tasks (175
+  matched, 299 unmatched):
+
+  | Reading | Kept (real defects) | Noise kept | Call |
+  |---|---|---|---|
+  | strict | 77 of 175 | 82 of 299 | **not** |
+  | loose | 115 of 175 | 131 of 299 | between |
+  | strict, words attributed to the task | 50 of 175 | 38 of 299 | not |
+  | loose, words attributed to the task | 65 of 175 | 64 of 299 | not |
+
+  The plan names no attribution variant, so the first two rows are the plan's reading. No
+  reading reaches 3 of 4 kept: the best is 115 of 175. Under loose, 46 of 134 sent-back reviews
+  would turn to approvals, and 29 of those 46 were blocking on a real defect of their build.
+  Break-it opus attributes none of its 45 matched changes to the task, so the attributed
+  variants keep none of them. **What it means:** tying a required change to a sentence of the
+  task doesn't separate real defects from noise well enough. It drops a third or more of the real
+  ones (`dbk/cite/tables/`).
