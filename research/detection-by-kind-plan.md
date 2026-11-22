@@ -116,6 +116,29 @@ reviewer that looks for what the task requires and the change does not contain".
 runs, never edited. Tested by critique alone, on opus at `high`, against break-it on opus, on the
 builds that have a defect of kind **missing**. Stop before any in-loop run.
 
+### Step 6, the citation rule, from disk
+
+Rob's word, 2026-11-21 ("yes"), on a proposal: a reviewer's required change blocks only if it
+cites the task. No new runs. Over every required change already extracted (steps 2 and 4a), a
+blind agent decides whether the review ties that change to the task, reading only the review's
+text, the change's quote and the task's `prompt.md` and `criteria.md`, which are what the critic
+saw. It sees no holdout case, no case match, and no reviewer or build. Two readings:
+
+- **strict:** the review quotes a sentence of the prompt or criteria for this change. The agent
+  copies that sentence, and a script checks that it is verbatim in both the review and the task.
+- **loose:** strict, or the review names the requirement plainly for this change ("the prompt
+  asks for…", "criterion 2"), with the words quoted.
+
+Measured per reading, pooled and per reviewer. **Kept** is the share of case-matched required
+changes (real defects) that cite. **Noise kept** is the share of unmatched ones that cite.
+Beside them: the reviews that would turn to approvals under the rule, and how many of those were
+blocking on a real defect of their build.
+
+**The rule, fixed now**, per reading:
+- **Worth building** if kept is at least 3 of 4 and noise kept at most 1 of 2.
+- **Not** if kept is under 1 of 2, or noise kept is at least 3 of 4.
+- **Between**: reported, not called.
+
 ## Method
 
 - One orchestrating session. The work is done by sub-agents on Opus 5.5 (`model: "opus"`), none on
