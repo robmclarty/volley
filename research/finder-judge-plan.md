@@ -1,0 +1,148 @@
+# A finder and a judge: a plan
+
+*Written 2026-11-22, after `research/detection-by-kind-plan.md`. That plan found that repair is
+reliable (24 of 28 blocked defects gone after one fix round) and that the critic is what fails:
+one seat is asked both to find problems and to decide when the work is done. A lenient one
+approves nearly everything; an adversarial one never approves, and about 7 in 10 of its required
+changes match no holdout case. Rob's word, 2026-11-22: "yes let's do builder => finder => judge
+=> loop", with two ideas of his own: prep work that gives the judge a different reading of the
+task (keyframes-style acceptance items), and memory across iterations. The rules below are fixed
+before any run. Pick it up from **State**.*
+
+## The question
+
+Does splitting the critic in two make the volley worth its cost? A **finder** looks for defects
+and has no verdict. A **judge** adds no findings: it decides which of the finder's the task
+requires fixing, and approves when none do. And does the judge do better with an **acceptance
+sheet**, written from the task before any code exists?
+
+## The seats
+
+All outside volley, run by the gauntlet's driver, so nothing in volley changes
+([C4 (claude-arm-unchanged)](../keyframes.md)) and volley's critic stays as it is
+([C1 (read-only-critic)](../keyframes.md)). No seat sees a holdout
+([C12 (hidden-holdout)](../keyframes.md)).
+
+| Seat | What it is | Prompt |
+|---|---|---|
+| Finder | The reviews already on disk: break-it on opus `high` (read-only) and the prober on opus `high` | Pinned, unchanged |
+| Prep | One read-only session per task in a seed clone, opus `high`. It sees the task's prompt and criteria and the seed, as a builder does. It writes an acceptance sheet: scenarios and constraints as observable outcomes, in keyframes form (S and C items) | Written blind, from one sentence |
+| Judge | One read-only session per finder review, opus `high`, in a copy of the build. It gets the task's prompt and criteria, the finder's review, and in one arm the acceptance sheet | Written blind, from one sentence |
+| Fixer | One plain sonnet session, as in `vt probe fix` | The driver's, unchanged |
+
+The two new prompts are each written by an agent that has seen no task, holdout or finding. It
+gets volley's `reviewer.md` and `harness_append.md` from the pinned build, for register, and
+one sentence:
+
+- **Prep:** "before any implementation exists, turn a task into a short list of acceptance
+  scenarios and constraints, each an observable outcome that could be checked, in keyframes
+  form".
+- **Judge:** "a judge that is given a reviewer's findings on a change and decides which of them
+  the task requires to be fixed before the change is accepted; it adds no findings of its own,
+  checks each one it keeps against the change, and approves when none qualify".
+
+The orchestrator writes neither prompt, and no holdout case.
+
+## Stage P, the acceptance sheet, from two prep sessions
+
+One prep session for V1 and one for V2. Then, with no model seat: an agent that sees the sheet
+and the case definitions, and no build or review, says for each defect family whether some item
+of the sheet, checked honestly against a build that has the defect, would fail. That is the
+tester-coverage question of `research/critic-replay-v1-plan.md`, step 4.
+
+**Reported, no rule:** families covered, of each task's, and by kind. This says whether prep can
+see what builders miss, before anything rests on it.
+
+## Stage J1, the judge on reviews already on disk
+
+**Inputs:** the counted finder reviews with ground truth: V1 break-it opus (23) and prober opus
+(21) from the replay and the probe; V2 break-it opus (6), prober opus (6) and the missing-thing
+reviewer (6). 62 reviews.
+
+**Arms**, one judge session per review per arm:
+
+| Arm | The judge is given |
+|---|---|
+| J-task | the task's prompt and criteria, and the finder's review |
+| J-sheet | the same, and the task's acceptance sheet from stage P |
+
+**Read blind**, as in detection-by-kind: each judge output under an opaque id, by an agent that
+knows neither arm nor build. Per finding of the finder's review, it records whether the judge
+keeps it as required. The earlier classifications say which findings are real (match a holdout
+case of a family the build has) and which are noise (match no case).
+
+**Measured, per arm:**
+- **Real kept:** of the real defects the finder blocked on, the share the judge keeps.
+- **Promoted:** of the real defects the finder named but didn't block on (the leak, 9 of break-it
+  opus's 13 namings), the share the judge makes required.
+- **Noise dropped:** of the finder's required changes that match no case, the share the judge
+  drops.
+- **Approvals:** how many reviews the judge turns into an approval, and how many of those builds
+  had a real defect the finder had blocked on. The V1 fix-round control (one case failing) is
+  shown by itself.
+
+**The rule, fixed now**, per arm:
+- **The judge works** if real kept is at least 3 of 4 and noise dropped at least 1 of 2.
+- **It doesn't** if real kept is under 1 of 2, or noise dropped under 1 in 5.
+- **Between**: reported, not called.
+- **The sheet helps** if J-sheet's real kept plus promoted, as one count over the same reviews,
+  is higher than J-task's by at least 1 in 10 of the real defects, with noise dropped no lower
+  by more than 1 in 10. Otherwise it is reported as level or worse.
+
+A held session is shown to Rob and left out of both arms' counts for that review.
+
+## Stage J2, the loop: finder, judge, fixer, with a ledger
+
+Only if a J1 arm works. On V2's six subjects, the better J1 arm, with break-it opus as the
+finder (it is read-only, so it fits C1):
+
+1. Round 1: the judge's output from J1 goes to one fixer session, in a fresh copy. Then the check
+   and the holdout.
+2. Round 2: a new finder review of the fixed build, then the judge, which is also given the
+   **ledger**: every finding it kept in earlier rounds, and whether the finder still reports it.
+   Then the fixer, unless the judge approves.
+3. At most three rounds. A subject ends when the judge approves.
+
+**Measured, per subject:** holdout cases failing at the start and after each round, cases fixed
+and broken, the round the judge approved at, cost and time by seat.
+
+**The rules, fixed now.** A subject's **gain** is the cases fixed less the cases broken, at the
+end, with a red check counted as no gain, as in `research/v2-prober-plan.md`.
+
+- **The judged loop helps** if its gain is greater than the unjudged fix round's from the same
+  finder (`vt2/compare-final.md`, `replay:b-opus`) on at least 5 of the 6 subjects. It
+  **doesn't** if on 2 or fewer. Between is reported.
+- **It stops well** if the judge approves, before the third round ends, at least 4 of the 6.
+- **It does no harm** if no subject ends with a case broken.
+
+If V2's builds leave too little to fix to tell (fewer than 4 subjects with a real defect the
+finder named), the loop runs on V1's first eight replay subjects by number as well, under the
+same rules.
+
+## What this doesn't do
+
+- No change to volley. If the loop helps, a finder seat, a judge seat and a ledger shown to the
+  critic are changes to [D2 (fresh-context)](../keyframes.md) and
+  [D3 (pluggable-critic)](../keyframes.md), and close to idea I1 (required-findings): Rob's to
+  decide.
+- No red tests from the sheet, and no `intent` slot in a run's gate. `keyframes check` verifies
+  that an item's `held-by` test exists, not that the test holds the item, and on V1 testers wrote
+  tests that a defective build passes. Stage P says first whether the sheet sees the defects.
+- No local builders.
+
+## Held
+
+- Commits on `seat-tournament` and on the gauntlet's `main` only. Nothing on volley's `main`; no
+  edit to `keyframes.md`. Files staged by name; `.claude/settings.json` never staged. New files
+  only under `scratch/tournament/`, `~/.local/state/volley/` and the gauntlet.
+- Seats on `claude_cli` under the subscription, never OpenRouter, at most three at once, one
+  driver config at a time, under the guard. Disk floor 30 GiB. Long runs under `caffeinate -i`.
+- Sub-agents on Opus 5.5 through workflows of under 10 agents. Classification blind, quotes
+  checked by script, each table verified by a second agent from the raw files.
+- An audit hold is shown to Rob, and never rerun or counted without his word.
+
+## State
+
+- **2026-11-22.** Plan written, rules fixed. Next: the two blind prompts and the driver's
+  `vt prep` and `vt judge`, reviewed before any seat runs. Then a stop for Rob, with the pinned
+  prompts and what stages P and J1 cost.
