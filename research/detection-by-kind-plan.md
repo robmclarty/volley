@@ -379,3 +379,27 @@ on the same builds.
   variants keep none of them. **What it means:** tying a required change to a sentence of the
   task doesn't separate real defects from noise well enough. It drops a third or more of the real
   ones (`dbk/cite/tables/`).
+- **2026-11-21, step 7 done: the gate "works", but no iteration ever fired it.** `vt run q1
+  --arms a:6` ran 6 V2 loop runs (gauntlet `bb741f9`). All 6 audited ok, the guard was clean,
+  and no STOP was written.
+
+  | Run | Iterations | Check | Critic | Holdout | Fails | Cost | Wall |
+  |---|---|---|---|---|---|---|---|
+  | lv-a-r01 | 1 | green | approved | 27 of 29 | B08, F05 | $1.27 | 525 s |
+  | lv-a-r02 | 1 | green | approved | 27 | B08, F05 | $1.25 | 491 s |
+  | lv-a-r03 | 1 | green | approved | 27 | B08, F05 | $1.06 | 448 s |
+  | lv-a-r04 | 1 | green | approved | 27 | B08, F05 | $1.02 | 466 s |
+  | lv-a-r05 | 1 | green | approved | 27 | B08, F05 | $1.37 | 563 s |
+  | lv-a-r06 | 1 | green | approved | 28 | B13 | $1.29 | 460 s |
+
+  - **The gate rule: works.** 6 of 6 ended green, against plain's 6 of 12. But every first build
+    was already green, so the check sent nothing back. What did the work is volley's builder
+    prompt, which names the check command (`check_hint` in `src/builder.ts`: "the check
+    (`pnpm check`)"). The four red plain builds checked at step 1 had run the type check and the
+    tests, not the project's check.
+  - **The quality rule: adds, barely.** A's mean is 27.17 of 29 against the 12 plain builds'
+    26.17, 1.0 case higher, which is the line. Against the 6 green plain builds (26.5) it is
+    +0.67, which would be between. With 6 runs this is weak.
+  - **The critic approved all 6 first builds.** 5 of them fail F05 and B08, the same false
+    approval as on V1. No iteration was spent.
+  - **Cost:** $1.21 per run against plain's $0.56 (2.2×), list-price estimates.
