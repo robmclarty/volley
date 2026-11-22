@@ -162,3 +162,5 @@ same rules.
   from the seed's is now refused, and 0 of the 30 real subjects differ); and the author records.
   Not built yet, and needed for J2's later rounds: a fixed build as a subject for the next
   finder review. Planned sessions: stage P 2, stage J1 124 (V1 88, V2 36).
+- **2026-11-22, Rob's word: "do them all".** Stages P and J1 on both tasks, one config at a time:
+  V2 (prep, then judge), then V1 (prep, then judge), under `caffeinate`.
