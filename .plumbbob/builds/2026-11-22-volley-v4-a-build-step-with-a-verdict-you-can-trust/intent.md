@@ -224,7 +224,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/verdict.ts`, `src/iteration.ts`, `src/workspace.ts`, `src/types.ts`, `keyframes.md`, `test/unit/verdict.test.ts`
     - proof: `pnpm exec vitest run test/unit/verdict.test.ts` passes; item results plus the gate tally to `satisfied`, `satisfied_unverified` or `failed` with no model call, and the run folder holds `contract.md`, `verdict.json` and one evidence file per item, each written by rename, and each confirmed failure's evidence names the part that raised it and whether it was gone at the end (D47 (failure-source))
     - model: sonnet (pure functions and file writes)
-11. [ ] feat(cli): `volley verify`, the contract and verifier on a build
+11. [x] feat(cli): `volley verify`, the contract and verifier on a build
     - seam: `src/cli.ts`, `src/config.ts`, `src/orchestrator.ts`, `src/flow.ts`, `src/types.ts`, `src/exit_codes.ts`, `src/index.ts`, `src/render/renderer.ts`, `README.md`, `test/integration/verify.test.ts`, `test/integration/verify_cli.test.ts`
     - like: `test/integration/critique.test.ts`, `test/integration/critique_cli.test.ts`
     - proof: `pnpm exec vitest run test/integration/verify.test.ts test/integration/verify_cli.test.ts test/unit/exit_codes.test.ts` passes; `volley verify --workspace <dir> --baseline <rev> --prompt <goal>` calls the contract seat once and the verifier once and never a builder, `--contract <file>` skips the contract seat, builder and loop flags are refused by name with exit 5, a confirmed `fail` exits 2 and none exits 0, and `--json` puts the verdict on stdout alone
