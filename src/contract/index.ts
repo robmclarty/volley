@@ -1,6 +1,7 @@
 /**
  * A run's contract: the items a build is judged against, in keyframes form
- * (`schema.ts`).
+ * (`schema.ts`). The seat that drafts the ones the caller didn't give is
+ * `run.ts`, with its prompts in `prompt.ts`.
  */
 export {
   amend_item,

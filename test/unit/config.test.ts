@@ -24,6 +24,7 @@ import {
   ladder_rung_text,
   load_config_file,
   resolve_config,
+  resolve_contract_model,
   unguarded_builder,
 } from '../../src/config.js';
 import { DEFAULT_GATE_PATTERNS } from '../../src/changes.js';
@@ -1446,6 +1447,41 @@ describe('resolve_config: the model and effort ladder', () => {
     } finally {
       cleanup();
     }
+  });
+});
+
+describe('resolve_config: the contract seat', () => {
+  it('names no contract model in a run that has no contract seat, so its config is what it was', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const config = resolve_config(base(workspace), { env: {} });
+      expect('contract_model' in config).toBe(false);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('refuses --contract-model where no contract seat runs, by name', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      for (const mode of ['run', 'critique'] as const) {
+        expect(() =>
+          resolve_config({ ...base(workspace), contract_model: 'haiku' }, { env: {}, mode }),
+        ).toThrow('--contract-model (contract_model) applies only where a contract seat runs');
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('takes a named model where a seat runs, none when nothing names one, and a flag over a config file', () => {
+    expect(resolve_contract_model(' haiku ', true)).toBe('haiku');
+    expect(resolve_contract_model(undefined, true)).toBeUndefined();
+    expect(resolve_contract_model('', false)).toBeUndefined();
+    expect(() => resolve_contract_model(7, true)).toThrow('--contract-model (contract_model) must be a model name');
+    expect(merge_flags({ contract_model: 'opus' } as VolleyConfig, { contractModel: 'haiku' }).contract_model).toBe(
+      'haiku',
+    );
   });
 });
 

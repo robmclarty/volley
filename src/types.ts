@@ -165,6 +165,8 @@ export type VolleyConfig = {
   critic_effort?: EffortRung;
   tester?: TesterSetting;
   tester_model?: string;
+  /** `--contract-model`: the contract seat's model, where one runs. */
+  contract_model?: string;
   /** `--critic-prefilter`: `model` or `model@effort`. */
   critic_prefilter?: string;
   lean_seats?: boolean;
@@ -268,6 +270,10 @@ export type ResolvedConfig = {
   /** The tester's model: `--tester-model`, else the critic's. Null with the
    * tester off. */
   tester_model: string | null;
+  /** The contract seat's model (`--contract-model`); absent, the seat takes
+   * the critic's. It is absent rather than null so that a run with no
+   * contract seat resolves to the config it always did. */
+  contract_model?: string;
   /** The critic prefilter (`--critic-prefilter`), or null, the default: after
    * a green check it judges first, under the critic's permission list. Its
    * rejection goes to the next build without the critic being called; its

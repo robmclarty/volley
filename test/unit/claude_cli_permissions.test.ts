@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { run } from 'fascicle';
 import {
   BUILDER_ALLOWED_TOOLS,
+  CONTRACT_ALLOWED_TOOLS,
+  CONTRACT_DISALLOWED_TOOLS,
   CRITIC_ALLOWED_TOOLS,
   CRITIC_DISALLOWED_TOOLS,
   MIN_CLAUDE_READ_BLOCK,
@@ -13,6 +15,7 @@ import {
   version_below,
 } from '../../src/claude_cli_permissions.js';
 import { DEFAULT_GATE_PATTERNS } from '../../src/changes.js';
+import { make_contract_step } from '../../src/contract/run.js';
 import { make_critic_tools_step } from '../../src/critic/run.js';
 import { writable_gate_patterns } from '../../src/tester/tools.js';
 import { test_config } from '../helpers/harness.js';
@@ -74,6 +77,46 @@ describe('claude_cli seat permissions', () => {
       expect(tools[0]!.split(','), denied).not.toContain(denied);
     }
     expect(engine.calls[0]?.opts.tools).toBeUndefined();
+  });
+
+  it('gives the contract seat scoped reads and disallows every write and Bash', async () => {
+    expect(CONTRACT_ALLOWED_TOOLS).toEqual(['Read(/**)']);
+    expect(CONTRACT_DISALLOWED_TOOLS).toBe('Write,Edit,MultiEdit,NotebookEdit,Bash');
+    const engine = mock_engine(() => ({ content: { items: [] } }));
+    const config = test_config({ workspace: '/tmp' });
+    await run(make_contract_step({ engine, config, seed_root: '/tmp', on_chunk: () => {} }), 'draft', {
+      install_signal_handlers: false,
+    });
+    expect(engine.calls[0]?.opts.provider_options).toEqual({
+      claude_cli: {
+        allowed_tools: ['Read(/**)'],
+        extra_args: ['--disallowedTools', 'Write,Edit,MultiEdit,NotebookEdit,Bash', ...settings_args()],
+      },
+    });
+    expect(engine.calls[0]?.opts.tools).toBeUndefined();
+  });
+
+  it('holds a lean contract seat to reads alone: no write tool or shell in its tools, its prompt the whole system prompt', async () => {
+    const engine = mock_engine(() => ({ content: { items: [] } }));
+    const config = test_config({ workspace: '/tmp', lean_seats: true });
+    await run(make_contract_step({ engine, config, seed_root: '/tmp', on_chunk: () => {} }), 'draft', {
+      install_signal_handlers: false,
+    });
+    const options = engine.calls[0]?.opts.provider_options as {
+      claude_cli: { allowed_tools: string[]; extra_args: string[] };
+    };
+    const { allowed_tools, extra_args } = options.claude_cli;
+    expect(allowed_tools).toEqual([...CONTRACT_ALLOWED_TOOLS]);
+    const after = (flag: string) =>
+      extra_args.flatMap((arg, i) => (arg === flag && i + 1 < extra_args.length ? [extra_args[i + 1]!] : []));
+    expect(after('--disallowedTools')).toEqual([CONTRACT_DISALLOWED_TOOLS]);
+    const tools = after('--tools');
+    expect(tools).toEqual(['Read,Grep,Glob']);
+    for (const denied of CONTRACT_DISALLOWED_TOOLS.split(',')) {
+      expect(tools[0]!.split(','), denied).not.toContain(denied);
+    }
+    expect(after('--system-prompt')[0]).toContain('You are the contract writer inside the volley harness');
+    expect(engine.calls[0]?.opts.system).toBeUndefined();
   });
 
   it("gives the tester scoped reads and one Edit rule per writable gate pattern, and no Bash", () => {

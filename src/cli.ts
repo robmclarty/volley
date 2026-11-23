@@ -75,6 +75,7 @@ export type CliFlags = {
   criticEffort?: string;
   tester?: string;
   testerModel?: string;
+  contractModel?: string;
   criticPrefilter?: string;
   leanSeats?: boolean;
   holdout?: string;
@@ -385,6 +386,7 @@ export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
     ...(flags.criticEffort !== undefined ? { critic_effort: flags.criticEffort as EffortRung } : {}),
     ...(flags.tester !== undefined ? { tester: String(flags.tester) as TesterSetting } : {}),
     ...(flags.testerModel !== undefined ? { tester_model: String(flags.testerModel) } : {}),
+    ...(flags.contractModel !== undefined ? { contract_model: String(flags.contractModel) } : {}),
     ...(flags.criticPrefilter !== undefined ? { critic_prefilter: String(flags.criticPrefilter) } : {}),
     ...(flags.leanSeats === true ? { lean_seats: true } : {}),
     ...(flags.holdout !== undefined ? { holdout: String(flags.holdout) } : {}),

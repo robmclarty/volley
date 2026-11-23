@@ -523,6 +523,24 @@ function resolve_tester_model(
   return env_value === undefined || env_value === '' ? critic_model : env_value;
 }
 
+/** The contract seat's model where one runs (`seated`): `--contract-model`
+ * (`contract_model`), else none, and the seat takes the critic's (D7
+ * (seats-ride-critic)). Where no contract seat runs, a model named for it is
+ * refused rather than ignored. */
+export function resolve_contract_model(value: unknown, seated: boolean): string | undefined {
+  const named = typeof value === 'string' ? value.trim() : value;
+  if (named === undefined || named === null || named === '') return undefined;
+  if (typeof named !== 'string') {
+    throw config_error(`--contract-model (contract_model) must be a model name; got a ${typeof named}`);
+  }
+  if (!seated) {
+    throw config_error(
+      '--contract-model (contract_model) applies only where a contract seat runs, and this command runs none',
+    );
+  }
+  return named;
+}
+
 /** Refuse a tester that can't do its job, or can't be contained, before any
  * spend (P1). It needs a check to go red (D18), a test or fixture gate pattern
  * to write under, and, on any provider but `claude_cli`, the containment a
@@ -969,6 +987,9 @@ export function resolve_config(
   const lean_seats = resolve_lean_seats(raw.lean_seats, critic_provider);
   const critic_model = raw.critic_model ?? DEFAULT_CRITIC_MODEL;
   const tester_model = resolve_tester_model(tester, raw.tester_model, builder_env, critic_model);
+  // Neither a run nor a critique seats a contract writer yet: `volley verify`
+  // is the first command that does.
+  const contract_model = resolve_contract_model(raw.contract_model, false);
   // A critique refused it above, with the builder's settings.
   const critic_prefilter = resolve_critic_prefilter(raw.critic_prefilter);
   if (!critic_seated) refuse_misfit_critic_none(critique, check_resolved, tester, critic_prefilter);
@@ -1020,6 +1041,7 @@ export function resolve_config(
     critic_effort,
     tester,
     tester_model,
+    ...(contract_model !== undefined ? { contract_model } : {}),
     critic_prefilter,
     lean_seats,
     holdout,

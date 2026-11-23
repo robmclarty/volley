@@ -54,6 +54,7 @@
   "files": [
     "dist",
     "src/builder/presets",
+    "src/contract/presets",
     "src/critic/presets",
     "src/tester/presets",
     "CHANGELOG.md"

@@ -66,7 +66,8 @@ evidence, and nothing else: planning stays inside the builder's own autonomy.
   - paths: src/engine.ts, src/prewarm.ts
 - **M8 (verify)**: The evidence-backed verdict: the contract, the verifier, the review seat, the
   harness's tally, and the throwaway build copy every seat that runs the builder's code works in.
-  - paths: src/build_copy.ts, src/contract/schema.ts, src/contract/index.ts
+  - paths: src/build_copy.ts, src/contract/schema.ts, src/contract/index.ts, src/contract/run.ts,
+    src/contract/prompt.ts
 
 ## Constraints
 

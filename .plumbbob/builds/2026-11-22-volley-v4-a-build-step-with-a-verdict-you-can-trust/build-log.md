@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 6 — feat(contract): the item schema, the keyframes form and the cap
+**Current step:** 7 — feat(contract): the contract seat reads the goal and the seed
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -28,7 +28,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 3. chore(deps): checkride 0.25.0
 - ☑ 4. feat(loop): `--critic none`, a builder gated by the check alone
 - ☑ 5. refactor(workspace): one throwaway build copy for every seat
-- ☐ 6. feat(contract): the item schema, the keyframes form and the cap
+- ☑ 6. feat(contract): the item schema, the keyframes form and the cap
 - ☐ 7. feat(contract): the contract seat reads the goal and the seed
 - ☐ 8. feat(verifier): the result schema and the reproduction check
 - ☐ 9. feat(verifier): the verifier seat, a shell in a throwaway copy
@@ -252,3 +252,49 @@ folder, so it rides the branch into the PR.)*
   **3.** The budgets are raised for volley's plan alone
 
   keyframes 0.4.0 keeps its default budgets and takes `--budget`; the intent slot now passes `--budget=map:8,words:2200`. The plan reads 2010 of 2200 words with 8 Map parts, and the report names both raised budgets. Steps 6 to 10 each add a path to M8 inside that room.
+
+- 2026-11-23 — step 6 checkpointed · 3d13ad2c8 — feat(contract): the item schema, the keyframes form and the cap (6m)
+
+  **Summary**: `src/contract/` now reads and writes contract items in keyframes form. `- **S1 (slug)**: text` and C lines parse to `{ id, kind, slug, text, source }` and print back byte for byte. A caller's item keeps its wording, and when a drafted item reuses a caller's id or slug, the drafted one is the one dropped. A thirteenth item is refused by name, and an amendment can't be made without a reason. 12 tests pass and the full gate is green. Nothing in `src/` calls the module yet. Step 7 will be the first caller.
+
+  1. The parser reads keyframes' own wrap rule and leaves out an item's sub-bullets
+  2. Results instead of throws, and the archive-reader schemas held back
+  3. Two leans in `compose_contract`, both easy to undo
+  4. Inside the seam; one keyframes warning was already there
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/unit/contract_sch…` · exit 0 · 0.9s
+  decisions    2 of 2 honored
+  constraints  8 of 8 honored
+  plumb        seam 5 · reach 0 · out 0
+  diff         +439 -1 across 5 files
+               - keyframes.md +1 -1
+               - src/contract/index.ts +13 -0
+               - src/contract/schema.ts +213 -0
+               - src/types.ts +36 -0
+               - test/unit/contract_schema.test.ts +176 -0
+  spent        6 min · 1 turn · 41s gate · green first run
+  ```
+
+  **Verdict**: ● Plumb
+
+  **Recommendation**: Approve and land step 6. The proof's five claims each have a test, the gate is green, and the leans in section 3 only bite once step 7 composes real items.
+
+  **1.** The parser reads keyframes' own wrap rule and leaves out an item's sub-bullets
+
+  A wrapped item's indented lines are joined with one space. The indented `- because:` and `- held-by:` lines under it are not part of the item's statement, so the parser leaves them out. Every other line is skipped: headings, prose, and D, P or M items. A line that starts like an S or C item but doesn't match the form is refused, and the refusal gives its line number. This matters for `keyframes context` slices, which carry those sub-bullets. Item text is held to one trimmed line, so printing it back gives exactly what was read.
+
+  **2.** Results instead of throws, and the archive-reader schemas held back
+
+  Each function returns `{ ok, value }` or `{ ok: false, reason }`, and the reason names the item at fault. This follows `build_copy.ts`'s rule that nothing throws because of what it was handed: step 7 can pass a refusal back to the seat or record it. I wrote zod schemas for a whole contract and for an amendment, then took them out. Nothing read them, and the `dead` slot refuses unused exports. Step 10 writes `contract.md` and the archive, and can add them then.
+
+  **3.** Two leans in `compose_contract`, both easy to undo
+
+  Caller items go first, each marked `source: 'caller'`. A drafted item that reuses a caller's id or its slug is dropped and listed in `dropped`. It is not renumbered or merged. The cap covers the whole contract, caller items included, so a caller who brings 13 items has the thirteenth refused. The spec says "items the caller already has pass through" and doesn't say what happens past the cap. I read the cap as applying to every item.
+
+  **4.** Inside the seam; one keyframes warning was already there
+
+  The step touched `src/types.ts` (Contract, ContractItem, ContractAmendment and their kinds), the two contract files, the test, and keyframes M8's paths line under D3 (map-follows-code). keyframes check still warns that the plan is over its word budget. That warning predates this step: 2010 words at HEAD, 2012 now.

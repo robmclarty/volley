@@ -142,6 +142,51 @@ function copy_build(from: string, to: string, linked_modules: string | null): Le
   return links.flatMap(({ source, dest }) => carry_link(source, dest, roots) ?? []);
 }
 
+export type PrivateDirOptions = {
+  /** Where the directory must not be. */
+  keep_out: string[];
+  /** Where it is made; the OS's temporary directory unless a test says
+   * otherwise. */
+  temp_root?: string;
+  /** Its name prefix, so a leftover says whose it was. */
+  prefix: string;
+};
+
+/** Run `body` over a private temporary directory (mode 0700), removed when
+ * the body ends, however it ends, and when the process exits mid-body. A
+ * directory that can't be made, or would sit inside a `keep_out` root, is a
+ * refusal, and the body never runs. The body may refuse too. What it throws
+ * propagates, after the directory is gone. */
+export async function with_private_dir<T>(
+  options: PrivateDirOptions,
+  body: (scratch: string) => Promise<CopyOutcome<T>>,
+): Promise<CopyOutcome<T>> {
+  let scratch: string;
+  try {
+    // Spelled as its real path, so a command's working directory and any path
+    // given it agree (macOS's temporary directory is a link).
+    scratch = realpathSync.native(mkdtempSync(join(options.temp_root ?? tmpdir(), options.prefix)));
+    chmodSync(scratch, 0o700);
+  } catch (err) {
+    return { ok: false, reason: `its private directory could not be made: ${message(err)}` };
+  }
+  const remove = (): void => {
+    rmSync(scratch, { recursive: true, force: true });
+  };
+  // A run that exits while the body runs still takes its directory with it.
+  process.once('exit', remove);
+  try {
+    const fenced = options.keep_out.find((root) => path_inside(root, scratch));
+    if (fenced !== undefined) {
+      return { ok: false, reason: `its private directory ${scratch} would be inside ${fenced}` };
+    }
+    return await body(scratch);
+  } finally {
+    process.removeListener('exit', remove);
+    remove();
+  }
+}
+
 /** Run `body` over a throwaway copy of the build root, made in a private
  * temporary directory and removed when the body ends, however it ends. A
  * directory that can't be made, would sit inside the build root or a
@@ -151,39 +196,23 @@ export async function with_build_copy<T>(
   options: CopyOptions,
   body: (copy: BuildCopy) => Promise<T>,
 ): Promise<CopyOutcome<T>> {
-  let scratch: string;
-  try {
-    // Spelled as its real path, so a command's working directory and any path
-    // given it agree (macOS's temporary directory is a link).
-    scratch = realpathSync.native(
-      mkdtempSync(join(options.temp_root ?? tmpdir(), options.prefix ?? DEFAULT_PREFIX)),
-    );
-    chmodSync(scratch, 0o700);
-  } catch (err) {
-    return { ok: false, reason: `its private directory could not be made: ${message(err)}` };
-  }
-  const remove = (): void => {
-    rmSync(scratch, { recursive: true, force: true });
-  };
-  // A run that exits while the body runs still takes its copy with it.
-  process.once('exit', remove);
-  try {
-    const fenced = [options.build_root, ...options.keep_out].find((root) => path_inside(root, scratch));
-    if (fenced !== undefined) {
-      return { ok: false, reason: `its private directory ${scratch} would be inside ${fenced}` };
-    }
-    const root = join(scratch, COPY_NAME);
-    let left_out: LeftOut[];
-    try {
-      left_out = copy_build(options.build_root, root, options.linked_modules);
-    } catch (err) {
-      return { ok: false, reason: `its copy of the build root could not be made: ${message(err)}` };
-    }
-    return { ok: true, value: await body({ root, left_out }) };
-  } finally {
-    process.removeListener('exit', remove);
-    remove();
-  }
+  return with_private_dir(
+    {
+      keep_out: [options.build_root, ...options.keep_out],
+      prefix: options.prefix ?? DEFAULT_PREFIX,
+      ...(options.temp_root !== undefined ? { temp_root: options.temp_root } : {}),
+    },
+    async (scratch) => {
+      const root = join(scratch, COPY_NAME);
+      let left_out: LeftOut[];
+      try {
+        left_out = copy_build(options.build_root, root, options.linked_modules);
+      } catch (err) {
+        return { ok: false, reason: `its copy of the build root could not be made: ${message(err)}` };
+      }
+      return { ok: true, value: await body({ root, left_out }) };
+    },
+  );
 }
 
 export type CopyCommand = {

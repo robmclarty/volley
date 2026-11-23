@@ -202,7 +202,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
    - seam: `src/build_copy.ts`, `src/holdout.ts`, `keyframes.md`, `test/unit/build_copy.test.ts`
    - proof: `pnpm exec vitest run test/unit/build_copy.test.ts test/integration/holdout.test.ts test/unit/holdout.test.ts` passes; `with_build_copy` gives a copy whose writes never reach the build and is gone afterwards, `run_in_copy` runs one command under a timeout, and the holdout behaves as before
    - model: sonnet (a lift with the holdout's tests as the net)
-6. [ ] feat(contract): the item schema, the keyframes form and the cap
+6. [x] feat(contract): the item schema, the keyframes form and the cap
    - seam: `src/contract/schema.ts`, `src/contract/index.ts`, `src/types.ts`, `keyframes.md`, `test/unit/contract_schema.test.ts`
    - proof: `pnpm exec vitest run test/unit/contract_schema.test.ts` passes; `- **S1 (slug)**: text` and C items parse to `{ id, kind, slug, text, source }` and print back the same, a caller's item keeps its text, a thirteenth item is refused by name, and an amendment records its reason
    - model: sonnet (a schema and a parser, specified by the proof)

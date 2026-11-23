@@ -42,6 +42,16 @@ export const CRITIC_ALLOWED_TOOLS = ['Read(/**)'] as const;
  * mode. */
 export const CRITIC_DISALLOWED_TOOLS = 'Write,Edit,MultiEdit,NotebookEdit,Bash';
 
+/** The contract seat's list (keyframes C1): it reads the seed, its session's
+ * working directory, and nothing else. Kept apart from the critic's by name,
+ * so a change to one seat's list is never a change to the other's by
+ * accident. */
+export const CONTRACT_ALLOWED_TOOLS = ['Read(/**)'] as const;
+
+/** Refused to the contract seat outright, in every permission mode: every
+ * write, and a shell, since nothing is built yet for it to run. */
+export const CONTRACT_DISALLOWED_TOOLS = 'Write,Edit,MultiEdit,NotebookEdit,Bash';
+
 /** A gate pattern an `Edit(...)` rule can carry: one with no space, comma or
  * parenthesis, which the CLI would read as the rule list's own syntax. One
  * that can't be carried is left out, so the tester can write less, never
@@ -76,17 +86,18 @@ export const TESTER_DISALLOWED_TOOLS = [
 
 /** A read-mostly `claude_cli` seat: one `--lean-seats` runs in the lean
  * session. The builder is never one (C4). */
-export type LeanSeat = 'critic' | 'tester' | 'prefilter';
+export type LeanSeat = 'critic' | 'tester' | 'prefilter' | 'contract';
 
 /** The only tools each lean seat's session holds (`--tools`), which is what
  * its job uses: reads and searches, and for the tester the writes its allow
- * rules confine. No seat gets Bash, and the critic and the prefilter get no
- * write tool at all (C1). `--json-schema` still adds the verdict's
+ * rules confine. No seat gets Bash, and the critic, the prefilter and the
+ * contract seat get no write tool at all (C1). `--json-schema` still adds the verdict's
  * StructuredOutput on top. */
 export const LEAN_SEAT_TOOLS: Readonly<Record<LeanSeat, string>> = {
   critic: 'Read,Grep,Glob',
   prefilter: 'Read,Grep,Glob',
   tester: 'Read,Grep,Glob,Edit,Write',
+  contract: 'Read,Grep,Glob',
 };
 
 /** No MCP server at all: with `--strict-mcp-config`, the account's claude.ai
