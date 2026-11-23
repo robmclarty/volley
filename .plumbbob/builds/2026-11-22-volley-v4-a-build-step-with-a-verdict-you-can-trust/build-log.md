@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 5 — refactor(workspace): one throwaway build copy for every seat
+**Current step:** 6 — feat(contract): the item schema, the keyframes form and the cap
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -27,7 +27,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 2. chore(deps): fascicle 0.19.1
 - ☑ 3. chore(deps): checkride 0.25.0
 - ☑ 4. feat(loop): `--critic none`, a builder gated by the check alone
-- ☐ 5. refactor(workspace): one throwaway build copy for every seat
+- ☑ 5. refactor(workspace): one throwaway build copy for every seat
 - ☐ 6. feat(contract): the item schema, the keyframes form and the cap
 - ☐ 7. feat(contract): the contract seat reads the goal and the seed
 - ☐ 8. feat(verifier): the result schema and the reproduction check
@@ -204,3 +204,51 @@ folder, so it rides the branch into the PR.)*
 
 - 2026-11-23 — step 3 checkpointed · 81b932e72 — chore(deps): checkride 0.25.0 (4m)
 - 2026-11-23 — step 4 checkpointed · cdfa33c0a — feat(loop): `--critic none`, a builder gated by the check alone (8m)
+- 2026-11-23 — step 5 checkpointed · 819482c27 — refactor(workspace): one throwaway build copy for every seat (2 drift, 61m)
+
+  **Summary**: `src/build_copy.ts` holds `with_build_copy` and `run_in_copy`, lifted from the holdout, which now runs on them unchanged, and M8 (verify) is in keyframes.md with `src/build_copy.ts` as its first path. To fit M8, volley moved to keyframes 0.4.0, and its intent slot raises two budgets (`--budget=map:8,words:2200`). keyframes joins fascicle and checkride as exempt from the 48-hour release wait, with keyframes C11 (exact-pins) reworded to say so. Outside the seam: package.json, pnpm-lock.yaml, pnpm-workspace.yaml, checkride.config.json.
+
+  1. The copy and the timed run are one module now, and the holdout is their first user
+  2. keyframes.md changed in two places, one of them past what D3 allows
+  3. The budgets are raised for volley's plan alone
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/unit/build_copy.t…` · exit 0 · 7.4s
+  decisions    2 of 2 honored
+  constraints  bent: C6 (keyframes-stand), C11's text reworded on Rob's word
+               → keyframes.md changed past D3's Map path; see 2
+  plumb        seam 4 · reach 0 · out 4
+               - checkride.config.json
+               - package.json
+               - pnpm-lock.yaml
+               - pnpm-workspace.yaml
+  diff         +495 -203 across 8 files
+               - checkride.config.json +1 -1
+               - keyframes.md +4 -1
+               - package.json +1 -1
+               - pnpm-lock.yaml +5 -5
+               - pnpm-workspace.yaml +4 -3
+               - src/build_copy.ts +235 -0
+               - src/holdout.ts +58 -192
+               - test/unit/build_copy.test.ts +187 -0
+  spent        61 min · 11 turns · 36s gate · green first run · 1 drift warning
+  ```
+
+  **Verdict**: ○ Out of plumb (constraints bent)
+
+  **Recommendation**: Approve step 5. The gate and the proof are green, and the one bend, C11's wording, is the exemption Rob asked for.
+
+  **1.** The copy and the timed run are one module now, and the holdout is their first user
+
+  `with_build_copy(options, body)` makes the private 0700 directory, refuses one inside the build root or a `keep_out` root, copies the build (links only when they land inside it), runs `body` on the copy and removes it however the body ends. A copy that can't be made comes back as `{ ok: false, reason }` and the body never runs; what the body throws still propagates. `run_in_copy` runs one `sh -c` command under a timeout and returns `exited`, `timed_out` or `not_started`; only the run's own abort throws. `score_build` and `run_holdout` keep their signatures, log lines and the `volley-holdout-` prefix, so both holdout test files pass unchanged: D6 (shared-build-copy), with keyframes C12 (hidden-holdout) as written.
+
+  **2.** keyframes.md changed in two places, one of them past what D3 allows
+
+  The M8 entry is D3 (map-follows-code). The C11 (exact-pins) rewording, "fascicle, checkride and keyframes are exempt", is not: C6 (keyframes-stand) lets keyframes.md change only in steps 1, 25 and 34 and by D3. Rob asked for the exemption, and C11's text has to match `pnpm-workspace.yaml`, which its held-by points at, so the change stands; it is shown here as the bend it is.
+
+  **3.** The budgets are raised for volley's plan alone
+
+  keyframes 0.4.0 keeps its default budgets and takes `--budget`; the intent slot now passes `--budget=map:8,words:2200`. The plan reads 2010 of 2200 words with 8 Map parts, and the report names both raised budgets. Steps 6 to 10 each add a path to M8 inside that room.

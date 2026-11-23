@@ -198,7 +198,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
    - like: `test/integration/happy_path.test.ts`
    - proof: `pnpm exec vitest run test/integration/baseline_arm.test.ts test/integration/local_builder.test.ts` passes; with `--critic none` no call carries a schema, a green check ends the run with exit 0, a red check's output reaches the next builder, and the `claude_cli` builder call is unchanged
    - model: opus (a topology change under keyframes C9)
-5. [ ] refactor(workspace): one throwaway build copy for every seat
+5. [x] refactor(workspace): one throwaway build copy for every seat
    - seam: `src/build_copy.ts`, `src/holdout.ts`, `keyframes.md`, `test/unit/build_copy.test.ts`
    - proof: `pnpm exec vitest run test/unit/build_copy.test.ts test/integration/holdout.test.ts test/unit/holdout.test.ts` passes; `with_build_copy` gives a copy whose writes never reach the build and is gone afterwards, `run_in_copy` runs one command under a timeout, and the holdout behaves as before
    - model: sonnet (a lift with the holdout's tests as the net)

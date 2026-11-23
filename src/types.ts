@@ -38,6 +38,42 @@ export type HoldoutResult = {
   duration_ms: number;
 };
 
+/** A contract item's kind, keyframes' own letters: a scenario (`S`), an
+ * outcome someone sees by running something, or a constraint (`C`), something
+ * that must keep holding. */
+export type ContractItemKind = 'S' | 'C';
+
+/** Who wrote a contract item: the caller (a plumbbob step's proof, runciter's
+ * criteria, a `keyframes context` slice), whose text passes through as it is,
+ * or the contract seat, which only fills the gaps around those. */
+export type ContractItemSource = 'caller' | 'contract';
+
+/** One contract item, in keyframes form: `- **S1 (slug)**: text`. `kind` is
+ * the letter `id` opens on. */
+export type ContractItem = {
+  id: string;
+  kind: ContractItemKind;
+  slug: string;
+  text: string;
+  source: ContractItemSource;
+};
+
+/** One change to an item during a run, on the record: its text before and
+ * after, and why. */
+export type ContractAmendment = {
+  id: string;
+  before: string;
+  after: string;
+  reason: string;
+};
+
+/** A run's contract: at most the cap of items, in order, and every amendment
+ * made to them, oldest first. */
+export type Contract = {
+  items: ContractItem[];
+  amendments: ContractAmendment[];
+};
+
 /** What the red check after the tester proves. `newly_red`: the baseline
  * check was green, or a checkride slot that passed then fails now, so the
  * tester's test is what failed. `baseline_red`: the gate was red before the

@@ -19,6 +19,10 @@
   },
   "5": {
     "startedAt": "2026-11-23T04:29:01.278Z",
-    "driftWarnings": 1
+    "driftWarnings": 2,
+    "landedAt": "2026-11-23T05:29:59.294Z"
+  },
+  "6": {
+    "startedAt": "2026-11-23T05:30:42.131Z"
   }
 }
