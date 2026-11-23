@@ -17,26 +17,35 @@
  *   ├─ resolve the baseline              --baseline, else HEAD; a bad revision exits 5
  *   ├─ initialize the run's state
  *   └─ run the critique flow             one round on the critic's engine alone, then the final summary
+ *
+ *   run_verify
+ *   ├─ resolve the baseline              --baseline, needed unless --contract gave the contract
+ *   ├─ refuse an unholdable verifier     a claude_cli verifier with no sandbox here exits 5
+ *   ├─ initialize the run's state
+ *   └─ run the verify flow               the contract seat (unless given), the verifier, the tally
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { run } from 'fascicle';
 import { filesystem_logger, tee_logger } from 'fascicle/adapters';
 import type { Engine, RunOptions, Step, TrajectoryLogger } from 'fascicle';
+import type { VerifierSandboxOptions } from './engine.js';
+import type { SandboxProbes } from './preflight.js';
 import type { BashExecutor } from './builder/tools.js';
 import { capture_baseline, resolve_baseline } from './changes.js';
 import { detect_containment } from './containment.js';
 import { create_seat_engines, create_volley_engine, dispose_seat_engines } from './engine.js';
 import type { SeatEngines } from './engine.js';
-import { build_critique_flow, build_flow } from './flow.js';
-import type { BuilderSeat, CriticSeat, TesterSeat } from './flow.js';
+import { build_critique_flow, build_flow, build_verify_flow, initial_verify_state } from './flow.js';
+import type { BuilderSeat, CriticSeat, HeldEngine, TesterSeat, VerifyState } from './flow.js';
 import type { CheckGate } from './phases.js';
 import { run_result_from_state } from './iteration.js';
 import { initial_state, status_of } from './loop_state.js';
+import { verifier_sandbox_refusal } from './preflight.js';
 import { write_run_summary } from './summary.js';
 import { trust_key_path } from './trust.js';
 import type { Renderer } from './render/renderer.js';
 import { config_error, error_kind } from './types.js';
-import type { LoopState, ResolvedConfig, RunResult, RunStatus } from './types.js';
+import type { Contract, LoopState, ResolvedConfig, RunResult, RunStatus, VerifySummary } from './types.js';
 import {
   initialize_run_state,
   integrate_worktree,
@@ -365,5 +374,127 @@ export async function run_critique(config: ResolvedConfig, deps: CritiqueDeps): 
     throw err;
   } finally {
     await engine.dispose();
+  }
+}
+
+/** What a verify runs with: what a critique does, less the critic's tools,
+ * plus the revision the contract seat reads and the contract when the caller
+ * has one. */
+export type VerifyDeps = Omit<OrchestratorDeps, 'seats'> & {
+  /** The revision before the build (`--baseline`): the contract seat reads a
+   * throwaway checkout of it, and the change is measured from it. Required
+   * unless `contract` is given; HEAD then, as a critique's. */
+  baseline?: string;
+  /** The contract (`--contract`): the contract seat is skipped and the build
+   * is verified against these items. */
+  contract?: Contract;
+  /** volley's own environment, which the verifier's guard and its commands
+   * read; `process.env` unless a test says. */
+  env?: Record<string, string | undefined>;
+  /** Derives a `claude_cli` verifier's sandboxed engine; volley's own unless
+   * a test stands in for it. */
+  sandbox_engine?: (engine: Engine, options: VerifierSandboxOptions) => Engine;
+  /** What the `claude_cli` verifier's sandbox is judged by; the machine's own
+   * unless a test says. */
+  sandbox_probes?: SandboxProbes;
+};
+
+/** The verdict as `--json` and `summary.json` carry it. */
+function verify_summary(state: VerifyState): VerifySummary | undefined {
+  const { verdict, files } = state;
+  if (verdict === null || files === null) return undefined;
+  return {
+    status: verdict.status,
+    contract_source: state.contract_source,
+    items: verdict.items,
+    counts: verdict.counts,
+    unverified: verdict.unverified,
+    reasons: verdict.reasons,
+    contract_cost_usd: state.contract_cost_usd,
+    verifier_cost_usd: state.verifier_cost_usd,
+    files,
+  };
+}
+
+/**
+ * `volley verify`: the contract seat, the verifier and the harness's tally,
+ * once, over a build that already exists (D4 (verify-entry)). No builder is
+ * constructed and nothing loops. The contract seat reads a throwaway checkout
+ * of `--baseline`, never the build (D5 (contract-from-baseline)), and a
+ * contract the caller gives skips it. The verifier works in a throwaway copy
+ * of the build, and the harness re-runs what it recorded. The run ends
+ * `success` when the tally is `satisfied` or `satisfied_unverified`, and
+ * `rejected` when it is `failed`: a red gate or a confirmed failure.
+ */
+export async function run_verify(config: ResolvedConfig, deps: VerifyDeps): Promise<RunResult> {
+  if (config.mode !== 'verify') {
+    throw config_error("run_verify needs a config resolved with mode 'verify'");
+  }
+  const { renderer } = deps;
+  const env = deps.env ?? process.env;
+  if (deps.contract === undefined && deps.baseline === undefined) {
+    throw config_error(
+      'volley verify needs --baseline, the revision before the build, for the contract seat to read; ' +
+        'or --contract, a contract to verify against',
+    );
+  }
+  // First, so a revision that isn't a commit fails before any state is written.
+  const baseline = resolve_baseline(config.workspace, deps.baseline);
+  const refusal = verifier_sandbox_refusal(config.critic_provider, env, deps.sandbox_probes);
+  if (refusal !== null) throw config_error(`the claude_cli verifier can't be held here: ${refusal}`);
+  initialize_run_state(config);
+  write_resolved_config(config);
+  renderer.info(`state: ${run_state_dir(config)}`);
+  renderer.info(
+    baseline === null
+      ? 'baseline: none (not a git repository, or no commit yet); the verifier tries the tree'
+      : `baseline: ${baseline}`,
+  );
+  renderer.info(
+    deps.contract === undefined
+      ? 'contract: the contract seat drafts it from the goal and a checkout of the baseline'
+      : `contract: given, ${String(deps.contract.items.length)} item(s); no contract seat`,
+  );
+
+  const make = (workspace: string): Engine =>
+    create_volley_engine({ workspace, critic_provider: config.critic_provider, critic_url: config.critic_url });
+  const verifier_engine = deps.engine ?? make(config.workspace);
+  const seed_engine = (seed_root: string): HeldEngine => {
+    if (deps.engine !== undefined) return { engine: deps.engine, dispose: async () => {} };
+    const engine = make(seed_root);
+    return { engine, dispose: () => engine.dispose() };
+  };
+  const flow = build_verify_flow(
+    {
+      config,
+      renderer,
+      baseline,
+      seed_engine,
+      verifier_engine,
+      env,
+      ...(deps.check !== undefined ? { check: deps.check } : {}),
+      ...(deps.sandbox_engine !== undefined ? { sandbox_engine: deps.sandbox_engine } : {}),
+    },
+    deps.contract !== undefined,
+  );
+  try {
+    const value = await execute_flow(config, deps, flow, initial_verify_state(deps.contract ?? null));
+    const verify = verify_summary(value);
+    const result: RunResult = {
+      ...run_result_from_state(
+        config,
+        value.round,
+        verify !== undefined && verify.status !== 'failed' ? 'success' : 'rejected',
+        new Date().toISOString(),
+      ),
+      ...(verify !== undefined ? { verify } : {}),
+    };
+    write_run_summary(config, result);
+    return result;
+  } catch (err) {
+    finalize_failed_run(config, err);
+    throw err;
+  } finally {
+    await verifier_engine.dispose();
   }
 }

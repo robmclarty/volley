@@ -31,7 +31,9 @@ import {
   parse_sweep_models,
   run_matrix,
 } from './matrix.js';
-import { run_critique, run_volley } from './orchestrator.js';
+import { parse_items } from './contract/index.js';
+import { make_contract } from './contract/schema.js';
+import { run_critique, run_verify, run_volley } from './orchestrator.js';
 import { preflight } from './preflight.js';
 import { process_io, RUN_PROTOCOL, serve_protocol } from './protocol/index.js';
 import { colors_enabled, escaped, shown } from './render/format.js';
@@ -39,6 +41,7 @@ import { create_renderer } from './render/renderer.js';
 import type { Renderer, RenderMode } from './render/renderer.js';
 import { config_error, error_kind } from './types.js';
 import type {
+  Contract,
   BuilderPermissionMode,
   BuilderProvider,
   CriticProvider,
@@ -98,6 +101,8 @@ export type CliFlags = {
   config?: string;
   /** A number when cac coerced an all-digit revision, as it does `runId`. */
   baseline?: string | number;
+  /** `volley verify --contract <file>`. */
+  contract?: string;
   json?: boolean;
   verbose?: boolean;
   quiet?: boolean;
@@ -348,6 +353,36 @@ const CRITIQUE_REFUSED_OPTIONS = [
   '--config <path>',
 ];
 
+/** What a verify declares only so that it can refuse each by name, with exit
+ * 5: a critique's list less `--allow-unsandboxed-builder`, which holds a
+ * verifier off `claude_cli`, and with `--critic` and `--criteria`, since a
+ * verify judges by its contract. */
+const VERIFY_REFUSED_OPTIONS = [
+  ...CRITIQUE_REFUSED_OPTIONS.filter((option) => option !== '--allow-unsandboxed-builder'),
+  '--critic <critic>',
+  '--criteria <criteria>',
+];
+
+/** `--contract <file>`: the items of a contract in keyframes form, such as a
+ * verify's own `contract.md`, as the caller's. A file that can't be read,
+ * holds no item, or doesn't make a contract is refused, naming it. */
+export function load_contract_file(path: string): Contract {
+  let markdown: string;
+  try {
+    markdown = readFileSync(resolve(path), 'utf8');
+  } catch (err) {
+    throw config_error(`--contract could not be read: ${path} (${err instanceof Error ? err.message : String(err)})`);
+  }
+  const parsed = parse_items(markdown, 'caller');
+  if (!parsed.ok) throw config_error(`--contract ${path}: ${parsed.reason}`);
+  if (parsed.value.length === 0) {
+    throw config_error(`--contract ${path} holds no item in keyframes form (- **S1 (slug)**: text)`);
+  }
+  const made = make_contract(parsed.value);
+  if (!made.ok) throw config_error(`--contract ${path}: ${made.reason}`);
+  return made.value;
+}
+
 /** The flags a command was given, over its config file's values: each flag
  * as `VolleyConfig` names it, a comma-separated list split into its items. */
 export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
@@ -443,6 +478,13 @@ function not_a_bare_number(name: string, value: string | number | undefined): st
     throw config_error(`${name} must not be a bare number (read as ${String(value)})`);
   }
   return value;
+}
+
+/** A dry run's baseline line. A revision that isn't a commit fails the dry
+ * run as it would the critique or the verify. */
+function report_baseline(config: ResolvedConfig, renderer: Renderer, baseline: string | undefined): void {
+  const sha = resolve_baseline(config.workspace, baseline);
+  renderer.info(`baseline: ${sha ?? 'none (not a git repository, or no commit yet)'}`);
 }
 
 function emit_result(config: ResolvedConfig, result: RunResult, renderer: Renderer): number {
@@ -634,15 +676,77 @@ async function main(argv: string[]): Promise<number> {
     const renderer = make_renderer(config);
     warn_api_key_meter(config, renderer);
     if (merged.dry_run === true) {
-      // A revision that isn't a commit fails the dry run as it would the critique.
-      const sha = resolve_baseline(config.workspace, baseline);
-      renderer.info(`baseline: ${sha ?? 'none (not a git repository, or no commit yet)'}`);
+      report_baseline(config, renderer, baseline);
       exit_code = await preflight(config, renderer, process.env);
       return;
     }
     const result = await run_critique(config, {
       renderer,
       ...(baseline !== undefined ? { baseline } : {}),
+    });
+    exit_code = emit_result(config, result, renderer);
+  });
+
+  const verify_command = cli
+    .command('verify', 'Draft a contract and verify a build already made against it, once, with no builder')
+    .option('--workspace <path>', 'The build to verify', { default: '.' })
+    .option('--baseline <rev>', 'The revision before the build: the contract seat reads a throwaway checkout of it, and the change is measured from it (required unless --contract is given)')
+    .option('--prompt <prompt>', 'The goal the build is for (string or @file)')
+    .option('--contract <file>', "A contract to verify against, in keyframes form (a verify's own contract.md), in place of the contract seat")
+    .option('--check <check>', `auto | none | shell command (default: ${DEFAULT_CHECK})`);
+  with_critic_options(verify_command)
+    .option('--contract-model <model>', "The contract seat's model, on the critic's provider (default: the critic's)")
+    .option('--verifier-model <model>', "The verifier's model, on the critic's provider (default: the critic's)")
+    .option('--lean-seats', 'Run the contract seat in a smaller Claude Code session, claude_cli only (default: off)')
+    .option('--allow-unsandboxed-builder', "Permit a verifier other than claude_cli to run the build's code without a sandbox (real host bash)")
+    .option('--gate-paths <globs>', 'Comma-separated globs naming the gate (tests, fixtures, check config); replaces the defaults')
+    .option('--state-dir <path>', STATE_DIR_HELP)
+    .option('--run-id <id>', "The run's id, naming its state directory (default: a fresh UUID)")
+    .option('--dry-run', 'Validate config, the baseline and the contract, run checkride doctor, and probe the seats, then exit')
+    .option('--json', "Machine mode: the summary JSON with the verdict on stdout, no streaming")
+    .option('--verbose', 'Show full tool inputs/outputs (truncated at 4000 chars)')
+    .option('--quiet', 'Only phase transitions, cost updates, and the final summary')
+    .option('--no-thinking', 'Hide reasoning chunks (still recorded in the trajectory)');
+  for (const refused of VERIFY_REFUSED_OPTIONS) {
+    verify_command.option(refused, 'Refused: a verify runs no builder, no loop and no critic');
+  }
+  verify_command.action(async (flags: CliFlags) => {
+    if (flags.config !== undefined) {
+      throw config_error(
+        "volley verify refuses --config: a run's config file sets a builder; pass the verify's settings as flags",
+      );
+    }
+    const run_id = not_a_bare_number('--run-id', flags.runId);
+    const baseline = not_a_bare_number('--baseline', flags.baseline);
+    // Read before the config resolves, so a bad file fails before anything else.
+    const contract = flags.contract !== undefined ? load_contract_file(String(flags.contract)) : undefined;
+    const merged = merge_flags({} as VolleyConfig, flags);
+    const config = resolve_config(merged, {
+      mode: 'verify',
+      ...(run_id !== undefined ? { run_id } : {}),
+    });
+    if (contract === undefined && baseline === undefined) {
+      throw config_error(
+        'volley verify needs --baseline, the revision before the build, for the contract seat to read; ' +
+          'or --contract, a contract to verify against',
+      );
+    }
+    const renderer = make_renderer(config);
+    warn_api_key_meter(config, renderer);
+    if (merged.dry_run === true) {
+      report_baseline(config, renderer, baseline);
+      renderer.info(
+        contract === undefined
+          ? 'contract: the contract seat drafts it from the goal and a checkout of the baseline'
+          : `contract: given, ${String(contract.items.length)} item(s); no contract seat`,
+      );
+      exit_code = await preflight(config, renderer, process.env);
+      return;
+    }
+    const result = await run_verify(config, {
+      renderer,
+      ...(baseline !== undefined ? { baseline } : {}),
+      ...(contract !== undefined ? { contract } : {}),
     });
     exit_code = emit_result(config, result, renderer);
   });

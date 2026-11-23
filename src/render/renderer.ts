@@ -215,17 +215,37 @@ export function create_renderer(options: RendererOptions): Renderer {
       }
       line('');
       line(`run ${result.run_id}: ${result.status}`);
-      line(
-        `iterations: ${String(result.iterations_completed)} | verdict: ${result.final_verdict ?? 'n/a'}`,
-      );
-      line(
-        paint(
-          'cost',
-          `${GLYPH_COST} total: ${format_usd(result.total_cost_usd)} (builder ${format_usd(result.builder_cost_usd)}, critic ${format_usd(result.critic_cost_usd)}` +
-            `${result.tester_cost_usd > 0 ? `, tester ${format_usd(result.tester_cost_usd)}` : ''})`,
-          color,
-        ),
-      );
+      const verify = result.verify;
+      if (verify !== undefined) {
+        // A verify has no builder or critic: its seats are the contract's and
+        // the verifier's, and its verdict is the harness's tally.
+        const { counts } = verify;
+        line(
+          `verdict: ${verify.status} | items: ${String(counts.pass)} pass, ${String(counts.fail)} fail, ` +
+            `${String(counts.cannot_verify + counts.no_result)} not verified | findings confirmed: ${String(counts.findings_confirmed)}`,
+        );
+        verify.reasons.forEach((reason) => line(`  ${reason}`));
+        line(
+          paint(
+            'cost',
+            `${GLYPH_COST} total: ${format_usd(result.total_cost_usd)} (contract ${format_usd(verify.contract_cost_usd)}` +
+              `${verify.contract_source === 'given' ? ', given' : ''}, verifier ${format_usd(verify.verifier_cost_usd)})`,
+            color,
+          ),
+        );
+      } else {
+        line(
+          `iterations: ${String(result.iterations_completed)} | verdict: ${result.final_verdict ?? 'n/a'}`,
+        );
+        line(
+          paint(
+            'cost',
+            `${GLYPH_COST} total: ${format_usd(result.total_cost_usd)} (builder ${format_usd(result.builder_cost_usd)}, critic ${format_usd(result.critic_cost_usd)}` +
+              `${result.tester_cost_usd > 0 ? `, tester ${format_usd(result.tester_cost_usd)}` : ''})`,
+            color,
+          ),
+        );
+      }
       line(
         `tokens: ${String(result.total_usage.input_tokens)} in / ${String(result.total_usage.output_tokens)} out`,
       );

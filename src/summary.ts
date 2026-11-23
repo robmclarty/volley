@@ -339,7 +339,7 @@ export function build_run_summary(config: ResolvedConfig, result: RunResult): Ru
   return {
     ...result,
     comparison: {
-      builder_transport: config.mode === 'critique' ? null : transport_of(config.builder_provider),
+      builder_transport: config.mode !== 'run' ? null : transport_of(config.builder_provider),
       critic_transport: transport_of(config.critic_provider),
       iterations_to_converge:
         result.status === 'success' ? result.iterations_completed : null,
@@ -358,14 +358,14 @@ export function build_run_summary(config: ResolvedConfig, result: RunResult): Ru
       local_salvage: salvage_stats(archives),
       critic_degraded: any_critic_degraded(archives),
       critic_degrade_causes: critic_degrade_causes(archives),
-      rungs: config.mode === 'critique' ? [] : archives.map(archived_rung),
+      rungs: config.mode !== 'run' ? [] : archives.map(archived_rung),
       rung_models:
-        config.mode === 'critique'
+        config.mode !== 'run'
           ? []
           : archives.map(archived_rung_model),
       holdout_trajectory: holdout_points,
       holdout_final: holdout_final(archives, holdout_points),
-      ladder_flat: config.mode === 'critique' || ladder_flat(archives, config.builder_model),
+      ladder_flat: config.mode !== 'run' || ladder_flat(archives, config.builder_model),
     },
   };
 }

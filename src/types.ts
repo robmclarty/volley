@@ -161,14 +161,40 @@ export type RunStatus =
    * builder is paid to find out (move 1's D6, D17). */
   | 'tester_passed_early'
   /** A critique's other outcome: the critic requested changes, or the check
-   * failed, on the one change it reviewed. A run never ends this way. */
+   * failed, on the one change it reviewed. A verify's too: its tally came to
+   * `failed`, a red gate or a confirmed failure. A run never ends this way. */
   | 'rejected'
   | 'interrupted'
   | 'error';
 
-/** What a run does: the builder/critic loop (`run`), or one check and one
- * critique of a change already made, with no builder at all (`critique`). */
-export type RunMode = 'run' | 'critique';
+/** What a run does: the builder/critic loop (`run`), one check and one
+ * critique of a change already made, with no builder at all (`critique`), or
+ * the contract seat, the verifier and the harness's tally over a change
+ * already made, again with no builder (`verify`). */
+export type RunMode = 'run' | 'critique' | 'verify';
+
+/** One item's place in a verify's verdict: what the harness's own runs
+ * support, or `no_result` when the verifier gave none. */
+export type VerifyItemStatus = 'pass' | 'fail' | 'cannot_verify' | 'no_result';
+
+/** What `volley verify` came to, as `--json` and `summary.json` carry it
+ * beside the run's totals: the tally's status and reasons, each item's
+ * status, where the contract came from, what each seat cost, and the archive's
+ * files, as paths from the run's state directory. The whole tally, the
+ * failure record included, is `verdict.json` there. */
+export type VerifySummary = {
+  status: VerdictStatus;
+  /** `given`: `--contract` named the file and no contract seat ran.
+   * `drafted`: the contract seat read a checkout of the baseline. */
+  contract_source: 'given' | 'drafted';
+  items: { id: string; slug: string; status: VerifyItemStatus }[];
+  counts: { pass: number; fail: number; cannot_verify: number; no_result: number; findings_confirmed: number };
+  unverified: string[];
+  reasons: string[];
+  contract_cost_usd: number;
+  verifier_cost_usd: number;
+  files: { contract: string; verdict: string; evidence: string[] };
+};
 
 /** User-facing configuration, before resolution (config file / flags). */
 export type VolleyConfig = {
@@ -227,13 +253,14 @@ export type ResolvedConfig = {
   version: 2;
   run_id: string;
   started_at: string;
-  /** A run, or a critique (`volley critique`). A critique's builder fields
-   * hold the defaults, untouched by flags and the environment, since no
-   * builder is ever constructed, and its loop settings are one round with
-   * nothing isolated or committed. */
+  /** A run, a critique (`volley critique`) or a verify (`volley verify`). A
+   * critique's or a verify's builder fields hold the defaults, untouched by
+   * flags and the environment, since no builder is ever constructed, and its
+   * loop settings are one round with nothing isolated or committed. */
   mode: RunMode;
   /** The task. A critique needs none, since a critic judges against the
-   * criteria alone, so it's empty unless one was given to record. */
+   * criteria alone, so it's empty unless one was given to record. A verify's
+   * is the goal the contract and the verifier read. */
   prompt: string;
   criteria: string;
   check: CheckMode;
@@ -650,8 +677,10 @@ export type RunResult = {
    * survived — every non-worktree run, every integrated run, every discarded
    * one. `--json` consumers read it here; the run's `summary.json` mirrors it. */
   salvaged_branch: string | null;
-  /** A run, or a critique, which runs no builder. */
+  /** A run, or a critique or a verify, which run no builder. */
   mode: RunMode;
+  /** A verify's verdict, absent on a run and a critique. Additive. */
+  verify?: VerifySummary;
   /** Where this run keeps its config, summary, trajectory, feedback, verdict,
    * and iterations: `<state_dir>/<run_id>/` under a state root, else the
    * workspace's `.volley/`. Inside the sandbox container it is the container's
@@ -659,7 +688,7 @@ export type RunResult = {
   run_state_dir: string;
 };
 
-export type VolleyPhase = 'builder' | 'critic' | 'tester' | 'prefilter' | 'check';
+export type VolleyPhase = 'builder' | 'critic' | 'tester' | 'prefilter' | 'check' | 'contract' | 'verifier';
 
 /** Recoverable domain failures surface as `kind`-tagged Error values (the
  * same discrimination style as fascicle's error taxonomy) so the top-level

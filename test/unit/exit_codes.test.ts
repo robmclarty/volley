@@ -29,6 +29,10 @@ describe('exit_code_for_status', () => {
     expect(exit_code_for_status('tester_passed_early')).toBe(EXIT_BUDGET_EXHAUSTED);
     expect(exit_code_for_status('interrupted')).toBe(EXIT_INTERRUPTED);
   });
+
+  it("a critique's or a verify's failure exits as an unconverged run does", () => {
+    expect(exit_code_for_status('rejected')).toBe(EXIT_BUDGET_EXHAUSTED);
+  });
 });
 
 describe('exit_code_for_error', () => {
@@ -61,6 +65,12 @@ describe('exit_code_for_error', () => {
   it("prefilter failures -> 6, as the critic's, whose seat it judges on", () => {
     expect(exit_code_for_error(phase_error('prefilter', 1, new provider_error('boom')))).toBe(EXIT_CRITIC_ERROR);
     expect(exit_code_for_error(phase_error('prefilter', 1, new aborted_error('sigint')))).toBe(EXIT_INTERRUPTED);
+  });
+
+  it("a verify's contract seat and verifier failures -> 6, as the critic's, whose seat they ride", () => {
+    expect(exit_code_for_error(phase_error('contract', 1, new provider_error('boom')))).toBe(EXIT_CRITIC_ERROR);
+    expect(exit_code_for_error(phase_error('verifier', 1, new provider_error('boom')))).toBe(EXIT_CRITIC_ERROR);
+    expect(exit_code_for_error(phase_error('verifier', 1, new aborted_error('sigint')))).toBe(EXIT_INTERRUPTED);
   });
 
   it('aborts -> 130 regardless of the wrapping phase', () => {

@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 10 — feat(verdict): the harness tally and the evidence archive
+**Current step:** 11 — feat(cli): `volley verify`, the contract and verifier on a build
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -32,7 +32,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 7. feat(contract): the contract seat reads the goal and the seed
 - ☑ 8. feat(verifier): the result schema and the reproduction check
 - ☑ 9. feat(verifier): the verifier seat, a shell in a throwaway copy
-- ☐ 10. feat(verdict): the harness tally and the evidence archive
+- ☑ 10. feat(verdict): the harness tally and the evidence archive
 - ☐ 11. feat(cli): `volley verify`, the contract and verifier on a build
 - ☐ 12. feat(driver): stage 0 subjects from the banks
 - ☐ 13. feat(driver): stage 0 run and report over `volley verify`
@@ -517,3 +517,48 @@ folder, so it rides the branch into the PR.)*
   - the reproduction check re-runs a `claude_cli` verifier's commands on the host with no sandbox;
   - D39 (verify-seat-flags)'s `--verify-provider`, `--verify-url` and `--verify-model` are built by no step yet;
   - one of two live sessions listed only `StructuredOutput` in `result.tool_calls` though its report quoted code it must have read.
+- 2026-11-23 — step 10 checkpointed · 76403d049 — feat(verdict): the harness tally and the evidence archive (11m)
+
+  **Summary**: The tally and the archive are built, and the gate and the proof are green. The step did not land because the checkpoint's commit was stopped by the repo's keyframes.md gate (`.githooks/pre-commit`): this step adds `src/verdict.ts` to keyframes M8, and the gate's dialog got no Allow, so nothing was committed and step 10 is still in flight with everything staged.
+
+  1. The tally is a pure function of the round's evidence, read after the harness re-ran it
+  2. Each confirmed failure carries its source and whether it was gone at the end
+  3. The archive writes every file by rename
+  4. keyframes.md moved by one path, and its two warnings predate the step
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/unit/verdict.test…` · exit 0 · 1.0s
+  decisions    4 of 4 honored
+  constraints  8 of 8 honored
+  plumb        seam 5 · reach 0 · out 0
+  diff         +612 -1 across 5 files
+               - keyframes.md +2 -1
+               - src/types.ts +28 -0
+               - src/verdict.ts +267 -0
+               - src/workspace.ts +18 -0
+               - test/unit/verdict.test.ts +297 -0
+  spent        10 min · 2 turns · 31s gate · green first run
+  ```
+
+  **Verdict**: ● Plumb
+
+  **Recommendation**: Approve so the step can land, and click Allow on the keyframes.md dialog when it appears. The diff is the one-path M8 addition, which you can review with `git diff --cached keyframes.md`. If you'd rather land it without the dialog, commit it yourself with `--no-verify`, since that bypass is yours and not mine.
+
+  **1.** The tally is a pure function of the round's evidence, read after the harness re-ran it
+
+  `tally_verdict` in `src/verdict.ts` takes the contract, the verifier report after `reproduce_report`, whether the gate is green, and the hidden-test count. It reads the harness's status for each item, never the seat's claim. The status is `failed` on a red gate, a failed hidden test, a confirmed item `fail` or a confirmed finding. It is `satisfied_unverified` when an item is at `cannot_verify` or got no result, and `satisfied` when every `pass` reproduced. The reasons are listed one per line. The new types (`VerdictStatus`, `FailureSource`, `FailureRecord`) are in `src/types.ts`.
+
+  **2.** Each confirmed failure carries its source and whether it was gone at the end
+
+  `fold_failures` carries a record from one round to the next. A failure is keyed by the part that raised it plus its subject, so the same item failing for the verifier and for a hidden test counts as two failures. A record that is no longer open is marked `gone_at_end`. A judgment call to flag: "gone" means not open in the latest round, so an item that went from `fail` to `cannot_verify` also reads as gone. Step 30's regression re-run is the place to tighten that if you want it stricter. A finding is marked `review_lead` when its slug is in `lead_slugs`, which step 29 will supply.
+
+  **3.** The archive writes every file by rename
+
+  `archive_verdict` writes `contract.md` (items in keyframes form, which `parse_items` reads back, then any amendments), `verdict.json`, and `evidence/<id>.json` per item plus `evidence/finding-<slug>.json` per finding, with repeated slugs numbered. Every write goes through the new `write_atomic` in `src/workspace.ts`: a temp file in the same directory, then a rename. The test proves the rename by checking that a hard link to the first round's file still reads the old content and that the inode changed. `src/iteration.ts` was in the seam but wasn't needed.
+
+  **4.** keyframes.md moved by one path, and its two warnings predate the step
+
+  M8 gained `src/verdict.ts` under D3 (map-follows-code). `keyframes check` still shows its two warnings from before the step: the word budget went from 2020 to 2021, and the plan still has 8 parts.

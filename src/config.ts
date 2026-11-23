@@ -213,13 +213,16 @@ export type ResolveOptions = {
    * resume` passes the root it found the run under, or null for a run an older
    * volley kept in the workspace's `.volley/`, which resumes there. */
   state_dir?: string | null;
-  /** A run (the default), or a critique, which has no builder or loop. */
+  /** A run (the default), or a critique or a verify, which have no builder
+   * or loop. */
   mode?: RunMode;
 };
 
 /** What only a builder, or the loop around it, uses, with the flag that sets
- * each: a critique has no use for any of them, so naming one is an error
- * rather than something quietly ignored. */
+ * each: a critique and a verify have no use for any of them, so naming one is
+ * an error rather than something quietly ignored. A verify keeps
+ * `--allow-unsandboxed-builder`, the opt-out its verifier's shell is held by
+ * on any provider but `claude_cli` (keyframes C2 (contained-builder)). */
 const CRITIQUE_REFUSED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
   ['builder_model', '--builder-model'],
   ['builder_provider', '--builder-provider'],
@@ -245,11 +248,28 @@ const CRITIQUE_REFUSED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
   ['fail_on_gate_edit', '--fail-on-gate-edit'],
 ];
 
-function refuse_builder_settings(raw: VolleyConfig): void {
+/** What a verify refuses beyond a critique's list, with the reason: it
+ * judges by its contract, so a critic's preset and criteria mean nothing to
+ * it. */
+const VERIFY_REFUSED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
+  ['critic', '--critic'],
+  ['criteria', '--criteria'],
+];
+
+function refuse_builder_settings(raw: VolleyConfig, mode: 'critique' | 'verify'): void {
   for (const [field, flag] of CRITIQUE_REFUSED) {
+    if (mode === 'verify' && field === 'allow_unsandboxed_builder') continue;
     if (raw[field] !== undefined && raw[field] !== false && raw[field] !== 'off') {
       throw config_error(
-        `volley critique refuses ${flag} (${field}): a critique runs no builder and no loop`,
+        `volley ${mode} refuses ${flag} (${field}): a ${mode} runs no builder and no loop`,
+      );
+    }
+  }
+  if (mode !== 'verify') return;
+  for (const [field, flag] of VERIFY_REFUSED) {
+    if (raw[field] !== undefined) {
+      throw config_error(
+        `volley verify refuses ${flag} (${field}): a verify judges by its contract, and runs no critic`,
       );
     }
   }
@@ -840,27 +860,30 @@ export function resolve_config(
 ): ResolvedConfig {
   const cwd = options.cwd ?? process.cwd();
   const env = options.env ?? process.env;
-  // A critique runs no builder, so it reads nothing a run reads for one: the
-  // builder's settings are refused, its env vars go unread, and its seat keeps
-  // the defaults.
-  const critique = options.mode === 'critique';
-  if (critique) refuse_builder_settings(raw);
+  // A critique or a verify runs no builder, so it reads nothing a run reads
+  // for one: the builder's settings are refused, its env vars go unread, and
+  // its seat keeps the defaults. `critique` below means "no builder" for both.
+  const verify = options.mode === 'verify';
+  const critique = options.mode === 'critique' || verify;
+  if (critique) refuse_builder_settings(raw, verify ? 'verify' : 'critique');
   const builder_env = critique ? {} : env;
 
+  // A verify's goal is its prompt, which the contract seat and the verifier
+  // read; it has no criteria, since the contract takes their place.
   const has_prompt = typeof raw.prompt === 'string' && raw.prompt.length > 0;
-  if (!has_prompt && !critique) {
+  if (!has_prompt && (!critique || verify)) {
     throw config_error('missing required option: --prompt');
   }
   if (typeof raw.workspace !== 'string' || raw.workspace.length === 0) {
     throw config_error('missing required option: --workspace');
   }
-  if (typeof raw.criteria !== 'string' || raw.criteria.length === 0) {
+  if (!verify && (typeof raw.criteria !== 'string' || raw.criteria.length === 0)) {
     throw config_error('missing required option: --criteria');
   }
 
   const workspace = validate_workspace(resolve(cwd, raw.workspace));
   const prompt = has_prompt ? expand_at_file(raw.prompt, cwd) : '';
-  const criteria = expand_at_file(raw.criteria, cwd);
+  const criteria = verify ? '' : expand_at_file(raw.criteria, cwd);
 
   const max_iterations = raw.max_iterations ?? (critique ? 1 : DEFAULT_MAX_ITERATIONS);
   if (!Number.isInteger(max_iterations) || max_iterations < 1) {
@@ -896,7 +919,9 @@ export function resolve_config(
   // running *inside* a container (the correct blast-radius default) or the
   // operator explicitly opts out to run uncontained on the host. Under acp,
   // a person approves each command instead, so nothing is refused here.
-  const allow_unsandboxed_builder = resolve_allow_unsandboxed_builder(raw, builder_env);
+  // A verify reads the opt-out from the environment as a run does: it holds
+  // its verifier's shell, not a builder's.
+  const allow_unsandboxed_builder = resolve_allow_unsandboxed_builder(raw, verify ? env : builder_env);
   const contained = detect_containment(env);
   if (
     TOOL_LOOP_BUILDER_PROVIDERS.includes(builder_provider) &&
@@ -1025,11 +1050,14 @@ export function resolve_config(
   const lean_seats = resolve_lean_seats(raw.lean_seats, critic_provider);
   const critic_model = raw.critic_model ?? DEFAULT_CRITIC_MODEL;
   const tester_model = resolve_tester_model(tester, raw.tester_model, builder_env, critic_model);
-  // Neither a run nor a critique seats a contract writer yet: `volley verify`
-  // is the first command that does.
-  const contract_model = resolve_contract_model(raw.contract_model, false);
-  // Nor a verifier.
-  const verifier_model = resolve_verifier_model(raw.verifier_model, false);
+  // Only `volley verify` seats a contract writer and a verifier so far.
+  const contract_model = resolve_contract_model(raw.contract_model, verify);
+  const verifier_model = resolve_verifier_model(raw.verifier_model, verify);
+  // A verifier runs the build's code with a shell of its own, so off
+  // `claude_cli` it is held as a builder is, refused here before any spend.
+  if (verify) {
+    refuse_uncontained_verifier(critic_provider, !unguarded_builder({ allow_unsandboxed_builder }, env));
+  }
   // A critique refused it above, with the builder's settings.
   const critic_prefilter = resolve_critic_prefilter(raw.critic_prefilter);
   if (!critic_seated) refuse_misfit_critic_none(critique, check_resolved, tester, critic_prefilter);
@@ -1060,7 +1088,7 @@ export function resolve_config(
     version: 2,
     run_id,
     started_at: options.started_at ?? new Date().toISOString(),
-    mode: critique ? 'critique' : 'run',
+    mode: verify ? 'verify' : critique ? 'critique' : 'run',
     prompt,
     criteria,
     check,

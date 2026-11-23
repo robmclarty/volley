@@ -23,11 +23,11 @@
  */
 import type { ResolvedConfig } from './types.js';
 
-/** Whether a seat this run drives runs on the Claude CLI. A critique has no
- * builder, whatever its provider resolved to. */
+/** Whether a seat this run drives runs on the Claude CLI. A critique or a
+ * verify has no builder, whatever its provider resolved to. */
 export function uses_claude_cli(config: ResolvedConfig): boolean {
   return (
-    (config.mode !== 'critique' && config.builder_provider === 'claude_cli') ||
+    (config.mode === 'run' && config.builder_provider === 'claude_cli') ||
     config.critic_provider === 'claude_cli'
   );
 }

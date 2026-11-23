@@ -220,7 +220,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
    - like: `src/builder.ts`, `../gauntlet/volley-tasks/critics/prober.md`
    - proof: `pnpm exec vitest run test/unit/verifier_prompt.test.ts test/integration/verifier_seat.test.ts test/unit/config.test.ts` passes; the step opens with the live probe of D40 (sandbox-probe-first), then: the seat's working directory is a copy, a file it writes there is absent from the build afterwards, every item gets exactly one result, a finding beyond the contract needs a command, and a verifier off `claude_cli` is refused outside the sandbox; a `claude_cli` verifier is held as D28 (verifier-claude-sandbox) says
    - model: fable (a new seat with a shell: its prompt and its confinement)
-10. [ ] feat(verdict): the harness tally and the evidence archive
+10. [x] feat(verdict): the harness tally and the evidence archive
     - seam: `src/verdict.ts`, `src/iteration.ts`, `src/workspace.ts`, `src/types.ts`, `keyframes.md`, `test/unit/verdict.test.ts`
     - proof: `pnpm exec vitest run test/unit/verdict.test.ts` passes; item results plus the gate tally to `satisfied`, `satisfied_unverified` or `failed` with no model call, and the run folder holds `contract.md`, `verdict.json` and one evidence file per item, each written by rename, and each confirmed failure's evidence names the part that raised it and whether it was gone at the end (D47 (failure-source))
     - model: sonnet (pure functions and file writes)

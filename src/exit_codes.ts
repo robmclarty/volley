@@ -32,7 +32,9 @@ export function exit_code_for_status(status: RunStatus): number {
     case 'success':
       return EXIT_SUCCESS;
     case 'budget_exhausted':
-    // A critique that didn't pass exits as a run that didn't converge does.
+    // A critique that didn't pass exits as a run that didn't converge does,
+    // and so does a verify whose tally failed: a red gate or a confirmed
+    // failure.
     case 'rejected':
     // The check passed before any build: nothing converged, and nothing was
     // built to (move 1's D17).
@@ -73,8 +75,11 @@ export function exit_code_for_error(err: unknown): number {
     const phase = (err as PhaseError).phase;
     const cause_kind = error_kind((err as PhaseError).cause);
     if (cause_kind === 'aborted_error') return EXIT_INTERRUPTED;
-    // The prefilter is a critic seat, and fails as the critic does.
-    if (phase === 'critic' || phase === 'prefilter') return EXIT_CRITIC_ERROR;
+    // The prefilter is a critic seat, and fails as the critic does; so do a
+    // verify's contract seat and verifier, which ride the critic's seat.
+    if (phase === 'critic' || phase === 'prefilter' || phase === 'contract' || phase === 'verifier') {
+      return EXIT_CRITIC_ERROR;
+    }
     if (phase === 'check') return EXIT_CHECK_ERROR;
     return EXIT_BUILDER_ERROR;
   }

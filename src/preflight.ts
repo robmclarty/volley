@@ -66,10 +66,12 @@ import {
 import { builder_rungs, ignores_effort, ladder_rung_text } from './config.js';
 import { detect_containment } from './containment.js';
 import { critic_off } from './loop_state.js';
+import { contract_model } from './contract/run.js';
 import { critic_canary, critic_seat_model } from './critic/run.js';
 import type { CriticSeatKind } from './critic/run.js';
 import { tester_canary, tester_model } from './tester/run.js';
 import { writable_gate_patterns } from './tester/tools.js';
+import { verifier_model } from './verifier/run.js';
 import { command_env, create_volley_engine, seat_base_url, takes_seat_url } from './engine.js';
 import type { Engine } from './engine.js';
 import { EXIT_CONFIG_ERROR, EXIT_SUCCESS } from './exit_codes.js';
@@ -318,6 +320,8 @@ export type PreflightProbes = {
     config: ResolvedConfig,
     env: Record<string, string | undefined>,
   ) => Engine;
+  /** What a verify's `claude_cli` verifier's sandbox is judged by. */
+  sandbox?: SandboxProbes;
 };
 
 /** The canary drives the same engine construction the run itself uses, with the
@@ -339,7 +343,7 @@ function default_canary_engine(
 /** A seat's info line: its model and provider, and the endpoint a seat on a
  * URL-taking provider will reach. */
 function seat_line(
-  seat: 'builder' | 'critic' | 'tester' | 'prefilter',
+  seat: 'builder' | 'critic' | 'tester' | 'prefilter' | 'contract' | 'verifier',
   model: string,
   provider: BuilderProvider | CriticProvider,
   url: string | null,
@@ -393,7 +397,7 @@ function report_gate_posture(config: ResolvedConfig, renderer: Renderer): void {
     return;
   }
   if (config.gate_paths.length === 0) {
-    const edits = config.mode === 'critique' ? 'changes' : 'builder edits';
+    const edits = config.mode === 'run' ? 'builder edits' : 'changes';
     renderer.info(`gate: no gate paths configured; ${edits} to tests and check config are not flagged.`);
     return;
   }
@@ -414,7 +418,7 @@ function report_prefilter(
 ): void {
   const prefilter = config.critic_prefilter;
   if (prefilter === null) {
-    if (config.mode !== 'critique') renderer.info('prefilter: off');
+    if (config.mode === 'run') renderer.info('prefilter: off');
     return;
   }
   renderer.info(seat_line('prefilter', escaped(prefilter.model), config.critic_provider, config.critic_url, env));
@@ -434,7 +438,7 @@ function report_tester(
   env: Record<string, string | undefined>,
 ): void {
   if (!config.tester) {
-    if (config.mode !== 'critique') renderer.info('tester: off');
+    if (config.mode === 'run') renderer.info('tester: off');
     return;
   }
   renderer.info(
@@ -460,7 +464,7 @@ function report_lean_seats(config: ResolvedConfig, renderer: Renderer): void {
   renderer.info(
     `lean seats: the ${seat_list(seats)} ${seats.length === 1 ? 'runs' : 'run'} in a smaller Claude Code session (--tools with each ` +
       "seat's list, no MCP servers, volley's prompt as the whole system prompt)" +
-      (config.mode === 'critique' ? '' : "; the builder's session is unchanged"),
+      (config.mode === 'run' ? "; the builder's session is unchanged" : ''),
   );
 }
 
@@ -551,6 +555,8 @@ export async function preflight(
   renderer.info(`check: ${config.check} (resolved: ${config.check_resolved})`);
   if (config.mode === 'critique') {
     renderer.info('builder: none (a critique checks and critiques the change once)');
+  } else if (config.mode === 'verify') {
+    renderer.info('builder: none (a verify drafts a contract and verifies the build once)');
   } else {
     renderer.info(
       seat_line('builder', config.builder_model, config.builder_provider, config.builder_url, env),
@@ -574,7 +580,14 @@ export async function preflight(
     );
     renderer.info(`sandbox image: ${config.sandbox_image}`);
   }
-  if (critic_off(config)) {
+  if (config.mode === 'verify') {
+    renderer.info(
+      seat_line('contract', contract_model(config), config.critic_provider, config.critic_url, env),
+    );
+    renderer.info(
+      seat_line('verifier', verifier_model(config), config.critic_provider, config.critic_url, env),
+    );
+  } else if (critic_off(config)) {
     renderer.info('critic: none (--critic none: the check alone gates the run, and a green one ends it)');
   } else {
     renderer.info(
@@ -593,6 +606,16 @@ export async function preflight(
   report_worktree_fate(config, renderer);
   report_gate_posture(config, renderer);
   report_claude_cli(config, renderer, env, probes.claude_version ?? claude_version);
+  if (config.mode === 'verify') {
+    const refusal = verifier_sandbox_refusal(config.critic_provider, env, {
+      ...probes.sandbox,
+      ...(probes.claude_version !== undefined ? { claude_version: probes.claude_version } : {}),
+    });
+    if (refusal !== null) {
+      renderer.error(`preflight: the claude_cli verifier can't be held here: ${refusal}`);
+      return EXIT_CONFIG_ERROR;
+    }
+  }
 
   if (config.check_resolved === 'checkride') {
     const doctor = probes.checkride_doctor ?? run_checkride_doctor;

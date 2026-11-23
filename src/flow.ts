@@ -35,6 +35,12 @@
  * round and measures the change from its baseline, then the same `check`,
  * `critique`, and `record` a run's round ends with.
  *
+ * A verify (`build_verify_flow`) is one round of the same kind with no critic:
+ * `measure` and `check`, then the contract seat over a checkout of the
+ * baseline (unless the caller gave the contract), the verifier in a throwaway
+ * copy with the harness's re-runs, the harness's tally and its archive, and
+ * `record`. Nothing a seat says decides the verdict; the tally does.
+ *
  * fascicle's `describe.diagram` draws the tree below from the flow itself, and
  * `test/unit/flow_diagram.test.ts` holds it to the code: change a row by changing
  * its step's `description`, then paste `pnpm diagram --prefix ' *   '` over it.
@@ -82,11 +88,14 @@
  *   └─ guard  gate                                    stop on approval over a green check, the cost cap, a gate edit, or a green check before any build
  */
 import { branch, fallback, loop, pipe, retry, sequence, step } from 'fascicle';
-import type { Step } from 'fascicle';
+import type { Engine, GenerateResult, RunContext, Step } from 'fascicle';
 import { make_builder_ladder } from './builder.js';
 import type { BuilderDeps } from './builder.js';
 import type { BashExecutor } from './builder/tools.js';
-import { cost_cap_hit } from './cost.js';
+import { contract_model, make_contract_step, run_contract, with_seed_checkout } from './contract/run.js';
+import { add_usage, cost_cap_hit, phase_record } from './cost.js';
+import { command_env } from './engine.js';
+import type { VerifierSandboxOptions } from './engine.js';
 import { holdout_due } from './holdout.js';
 import {
   as_degraded,
@@ -129,7 +138,14 @@ import {
 import type { PhaseDeps } from './phases.js';
 import { make_tester_step } from './tester/run.js';
 import type { TesterDeps } from './tester/run.js';
-import type { LoopState, ResolvedConfig, RunInput } from './types.js';
+import { phase_error } from './types.js';
+import type { Contract, LoopState, PhaseRecord, ResolvedConfig, RunInput, VolleyPhase } from './types.js';
+import { archive_verdict, tally_verdict } from './verdict.js';
+import type { ArchivedFiles, CheckedReport, VerdictRecord } from './verdict.js';
+import { reproduce_report } from './verifier/index.js';
+import { run_verifier, verifier_model } from './verifier/run.js';
+import type { SettleNote } from './verifier/run.js';
+import { run_state_dir } from './workspace.js';
 
 /** The builder seat: the engine its calls go through, and, when the caller
  * injects them, the tools that replace volley's own set, the name of that set
@@ -410,4 +426,215 @@ export function build_critique_flow(deps: CritiqueFlowDeps): Step<LoopState, Loo
   return sequence([measure, check_step(deps), critique_step(deps, deps.critic), record_step(deps)], {
     name: 'critique_run',
   });
+}
+
+/** What a verify carries from step to step: its one round (the change, the
+ * check and the run's totals, as a critique's round holds them), the
+ * contract, each seat's record and spend, the verifier's report once the
+ * harness has re-run it, and the tally. */
+export type VerifyState = {
+  round: LoopState;
+  contract: Contract | null;
+  contract_source: 'given' | 'drafted';
+  contract_record: PhaseRecord | null;
+  verifier_record: PhaseRecord | null;
+  contract_cost_usd: number;
+  verifier_cost_usd: number;
+  report: CheckedReport | null;
+  /** What the harness changed or left out of the verifier's report. */
+  settle_notes: SettleNote[];
+  verdict: VerdictRecord | null;
+  files: ArchivedFiles | null;
+};
+
+/** A verify's state before its first step: the contract, when the caller
+ * gave one, else none yet. */
+export function initial_verify_state(contract: Contract | null): VerifyState {
+  return {
+    round: initial_state(),
+    contract,
+    contract_source: contract === null ? 'drafted' : 'given',
+    contract_record: null,
+    verifier_record: null,
+    contract_cost_usd: 0,
+    verifier_cost_usd: 0,
+    report: null,
+    settle_notes: [],
+    verdict: null,
+    files: null,
+  };
+}
+
+/** An engine for one stretch of a verify, and how to let it go. */
+export type HeldEngine = { engine: Engine; dispose: () => Promise<void> };
+
+/** What a verify's flow is built from: the step bodies' dependencies, the
+ * engine the contract seat reads the seed through (built on the seed, since a
+ * `claude_cli` seat reads in its engine's session directory), and the
+ * verifier's. */
+export type VerifyFlowDeps = PhaseDeps & {
+  seed_engine: (seed_root: string) => HeldEngine;
+  verifier_engine: Engine;
+  /** volley's own environment, which the verifier's guard and its commands
+   * read; `process.env` unless a test says. */
+  env?: Record<string, string | undefined>;
+  /** Derives a `claude_cli` verifier's sandboxed engine, as `run_verifier`
+   * takes it. */
+  sandbox_engine?: (engine: Engine, options: VerifierSandboxOptions) => Engine;
+};
+
+/** Fold one seat's call into the verify: its record, its spend, and the
+ * round's totals, which the run's summary reads. */
+function fold_seat(
+  s: VerifyState,
+  seat: 'contract' | 'verifier',
+  result: GenerateResult<unknown>,
+  model: string,
+): VerifyState {
+  const record = phase_record(result, model);
+  const cost = record.cost_usd ?? 0;
+  const round: LoopState = {
+    ...s.round,
+    total_usage: add_usage(s.round.total_usage, result.usage),
+    total_cost_usd: s.round.total_cost_usd + cost,
+    iteration_cost_usd: s.round.iteration_cost_usd + cost,
+    cost_warned: s.round.cost_warned || record.cost_usd === null,
+  };
+  return seat === 'contract'
+    ? { ...s, round, contract_record: record, contract_cost_usd: s.contract_cost_usd + cost }
+    : { ...s, round, verifier_record: record, verifier_cost_usd: s.verifier_cost_usd + cost };
+}
+
+/** A seat's refusal, as the error its phase fails with. */
+function refused(phase: VolleyPhase, iteration: number, reason: string): Error {
+  return phase_error(phase, iteration, new Error(reason));
+}
+
+/** `contract`: the contract seat drafts the items over a throwaway checkout
+ * of the baseline, which holds no implementation (D5 (contract-from-baseline)).
+ * A verify given `--contract` never reaches here. */
+async function contract_phase(deps: VerifyFlowDeps, s: VerifyState, ctx: RunContext): Promise<VerifyState> {
+  const { config, renderer } = deps;
+  const n = s.round.iteration;
+  if (deps.baseline === null) {
+    throw refused('contract', n, 'the contract seat reads a checkout of the baseline, and there is none');
+  }
+  const checked_out = await with_seed_checkout(
+    { workspace: config.workspace, baseline: deps.baseline, keep_out: [run_state_dir(config)] },
+    async (seed_root) => {
+      const held = deps.seed_engine(seed_root);
+      try {
+        const seat = make_contract_step({ engine: held.engine, config, seed_root, on_chunk: renderer.critic_chunk });
+        return await run_contract(seat, { config, seed_root }, { goal: config.prompt, caller: [] }, ctx);
+      } catch (err) {
+        throw phase_error('contract', n, err);
+      } finally {
+        await held.dispose();
+      }
+    },
+  );
+  if (!checked_out.ok) throw refused('contract', n, `the seed checkout was refused: ${checked_out.reason}`);
+  const drafted = checked_out.value;
+  if (!drafted.ok) throw refused('contract', n, drafted.reason);
+  const { contract, left_out, result } = drafted.value;
+  renderer.info(
+    `contract: ${String(contract.items.length)} item(s), ${contract.items.map((item) => item.id).join(', ')}` +
+      (left_out.length > 0 ? `; ${String(left_out.length)} drafted item(s) left out` : ''),
+  );
+  const next = { ...s, contract };
+  return result === null ? next : fold_seat(next, 'contract', result, contract_model(config));
+}
+
+/** `verify`: the verifier's session in a throwaway copy of the build, then
+ * the harness's re-run of every command it recorded, with no model call
+ * (D27 (exit-code-reproduction), D33 (pass-reproduced)). */
+async function verifier_phase(deps: VerifyFlowDeps, s: VerifyState, ctx: RunContext): Promise<VerifyState> {
+  const { config, renderer } = deps;
+  const n = s.round.iteration;
+  const contract = s.contract;
+  if (contract === null) throw refused('verifier', n, 'there is no contract to verify against');
+  const env = deps.env ?? process.env;
+  const copy = { build_root: config.workspace, linked_modules: null, keep_out: [run_state_dir(config)] };
+  let ran: Awaited<ReturnType<typeof run_verifier>>;
+  try {
+    ran = await run_verifier(
+      {
+        ...copy,
+        engine: deps.verifier_engine,
+        config,
+        on_chunk: renderer.critic_chunk,
+        env,
+        ...(deps.sandbox_engine !== undefined ? { sandbox_engine: deps.sandbox_engine } : {}),
+      },
+      { goal: config.prompt, items: contract.items },
+      ctx,
+    );
+  } catch (err) {
+    throw phase_error('verifier', n, err);
+  }
+  if (!ran.ok) throw refused('verifier', n, ran.reason);
+  ran.value.notes.forEach((note) => renderer.warn(`verifier: ${note.subject} ${note.reason}`));
+  const folded = fold_seat(s, 'verifier', ran.value.result, verifier_model(config));
+  const report = await reproduce_report(ran.value.report, {
+    ...copy,
+    env: deps.check?.env ?? command_env(env),
+    abort: ctx.abort,
+  });
+  return { ...folded, report, settle_notes: ran.value.notes };
+}
+
+/** `tally`: what the round's evidence adds up to, with no model call, and
+ * the archive of it in the run's state directory (D8 (harness-tallies)). */
+function tally_phase(deps: VerifyFlowDeps, s: VerifyState): VerifyState {
+  const { config, renderer } = deps;
+  if (s.contract === null || s.report === null) return s;
+  const verdict = tally_verdict({
+    contract: s.contract,
+    report: s.report,
+    gate_green: s.round.check?.ok !== false,
+    hidden: null,
+    round: s.round.iteration,
+  });
+  const files = archive_verdict(run_state_dir(config), s.contract, s.report, verdict);
+  renderer.info(`verdict: ${verdict.status}${verdict.reasons.length > 0 ? ` (${verdict.reasons.join('; ')})` : ''}`);
+  return { ...s, verdict, files };
+}
+
+/** A step over the verify's round alone, the way a critique's runs. */
+function on_round(
+  name: string,
+  description: string,
+  body: (s: LoopState, ctx: RunContext) => LoopState | Promise<LoopState>,
+): Step<VerifyState, VerifyState> {
+  return step(name, async (s: VerifyState, ctx) => ({ ...s, round: await body(s.round, ctx) }), { description });
+}
+
+/** A verify: one round over a change already made, with no builder and no
+ * loop (D4 (verify-entry)). `measure` opens it and measures the change from
+ * the baseline, then the check, the contract seat unless the caller gave the
+ * contract, the verifier with the harness's re-runs, the tally and its
+ * archive, and the record a critique's round ends with. */
+export function build_verify_flow(deps: VerifyFlowDeps, given_contract: boolean): Step<VerifyState, VerifyState> {
+  const contract = given_contract
+    ? step('given_contract', (s: VerifyState) => s, { description: 'the caller gave the contract: no contract seat' })
+    : step('contract', (s: VerifyState, ctx) => contract_phase(deps, s, ctx), {
+        description: 'model call drafting the contract over a checkout of the baseline',
+      });
+  return sequence(
+    [
+      on_round('measure', 'open the round and measure the change under verification', (s, ctx) =>
+        measure_phase(deps, s, ctx),
+      ),
+      on_round('check', 'the deterministic gate: checkride, a command, or none', (s, ctx) => check_phase(deps, s, ctx)),
+      contract,
+      step('verify', (s: VerifyState, ctx) => verifier_phase(deps, s, ctx), {
+        description: "model call with a shell in a throwaway copy, then the harness's re-runs",
+      }),
+      step('tally', (s: VerifyState) => tally_phase(deps, s), {
+        description: 'tally the evidence and archive the contract, the verdict and each item',
+      }),
+      on_round('record', 'archive the round and rewrite the run summary', (s) => record_phase(deps, s)),
+    ],
+    { name: 'verify_run' },
+  );
 }

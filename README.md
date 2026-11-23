@@ -552,6 +552,7 @@ volley --config <path>
 volley resume <run-id>
 volley matrix --builders <models> --critics <models> --config <path>
 volley critique --criteria <criteria> [--baseline <rev>] [options]
+volley verify --prompt <goal> (--baseline <rev> | --contract <file>) [options]
 volley acp --builder-provider <name> --builder-model <model> \
   --critic-provider <name> --critic-model <model> [options]
 volley run --protocol runciter.run/1 [options] < run-input.json
@@ -613,11 +614,11 @@ checkride.
 | Code | Meaning |
 |---|---|
 | 0 | Check passed and verdict approved. |
-| 2 | Max iterations reached without success; for `volley critique`, the critic asked for changes or the check failed; with `--tester on`, the check passed on the tester's test before any build (`tester_passed_early`). |
+| 2 | Max iterations reached without success; for `volley critique`, the critic asked for changes or the check failed; for `volley verify`, the harness confirmed a failure or the check failed; with `--tester on`, the check passed on the tester's test before any build (`tester_passed_early`). |
 | 3 | Builder, tester or provider error. |
 | 4 | Check pipeline error (broken pipeline, not failing checks). |
 | 5 | Configuration error. |
-| 6 | Critic or prefilter error (schema validation failed after repair attempts). |
+| 6 | Critic, prefilter, contract seat or verifier error (schema validation failed after repair attempts, or the seat's report was refused). |
 | 7 | Cost cap reached. |
 | 8 | The builder edited the gate and `--fail-on-gate-edit` was set. |
 | 130 | Interrupted (SIGINT); resumable. |
@@ -912,6 +913,50 @@ With no builder, a local critic needs no sandbox opt-in. The check still runs
 whatever the repository's check runs, though, so review an untrusted change
 with `volley critique` inside the container, its run directory mounted as a
 run's would be ([Local builder](#local-builder)).
+
+### Verify a fixed build
+
+`volley verify` drafts a contract for a goal and verifies a build that
+already exists against it, once, with no builder and no critic. It's how the
+verifier is calibrated: replay known-good and known-bad builds of one task
+through it and count which draw a confirmed failure.
+
+```sh
+volley verify --workspace ./build --baseline <seed-rev> \
+  --prompt "@goal.md" \
+  --critic-provider ollama --critic-model qwen3:8b
+```
+
+- **The contract.** A contract seat reads the goal and a throwaway checkout
+  of `--baseline`, the revision before the build, never the build itself, and
+  drafts at most 12 items in keyframes form, each an outcome someone could see
+  by running something. `--contract <file>` gives the items instead, such as an
+  earlier verify's `contract.md`, and skips the seat, so many builds of one
+  task are judged against one contract. One of the two is required (exit 5).
+- **The verifier** gets a shell in a throwaway copy of the build and tries
+  each item: `pass`, `fail` or `cannot_verify`, with the command it ran. The
+  harness re-runs each command in clean copies: a `fail` stands only when its
+  command fails twice, and a `pass` only when its command passes, so nothing
+  the seat says decides the verdict on its own.
+- **The seats** ride the critic's provider, URL and effort, and its model
+  unless `--contract-model` or `--verifier-model` names one. A verifier off
+  `claude_cli` runs the build's code, so it is contained as a builder is:
+  inside the sandbox container, or with `--allow-unsandboxed-builder`. A
+  `claude_cli` verifier runs under Claude Code's own sandbox, and is refused
+  where that isn't available.
+- **The verdict** is the harness's tally: `satisfied`, `satisfied_unverified`
+  (some item stood at `cannot_verify`), or `failed` (a red check or a
+  confirmed failure). The run's state holds `contract.md`, `verdict.json` and
+  one file per item under `evidence/`; `--json` puts the summary, with the
+  verdict as its `verify` block, on stdout and nothing else.
+- **Exit codes**: 0 for `satisfied` and `satisfied_unverified`, 2 for
+  `failed` (`status: "rejected"`), 6 when the contract seat or the verifier
+  fails, and the usual codes otherwise.
+- **Flags**: the critic's seat flags, `--check`, `--lean-seats`,
+  `--gate-paths`, `--state-dir`, `--run-id`, `--dry-run`, `--json`, and the
+  output flags work as they do for a critique. Every flag only a builder or its
+  loop uses is refused by name (exit 5), as are `--critic` and `--criteria`,
+  since a verify judges by its contract, and `--config`.
 
 ## Local critic
 
