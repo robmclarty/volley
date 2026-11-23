@@ -206,7 +206,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
    - seam: `src/contract/schema.ts`, `src/contract/index.ts`, `src/types.ts`, `keyframes.md`, `test/unit/contract_schema.test.ts`
    - proof: `pnpm exec vitest run test/unit/contract_schema.test.ts` passes; `- **S1 (slug)**: text` and C items parse to `{ id, kind, slug, text, source }` and print back the same, a caller's item keeps its text, a thirteenth item is refused by name, and an amendment records its reason
    - model: sonnet (a schema and a parser, specified by the proof)
-7. [ ] feat(contract): the contract seat reads the goal and the seed
+7. [x] feat(contract): the contract seat reads the goal and the seed
    - seam: `src/contract/run.ts`, `src/contract/prompt.ts`, `src/contract/presets/contract.md`, `src/config.ts`, `src/cli.ts`, `src/types.ts`, `src/claude_cli_permissions.ts`, `test/unit/contract_prompt.test.ts`, `test/integration/contract_seat.test.ts`, `test/unit/claude_cli_permissions.test.ts`
    - like: `src/critic/run.ts`
    - proof: `pnpm exec vitest run test/unit/contract_prompt.test.ts test/integration/contract_seat.test.ts test/unit/claude_cli_permissions.test.ts` passes; the seat gets read-only tools on a checkout of the baseline, its prompt holds the goal and the caller's items and no path of the build, it returns schema-valid items, and it only fills gaps around items the caller gave

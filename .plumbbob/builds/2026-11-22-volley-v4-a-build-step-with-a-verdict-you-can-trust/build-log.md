@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 7 — feat(contract): the contract seat reads the goal and the seed
+**Current step:** 8 — feat(verifier): the result schema and the reproduction check
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -29,7 +29,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 4. feat(loop): `--critic none`, a builder gated by the check alone
 - ☑ 5. refactor(workspace): one throwaway build copy for every seat
 - ☑ 6. feat(contract): the item schema, the keyframes form and the cap
-- ☐ 7. feat(contract): the contract seat reads the goal and the seed
+- ☑ 7. feat(contract): the contract seat reads the goal and the seed
 - ☐ 8. feat(verifier): the result schema and the reproduction check
 - ☐ 9. feat(verifier): the verifier seat, a shell in a throwaway copy
 - ☐ 10. feat(verdict): the harness tally and the evidence archive
@@ -298,3 +298,75 @@ folder, so it rides the branch into the PR.)*
   **4.** Inside the seam; one keyframes warning was already there
 
   The step touched `src/types.ts` (Contract, ContractItem, ContractAmendment and their kinds), the two contract files, the test, and keyframes M8's paths line under D3 (map-follows-code). keyframes check still warns that the plan is over its word budget. That warning predates this step: 2010 words at HEAD, 2012 now.
+
+- 2026-11-23 — step 7 checkpointed · 377d8119a — feat(contract): the contract seat reads the goal and the seed (1 drift, 17m)
+
+  **Summary**: The contract seat is built, with the check and the proof green. On Rob's word the two new files joined M8's paths in `keyframes.md` (D3 (map-follows-code)). Three files outside both the seam and the reach changed: `package.json` (ships `src/contract/presets`), `src/build_copy.ts` (a shared `with_private_dir`, lifted out so the seed checkout doesn't duplicate it) and `test/unit/lean_seats.test.ts` (its table of lean seats gained `contract`). The seat itself: one read-only session on the critic's provider that reads a history-free checkout of the baseline, gets a prompt made of the goal, the caller's items and the seed's inventory, and returns kind, slug and text with no ids. The harness numbers the drafts after the caller's items and leaves out, by reason, any draft that restates a caller's slug, repeats another, can't be an item or falls past the cap.
+
+  1. M8's paths gained the two new files, on Rob's word.
+  2. Three files outside the seam and the reach changed, each for a reason the gate forced.
+  3. The seat gives no ids, and the harness numbers what it drafts.
+  4. The seed checkout holds the baseline's files and no git history.
+  5. Two things step 11 has to finish: the flag's home and the Claude seat's directory.
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/unit/contract_pro…` · exit 0 · 2.7s
+  decisions    2 of 2 honored
+               - D7 (seats-ride-critic), D20 (cap-twelve)
+  constraints  8 of 8 honored
+  plumb        seam 10 · reach 2 · out 5
+               - keyframes.md
+               - package.json
+               - src/build_copy.ts
+               - src/contract/index.ts
+               - test/unit/lean_seats.test.ts
+  diff         +1335 -27 across 17 files
+               - keyframes.md +2 -1
+               - package.json +1 -0
+               - src/build_copy.ts +50 -21
+               - src/claude_cli_permissions.ts +14 -3
+               - src/cli.ts +2 -0
+               - src/config.ts +22 -0
+               - src/contract/index.ts +2 -1
+               - and 10 more
+  spent        17 min · 2 turns · 31s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Land step 7. The map edit Rob asked for is made and the check is green with it.
+
+  **1.** M8's paths gained the two new files, on Rob's word.
+
+  D3 says a Map path enters `keyframes.md` in the step that creates the file. Step 7's seam does not list `keyframes.md`, and my first try at the edit was refused by the permission layer, so the step paused. Rob said "add the map paths", and M8's line now reads:
+
+  ```
+    - paths: src/build_copy.ts, src/contract/schema.ts, src/contract/index.ts, src/contract/run.ts,
+      src/contract/prompt.ts
+  ```
+
+  `keyframes check --strict` passes with two over-budget warnings (2014 words against 2000, 8 parts against 7).
+
+  **2.** Three files outside the seam and the reach changed, each for a reason the gate forced.
+
+  - `package.json`: `files` gains `src/contract/presets`, as it holds the builder's, critic's and tester's. Without it the published package has no `contract.md` and the seat throws on its first call. `test/unit/contract_prompt.test.ts` asserts it.
+  - `src/build_copy.ts`: the first draft of `with_seed_checkout` repeated `with_build_copy`'s private-directory block, and the `dupes` slot went red on it. I lifted that block into `with_private_dir` (same refusal words, same removal on exit) and both now call it. `test/unit/build_copy.test.ts` and the holdout tests are green unchanged.
+  - `test/unit/lean_seats.test.ts`: it asserts the whole `LEAN_SEAT_TOOLS` table, which gained `contract: 'Read,Grep,Glob'`.
+
+  `src/matrix.ts` and `test/unit/config.test.ts` also changed, both inside the reach: the matrix's table of settings is typed against `VolleyConfig` and fails to compile until a new setting is listed.
+
+  **3.** The seat gives no ids, and the harness numbers what it drafts.
+
+  `compose_contract` (step 6) drops a drafted item that reuses a caller's id. If the seat chose ids, a real gap item would be lost whenever the seat numbered badly. So `draft_schema` is `{ items: [{ kind, slug, text }] }`, and `number_drafted` numbers each kind after the caller's highest, folds the text onto one line, mends a loosely written slug (`Exit_Code` to `exit-code`), and leaves a draft out with its reason: restates the caller's slug, repeats an earlier draft, fails the item schema, or comes after the room is used. A draft past the cap is left out and listed rather than failing the whole contract; the caller's own items past the cap still refuse the contract before any call. When the caller's items fill the cap, no call is made. A contract with no item at all is refused.
+
+  **4.** The seed checkout holds the baseline's files and no git history.
+
+  `with_seed_checkout` reads the baseline's tree into an index of its own (`GIT_INDEX_FILE` in the private directory) and writes it out with `git checkout-index --prefix`, so the workspace's index, HEAD and files are never touched and the checkout has no `.git` for a seat to read a later commit from. A worktree would have carried the history. Git runs with `command_env`, so no seat key reaches it (keyframes C3). The test builds a repo with a committed and an uncommitted build file on top of the baseline and shows the seat's tools can read neither, by relative or absolute path.
+
+  **5.** Two things step 11 has to finish: the flag's home and the Claude seat's directory.
+
+  - `--contract-model` is wired through `CliFlags`, `merge_flags`, `VolleyConfig` and `ResolvedConfig`, but no command declares it yet, because no command seats a contract writer until `volley verify`. Today `resolve_config` refuses `contract_model` by name in a run and in a critique rather than ignore it; step 11 passes `seated: true`. The resolved field is absent rather than null when unset, which departs from `tester_model`'s nullable form: it keeps every existing run's resolved config, and so its archived `config.json`, identical (C2 (baseline-holds)).
+  - A `claude_cli` seat reads in its engine's session directory, and fascicle sets that per engine, not per call. So `make_contract_step` takes the engine it is given, and the caller must build that engine on the seed root. The non-CLI path is rooted at the seed by this step's own code and tested; the CLI path's directory is step 11's to wire and test.
