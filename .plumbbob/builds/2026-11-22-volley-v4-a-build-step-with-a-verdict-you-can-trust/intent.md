@@ -1,0 +1,866 @@
+# volley v4: a build step with a verdict you can trust
+
+**Phase** (your own bookkeeping while framing): frame
+**Size:** medium
+**Scope:** v4
+
+*Source: `research/specs/volley-spec-v4.md` (2026-11-22, branch `reimagine`), with Rob's planning
+notes of the same day. Research: `research.md` beside this file. The spec's full text is in the
+Source appendix at the end.*
+
+*Two repos. Steps with a `- gauntlet:` line are built in
+`~/Projects/volley/code/gauntlet` and their commits land in that repo; every other step is in
+this one. See D16 (cross-repo-record).*
+
+## Frame
+
+- **Problem:** volley's premise was that a builder with a shell plus a separate reviewer is
+  enough for a build pipeline, and its experiments did not confirm it. The design left out what
+  makes verification work: the critic reads paths and check output and can run nothing, its
+  criteria are three lines of prose, and its verdict is one opinion. A lenient critic approved
+  every failing build on V1; an adversarial one never approved, and about 7 in 10 of its required
+  changes matched no holdout case. The experiments also could not have settled it: two tasks with
+  headroom, 3 to 6 runs per arm, every builder, critic, holdout and reference from Claude, no
+  human labels, and no arm that gave a plain retry the same budget.
+- **Smallest thing that solves it:** one run in six parts, where only the builder is a seat
+  volley has today.
+  1. **Contract.** A fresh session reads the goal and the seed, and no implementation, and writes
+     at most 12 items in keyframes form (scenarios S, constraints C), each an outcome someone
+     could observe by running something. Items the caller already has pass through as they are.
+  2. **Tests, red first.** A second fresh session sees the contract and the seed and writes
+     tests. The harness runs each on the seed and rejects one that passes or can't run. Accepted
+     tests are locked, and a builder edit to one is undone and recorded. A third stay hidden and
+     run at verdict time; the builder learns only which item failed. The builder may flag a test
+     as conflicting with the goal.
+  3. **Build.** Today's builder: a fresh session per round with the goal, the contract, the
+     visible tests and, after round 1, the confirmed failures.
+  4. **Verify.** A fresh session with a shell in a throwaway copy runs the product and tries each
+     item: `pass`, `fail` or `cannot_verify`, each `pass` and `fail` with the command it ran and
+     what it saw. The harness re-runs each `fail` in a clean copy; one that doesn't reproduce is
+     dropped, logged as refuted, and can't come back.
+  5. **Review.** A read-only pass over the diff. Its findings are leads: one the verifier
+     reproduces blocks, and any other goes to a ledger that is reported and never sends work back.
+  6. **Verdict.** No seat gives an overall opinion; the harness tallies into satisfied, satisfied
+     with unverified items, not converged, or needs a person. Later rounds are narrow: every
+     recorded command re-runs with no model call, and the verifier looks only at open failures
+     and the fix. Three rounds, one restart with a fresh builder, then stop.
+- **Done looks like:** each range ends at a result Rob can read.
+  - `volley verify` runs the contract and verify parts on a build that already exists, and
+    stage 0's table says how many known-bad builds got a confirmed `fail` and how many known-good
+    builds got none, with 40 results for Rob to label.
+  - The gauntlet's runner has tried three task sources with a local builder, and a table says
+    which one puts a single builder between 30% and 70%.
+  - `volley run --verify always` runs all six parts and ends in one of the four statuses, and
+    the same run with no new flag makes the same model calls it makes today.
+  - A plumbbob step, a runciter PRD and a Zed prompt each reach the full run, and every real run
+    lands in a ledger Rob can mark right or wrong.
+  - Whether v4 is worth having is decided by stage 2's adopt rule, which this plan builds the
+    means for and does not run: the full run beats a retry at equal cost on yield with a
+    bootstrap 95% interval above zero, and its false-pass rate is below the retry's.
+- **Explicitly NOT doing:**
+  - Running stages 2, 3 and 4. Rob launches them from the gauntlet after range 8's stop; see
+    D15 (stage-runs-not-steps).
+  - Mutation testing of the tester's tests, a browser-driving verifier, property-based test
+    generation, ensembles, best-of-N builders, lanes, `volley optimize`, and any measure of
+    maintainability.
+  - Changing plumbbob, runciter or keyframes themselves. Range 9 builds volley's side of each
+    input only.
+  - Decision rules on fewer than 50 task pairs, a Claude-written holdout as the only grader, one
+    task's holdout as a headline, and comparisons of single runs.
+
+## Architecture sketch
+
+```
+goal + caller items (plumbbob proof: lines | runciter criteria | keyframes context | a prompt)
+        |
+   [1 contract]  fresh, reads the seed only   -> contract.md  (<= 12 items, S and C)
+        |
+   [2 tester]    fresh, contract + seed       -> tests; harness: red on the seed? lock; hide a third
+        |
+   +--> [3 builder]  fresh per round, shell   -> the build   (gate: checkride + visible tests)
+   |        |
+   |    [4 verifier] fresh, shell, throwaway copy -> per item: pass | fail | cannot_verify + command
+   |        |            harness re-runs each fail in a clean copy -> confirmed | refuted
+   |    [5 review]   read-only over the diff  -> leads -> verifier's next pass | ledger
+   |        |
+   |    [6 harness tally]  gate, hidden tests, items, confirmed findings
+   |        |
+   +--- confirmed failures (item ids only for hidden tests); rounds <= 3, then one restart
+        |
+   satisfied | satisfied, with unverified items | not converged | needs a person
+
+volley verify = parts 1 and 4 and the tally, on a build that already exists (stage 0).
+gauntlet driver: `s0` runs volley verify over the banks; `xr` runs three arms over a benchmark.
+```
+
+## The keyframes.md diff (step 1)
+
+Step 1 applies this and stops for approval of the wording. It is the spec's "constraints, looked
+at again" table.
+
+| Item | Change |
+|---|---|
+| Intent | Rewrite around "a build step that turns a goal into code and an evidence-backed verdict". Today's text says a research harness for local models above all |
+| P1, P2, P3 | Keep |
+| P4 (local-first-class) | Replace with "no seat is tied to a model: any seat runs on any provider volley supports" |
+| C1 (read-only-critic) | Replace with C1 (only-the-builder-changes-the-build): the contract, tester, verifier and review seats work in throwaway copies or on harness-owned files. The held-by tests that exist today stay on it |
+| C2 (contained-builder) | Keep, and extend to the verifier: a seat that runs builder-written code off `claude_cli` runs only in the sandbox |
+| C3 (no-keys-in-children) | Keep |
+| C4 (claude-arm-unchanged) | Replace with C4 (baseline-arm-stays): a plain single-builder run with no other seat stays available and unchanged while the experiment runs. Today's held-by test stays on it |
+| C5 to C11 | Keep. C6 gains exit codes for the new statuses when step 32 lands; the old ones keep their meaning |
+| C12 (hidden-holdout) | Keep for the measuring holdout |
+| C13 (hidden-tests-gate) | New: a run's own hidden tests gate the verdict, and the builder learns only which item failed. `held-by: review` until step 25 names its test |
+| D2 (fresh-context) | Keep |
+| Map | A new M8 (verify) for the contract, verifier, review, verdict and build-copy modules. Its paths are added by the step that creates each one; see D3 (map-follows-code) |
+
+Left as they are, and flagged: Decisions D3, D4 and D9 and Scenarios S1, S2 and S7 describe the
+critic loop. They stay true while the critic loop is reachable, which D29 (verify-opt-in) and
+D22 (retire-tester-prefilter) bear on: step 34 moves the held-by lines that name removed tests.
+
+## Decisions
+
+All are proposals until Rob approves the plan; D12 and D18 to D44 record leans he took on 2026-11-22. Those marked *(research)* came from `research.md`.
+
+- **D1 (upgrade-first)**: fascicle goes to 0.19.1 and checkride to 0.25.0 in steps 2 and 3, before any v4 code, *because* neither bump should touch volley's source, and checkride's `--config`, `--out`, `--only` and suites all postdate 0.14.0 and bear on how hidden tests run *(research)*
+- **D2 (keyframes-diff-first)**: step 1 is the keyframes.md diff and its range stops for approval, *because* steps 4 and 9 onward rely on the replaced C1 and C4
+- **D3 (map-follows-code)**: a Map path enters keyframes.md in the step that creates the file, under the approval given at step 1, *because* `keyframes check --strict` fails on a Map path that doesn't exist
+- **D4 (verify-entry)**: `volley verify` runs the contract seat, the verifier and the tally on a change already made, built the way `volley critique` is, *because* stage 0 needs parts 1 and 4 alone over builds on disk
+- **D5 (contract-from-baseline)**: under `volley verify` the contract seat reads a throwaway checkout of `--baseline`, never the build, and `--contract <file>` supplies a contract and skips the seat, *because* the contract must see no implementation, and stage 0 judges many builds of one task against one contract
+- **D6 (shared-build-copy)**: the throwaway copy and the one-command runner are lifted out of `src/holdout.ts` into one module that the verifier, the reproduction check and the hidden tests share, *because* all three need what `score_build` already does and it is private today *(research)*
+- **D7 (seats-ride-critic)**: the contract, verifier and review seats use the critic seat's provider and engine, each with a `--<seat>-model` override, as the tester does, *because* stage 2 needs only "builder local, the rest elsewhere", and a provider per seat is flags nobody has asked for *(research)*
+- **D8 (harness-tallies)**: only a `fail` the harness reproduced, a failed hidden test or a red gate sends work back; nothing a seat says ends or continues a run, *because* the prober approved nothing in 21 of 21 builds and a verifier that could veto would run every loop to its cap *(research)*
+- **D9 (stage0-known-good)**: stage 0's known-good set is the task references and the 4 good replay subjects, and its known-bad set is the 88 bank builds, the 13 bad replay subjects and the 51 mutants, *because* no build in the bank of 88 passes its whole holdout *(research)*
+- **D10 (stage0-arms)**: stage 0 runs the contract and verifier seats on haiku and sonnet through the subscription and on one local model, and adds an OpenRouter model only once Rob names a cap, *because* stage 2 picks "the cheapest model that passed stage 0", so more than one must be tried
+- **D11 (runner-in-driver)**: the stage 0 command (`s0`) and the experiment runner (`xr`) live in the gauntlet's `driver/lib/`, plain Node, standard library only, tested on stubs with `node --test`, *because* that is the driver's house rule and `vt_replay.mjs` already has the resumable shape *(research)*
+- **D12 (tests-carry-commands)**: each tester test carries the command that runs it and the harness runs it; checkride stays the gate, *because* a target workspace pins its own checkride and benchmark tasks are mostly not TypeScript; settles Q15 (test-runner)
+- **D13 (conflict-by-file)**: the builder flags a test as conflicting with the goal by writing `VOLLEY_TEST_CONFLICT.md` in the workspace, naming the item, and the harness lifts the file out and ends the run as needs a person, *because* a `claude_cli` builder gets no volley tools, so a file is the one channel every builder has
+- **D14 (atomic-verdict-writes)**: the contract, verdict, evidence and ledger files are written to a temp name and renamed, *because* resume and the ledger read them back; this takes the part of I5 (atomic-writes) v4 needs *(research)*
+- **D15 (stage-runs-not-steps)**: stages 2, 3 and 4 are runs Rob launches, not steps, *because* they spend money or nights and their stop rules are his
+- **D16 (cross-repo-record)**: a gauntlet step names its gauntlet files on a `- gauntlet:` line, is committed in the gauntlet repo under the step's own subject, and appends that commit's SHA to `gauntlet-commits.md` in this build folder, which is the step's seam here, *because* plumbbob refuses a seam outside the repo and `plumbbob checkpoint` commits in this repo only
+- **D17 (adopt-rule)**: the full run is adopted when it beats the equal-cost retry on yield with a 95% interval above zero and its false-pass rate is below the retry's; an inconclusive result adds 40 tasks once and is then reported as inconclusive, *because* the spec sets the rule before the data exists
+- **D18 (review-own-seat)**: review is its own read-only seat, and is folded into the verifier if stage 2 shows it adds nothing, *because* it keeps what running can't see apart from the verifier's work; settles Q1 (review-seat)
+- **D19 (hidden-third)**: a third of the accepted tests stay hidden, *because* hiding all of them lowered legitimate performance in one study; settles Q2 (hidden-share)
+- **D20 (cap-twelve)**: a contract holds at most 12 items, revisited with stage 4's ledger, *because* a small goal shouldn't grow a large contract; settles Q3 (contract-cap)
+- **D21 (cap-at-budget-stop)**: Rob sets stage 2's OpenRouter dollar cap at range 8's stop, *because* the cost per verify pass isn't known until stage 0 and step 37; settles Q4 (stage-2-cap)
+- **D22 (retire-tester-prefilter)**: `--tester` and `--critic-prefilter` are removed in step 34, and the ladders and `--lean-seats` stay as they are, *because* parts 2 and 4 replace the first two and nothing replaces the others; settles Q5 (old-seats)
+- **D23 (auto-unset)**: `--verify auto` is refused until stage 2's data says what it should key on, *because* nothing yet tells a one-shot task from the rest beforehand; settles Q6 (auto-rule)
+- **D24 (version-at-last-stop)**: the version is Rob's call at range 9's stop, and step 42 leaves `package.json`'s version alone until then, *because* it turns on whether the adopt rule passed; settles Q7 (version)
+- **D25 (labels-from-verifier)**: all 40 stage 0 labels are on the new verifier's results, and the stage H sheet stays with the finder-judge plan, *because* its rows are a judge's decisions on other seats' findings; settles Q8 (stage-h-labels)
+- **D26 (critic-none-baseline)**: `--critic none` is the plain single-builder run keyframes C4 keeps: one iteration is arm one, more is arm two, *because* volley has no run without a critic today; settles Q9 (baseline-arm)
+- **D27 (exit-code-reproduction)**: the verifier writes each command to exit 0 when the item holds; a `fail` is confirmed when the command exits non-zero twice in clean copies, and 126, 127 or a timeout refutes it, *because* an exit code is the one result the harness can check with no model call; settles Q10 (reproduction-rule)
+- **D28 (verifier-claude-sandbox)**: a `claude_cli` verifier runs under fascicle's `sandbox: { kind: 'claude_code' }` with writes limited to its copy and no network, and is a config error where that sandbox isn't available, *because* its Bash otherwise runs unconfined on the host; settles Q11 (verifier-on-host)
+- **D29 (verify-opt-in)**: `--verify` defaults to `never` through stage 2, and the default flips with D17 (adopt-rule) and the version call, *because* a flip changes every caller's run before the full run has been shown better; settles Q12 (default-flip)
+- **D30 (second-user-shell)**: under the sandbox the builder's shell runs as a second, unprivileged user and the state dir is 0700 under volley's own, provided the spike at range 6's stop shows it holds against `cat` and `find` from the builder, *because* hidden tests need a place a contained builder can't read; settles Q13 (hidden-under-sandbox), and a failed spike reopens it
+- **D31 (status-exit-codes)**: `satisfied` and `satisfied_unverified` exit 0, `not_converged` exits 2 and `needs_person` exits 9, *because* keyframes C6 keeps every existing code's meaning and callers branch on these; settles Q14 (new-exit-codes)
+- **D32 (equal-sessions)**: the retry arm may run as many builder sessions as the full run used sessions of any seat on that task, under the same wall cap, with dollars reported beside, *because* a dollar match gives a free local builder nothing extra; settles Q16 (equal-cost)
+- **D33 (pass-reproduced)**: the harness runs each `pass` command once in a clean copy when it is recorded, and one that doesn't exit 0 there becomes `cannot_verify`, *because* "satisfied" rests on `pass` results and step 30 re-runs the same commands as a regression check; settles Q17 (pass-commands-checked)
+- **D34 (calibration-known-good)**: stage 0's known-good set also takes the seat tournament's calibration builds that scored 491 of 491, wherever their trees or patches survive, and the finding states the known-good count beside the rate, *because* seven builds can't show a false-alarm rate; settles Q18 (known-good-size) and adds to D9 (stage0-known-good)
+- **D35 (stage0-budget)**: stage 0 runs every subject on sonnet and a fixed-seed 60 on haiku and on the local model, with a 15-minute wall cap per session and a stop at the driver's rate-limit guard, about 285 sessions, *because* the spec requires a budget and a stop rule before a stage starts; settles Q19 (stage0-budget) and narrows D10 (stage0-arms)
+- **D36 (rob-launches-long-runs)**: Rob launches stage 0's run and stage 1's nights on the mac mini; steps 14 and 21 tabulate a finished run, each as a bare range, *because* a build session shouldn't wait a day or three nights, and may not be on the mini; settles Q20 (long-runs)
+- **D37 (no-caller-commits)**: the harness never commits or resets in the caller's workspace: accepted tests are locked by hash against copies the harness holds and restored from those, and the restart runs only under `--worktree`, a run without one ending not converged at round 3, *because* from plumbbob or Zed the workspace is Rob's own branch; settles Q21 (caller-workspace)
+- **D38 (constraint-guards)**: only a scenario (S) item's test must be red on the seed; a constraint (C) item's test that passes there is kept as a visible guard, marked as never seen to fail, *because* a constraint usually says something must keep working; settles Q22 (constraint-tests)
+- **D39 (verify-seat-flags)**: no critic runs under `--verify always`, an explicit critic preset beside it is a config error, and the contract, tester, verifier and review seats take `--verify-provider`, `--verify-url` and `--verify-model`, each defaulting to the critic's value, with `--<seat>-model` on top, *because* no seat gives an overall opinion and four seats shouldn't be configured through a seat that isn't running; settles Q23 (critic-under-verify) and amends D7 (seats-ride-critic)
+- **D40 (sandbox-probe-first)**: step 9 opens with a live probe of the `claude_code` sandbox on the subscription (a write outside the copy refused, localhost reachable) and stops and asks if either fails, never falling back to an unconfined shell, *because* D28 (verifier-claude-sandbox) rests on a feature volley has never run; settles Q24 (sandbox-probe)
+- **D41 (repeat-restarts)**: the same item failing with the same reproduction in consecutive rounds triggers the restart early; the same failure again after the restart is needs a person, and not converged is a cap reached on failures that kept changing, *because* the spec's two rules otherwise end a run before its restart; settles Q25 (repeat-failure)
+- **D42 (host-builder-sandboxed)**: under `--verify always` a `claude_cli` builder runs in the `claude_code` sandbox with the state root unreadable, provided the spike at range 6's stop shows it holds, and the baseline arm's call is untouched, *because* that builder has `Read(/**)` and an open shell on the host; settles Q26 (hidden-on-host), and a failed spike reopens it
+- **D43 (keep-sha-record)**: D16 (cross-repo-record) stands, and reverting a gauntlet step also takes a `git revert` of its recorded SHA in the gauntlet, which the step's summary says, *because* `plumbbob revert` resets this repo alone; settles Q27 (gauntlet-landing)
+- **D44 (share-rounds-down)**: the hidden share rounds down, with at least one test hidden once three or more are accepted, chosen by a seed recorded in the archive, *because* the choice must be repeatable on a resume; settles Q28 (share-rounding)
+
+## Constraints
+
+- **C1 (keyframes-first)**: no step after 3 is built until step 1's diff is approved
+- **C2 (baseline-holds)**: at every checkpoint a run with no new flag makes the model calls it makes today, and `test/integration/local_builder.test.ts` "leaves the claude_cli builder arm byte-for-byte unchanged" is green; from step 4 on, so is `test/integration/baseline_arm.test.ts`
+- **C3 (gauntlet-house-rules)**: gauntlet code is plain Node ESM with no dependency and no package.json, and no path into the gauntlet appears in a seat's prompt, seed or environment
+- **C4 (nothing-hidden-leaks)**: keyframes C12 (hidden-holdout) holds as written, and of a run's hidden tests only the failed item's id reaches a seat
+- **C5 (spend-rules)**: live runs use the subscription login or a local model; nothing calls OpenRouter until Rob names a dollar cap, and then only under it
+- **C6 (keyframes-stand)**: keyframes C3 and C5 to C11 hold in every step; keyframes.md changes only in steps 1, 25 and 34 and by D3 (map-follows-code), each shown as a diff
+- **C7 (questions-are-rob's)**: a step that meets an open question stops and asks; it does not build the lean
+- **C8 (proofs-are-commands)**: every step's proof opens on a command, and the text after it says what the command shows
+
+## Steps
+
+1. [ ] docs(keyframes): v4 intent and constraints, for approval
+   - seam: `keyframes.md`
+   - proof: `pnpm exec keyframes check --strict` passes; the Intent, P4, C1, C2, C4 and C13 read as the table above says and every held-by still resolves
+   - model: opus (wording Rob will hold the project to)
+2. [ ] chore(deps): fascicle 0.19.1
+   - seam: `package.json`, `pnpm-lock.yaml`
+   - proof: `pnpm ls fascicle --depth 0 | grep -q 'fascicle 0.19.1'` passes; the bump landed behind a green gate with no change under `src/`
+   - model: sonnet (a version bump behind the gate)
+3. [ ] chore(deps): checkride 0.25.0
+   - seam: `package.json`, `pnpm-lock.yaml`, `checkride.config.json`
+   - proof: `pnpm ls checkride --depth 0 | grep -q 'checkride 0.25.0'` passes; the gate ran green on 0.25.0 and the step's summary says whether `links` now skips `test/fixtures`
+   - model: sonnet (a version bump behind the gate)
+4. [ ] feat(loop): `--critic none`, a builder gated by the check alone
+   - seam: `src/config.ts`, `src/cli.ts`, `src/flow.ts`, `src/phases.ts`, `src/loop_state.ts`, `src/types.ts`, `README.md`, `test/integration/baseline_arm.test.ts`
+   - like: `test/integration/happy_path.test.ts`
+   - proof: `pnpm exec vitest run test/integration/baseline_arm.test.ts test/integration/local_builder.test.ts` passes; with `--critic none` no call carries a schema, a green check ends the run with exit 0, a red check's output reaches the next builder, and the `claude_cli` builder call is unchanged
+   - model: opus (a topology change under keyframes C9)
+5. [ ] refactor(workspace): one throwaway build copy for every seat
+   - seam: `src/build_copy.ts`, `src/holdout.ts`, `keyframes.md`, `test/unit/build_copy.test.ts`
+   - proof: `pnpm exec vitest run test/unit/build_copy.test.ts test/integration/holdout.test.ts test/unit/holdout.test.ts` passes; `with_build_copy` gives a copy whose writes never reach the build and is gone afterwards, `run_in_copy` runs one command under a timeout, and the holdout behaves as before
+   - model: sonnet (a lift with the holdout's tests as the net)
+6. [ ] feat(contract): the item schema, the keyframes form and the cap
+   - seam: `src/contract/schema.ts`, `src/contract/index.ts`, `src/types.ts`, `keyframes.md`, `test/unit/contract_schema.test.ts`
+   - proof: `pnpm exec vitest run test/unit/contract_schema.test.ts` passes; `- **S1 (slug)**: text` and C items parse to `{ id, kind, slug, text, source }` and print back the same, a caller's item keeps its text, a thirteenth item is refused by name, and an amendment records its reason
+   - model: sonnet (a schema and a parser, specified by the proof)
+7. [ ] feat(contract): the contract seat reads the goal and the seed
+   - seam: `src/contract/run.ts`, `src/contract/prompt.ts`, `src/contract/presets/contract.md`, `src/config.ts`, `src/cli.ts`, `src/types.ts`, `src/claude_cli_permissions.ts`, `test/unit/contract_prompt.test.ts`, `test/integration/contract_seat.test.ts`, `test/unit/claude_cli_permissions.test.ts`
+   - like: `src/critic/run.ts`
+   - proof: `pnpm exec vitest run test/unit/contract_prompt.test.ts test/integration/contract_seat.test.ts test/unit/claude_cli_permissions.test.ts` passes; the seat gets read-only tools on a checkout of the baseline, its prompt holds the goal and the caller's items and no path of the build, it returns schema-valid items, and it only fills gaps around items the caller gave
+   - model: fable (the prompt decides whether items are observable outcomes)
+8. [ ] feat(verifier): the result schema and the reproduction check
+   - seam: `src/verifier/schema.ts`, `src/verifier/reproduce.ts`, `src/verifier/index.ts`, `test/unit/verifier_schema.test.ts`, `test/unit/reproduce.test.ts`
+   - proof: `pnpm exec vitest run test/unit/verifier_schema.test.ts test/unit/reproduce.test.ts` passes; a `pass` or `fail` with no command is invalid, a `fail` whose command reproduces in a clean copy is confirmed, one that doesn't is refuted, a refuted finding offered again is dropped without a re-run, and a `pass` whose command doesn't exit 0 in a clean copy becomes `cannot_verify` (D33 (pass-reproduced)); the rule is D27 (exit-code-reproduction)
+   - model: opus (the rule every later number rests on)
+9. [ ] feat(verifier): the verifier seat, a shell in a throwaway copy
+   - seam: `src/verifier/run.ts`, `src/verifier/prompt.ts`, `src/verifier/tools.ts`, `src/verifier/presets/verifier.md`, `src/config.ts`, `src/cli.ts`, `src/types.ts`, `src/claude_cli_permissions.ts`, `src/preflight.ts`, `test/unit/verifier_prompt.test.ts`, `test/integration/verifier_seat.test.ts`, `test/unit/config.test.ts`
+   - like: `src/builder.ts`, `../gauntlet/volley-tasks/critics/prober.md`
+   - proof: `pnpm exec vitest run test/unit/verifier_prompt.test.ts test/integration/verifier_seat.test.ts test/unit/config.test.ts` passes; the step opens with the live probe of D40 (sandbox-probe-first), then: the seat's working directory is a copy, a file it writes there is absent from the build afterwards, every item gets exactly one result, a finding beyond the contract needs a command, and a verifier off `claude_cli` is refused outside the sandbox; a `claude_cli` verifier is held as D28 (verifier-claude-sandbox) says
+   - model: fable (a new seat with a shell: its prompt and its confinement)
+10. [ ] feat(verdict): the harness tally and the evidence archive
+    - seam: `src/verdict.ts`, `src/iteration.ts`, `src/workspace.ts`, `src/types.ts`, `keyframes.md`, `test/unit/verdict.test.ts`
+    - proof: `pnpm exec vitest run test/unit/verdict.test.ts` passes; item results plus the gate tally to `satisfied`, `satisfied_unverified` or `failed` with no model call, and the run folder holds `contract.md`, `verdict.json` and one evidence file per item, each written by rename
+    - model: sonnet (pure functions and file writes)
+11. [ ] feat(cli): `volley verify`, the contract and verifier on a build
+    - seam: `src/cli.ts`, `src/config.ts`, `src/orchestrator.ts`, `src/flow.ts`, `src/types.ts`, `src/exit_codes.ts`, `src/index.ts`, `src/render/renderer.ts`, `README.md`, `test/integration/verify.test.ts`, `test/integration/verify_cli.test.ts`
+    - like: `test/integration/critique.test.ts`, `test/integration/critique_cli.test.ts`
+    - proof: `pnpm exec vitest run test/integration/verify.test.ts test/integration/verify_cli.test.ts test/unit/exit_codes.test.ts` passes; `volley verify --workspace <dir> --baseline <rev> --prompt <goal>` calls the contract seat once and the verifier once and never a builder, `--contract <file>` skips the contract seat, builder and loop flags are refused by name with exit 5, a confirmed `fail` exits 2 and none exits 0, and `--json` puts the verdict on stdout alone
+    - model: opus (stdout and the exit table under keyframes C5 and C6)
+12. [ ] feat(driver): stage 0 subjects from the banks
+    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - gauntlet: `driver/lib/s0_subjects.mjs`, `driver/lib/s0_config.mjs`, `driver/stage0.config.json`, `driver/test/s0_subjects.test.mjs`
+    - like: `../gauntlet/driver/lib/vt_replay.mjs`
+    - proof: `cd ../gauntlet/driver && node --test test/s0_subjects.test.mjs` passes; a bank entry, a replay subject and a mutant patch each become a build directory with its seed revision, its goal and a known-good or known-bad label taken from the holdout score on record, the known-good set includes the calibration builds of D34 (calibration-known-good), and an entry whose patch won't apply is listed as held
+    - model: opus (three banks, each stored differently)
+13. [ ] feat(driver): stage 0 run and report over `volley verify`
+    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - gauntlet: `driver/lib/s0_run.mjs`, `driver/lib/s0_report.mjs`, `driver/cli.mjs`, `driver/support/stub_volley.mjs`, `driver/test/s0_run.test.mjs`, `driver/README.md`
+    - like: `../gauntlet/driver/lib/vt_replay.mjs`
+    - proof: `cd ../gauntlet/driver && node --test test/s0_run.test.mjs` passes; on the stub, each task's contract is written once and reused, each subject-by-arm pair gets one result file, a second launch skips finished pairs, a STOP file ends the run between pairs, the arms and caps are those of D35 (stage0-budget), and the report counts confirmed fails on known-bad and on known-good builds per arm and draws a fixed-seed sample of 40 results into a label sheet
+    - model: opus (resumable process control)
+14. [ ] docs(research): stage 0's calibration result and label sheet
+    - seam: `research/v4-stage0-finding.md`, `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - proof: `node ../gauntlet/driver/cli.mjs s0 report --check` passes; over the run Rob launched (D36 (rob-launches-long-runs)), every stage 0 pair has a result or a recorded hold, and the finding states per arm the known-good count, the confirmed-fail rate on known-bad builds, the rate on known-good builds, the cost per verify pass, 30 transcripts sorted into failure kinds, and where the 40-row label sheet is
+    - model: opus (reading 30 transcripts into failure kinds)
+15. [ ] feat(driver): the experiment plan, arms by tasks by runs
+    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - gauntlet: `driver/lib/xr_config.mjs`, `driver/lib/xr_plan.mjs`, `driver/experiment.config.json`, `driver/test/xr_plan.test.mjs`
+    - like: `../gauntlet/driver/lib/vt_replay.mjs`
+    - proof: `cd ../gauntlet/driver && node --test test/xr_plan.test.mjs` passes; a config of sources, tasks, arms and runs expands to one task-run per combination with a stable id, a development split is kept apart from the scored tasks by a fixed seed, and a stage with no budget or no stop rule is refused
+    - model: sonnet (a plan expander, specified by the proof)
+16. [ ] feat(driver): arms one and two, a single builder and a retry
+    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - gauntlet: `driver/lib/xr_arms.mjs`, `driver/support/stub_volley.mjs`, `driver/test/xr_arms.test.mjs`
+    - like: `../gauntlet/driver/lib/vt_run.mjs`
+    - proof: `cd ../gauntlet/driver && node --test test/xr_arms.test.mjs` passes; arm one is `volley run --critic none` with one iteration, arm two is the same with iterations up to the arm's cap, both carry the same limits, and arm two's cap is D32 (equal-sessions)
+    - model: sonnet (argv construction on a stub)
+17. [ ] feat(driver): the runner, one task-run in a fresh container
+    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - gauntlet: `driver/lib/xr_run.mjs`, `driver/lib/xr_container.mjs`, `driver/cli.mjs`, `driver/support/stub_docker.mjs`, `driver/test/xr_run.test.mjs`, `driver/README.md`
+    - like: `../gauntlet/driver/lib/vt_replay.mjs`, `../gauntlet/driver/lib/vt_run.mjs`
+    - proof: `cd ../gauntlet/driver && node --test test/xr_run.test.mjs` passes; on stubs, each task-run starts its own container and removes it, runs go one at a time, a relaunch skips finished task-runs and retries an errored one at most twice, a wall cap kills and records a run, and a STOP file or a reached cap ends the stage between runs
+    - model: opus (containers and unattended process control)
+18. [ ] feat(driver): the Terminal-Bench 2 adapter through Harbor
+    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - gauntlet: `driver/lib/bench.mjs`, `driver/lib/bench_tb2.mjs`, `driver/support/stub_harbor.mjs`, `driver/test/bench_tb2.test.mjs`, `driver/README.md`
+    - proof: `cd ../gauntlet/driver && node --test test/bench_tb2.test.mjs` passes; an adapter lists tasks, gives a task's goal and seed workspace, and grades a finished workspace with the task's own tests to pass or fail; the README records what `harbor run --help` and Harbor's agent docs say about running an agent that is not built in, read before any adapter code
+    - model: opus (an interface nobody has confirmed yet)
+19. [ ] feat(driver): SWE-rebench and NL2Repo-Bench adapters
+    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - gauntlet: `driver/lib/bench_swe_rebench.mjs`, `driver/lib/bench_nl2repo.mjs`, `driver/test/bench_sources.test.mjs`, `driver/README.md`
+    - like: `../gauntlet/driver/lib/bench_tb2.mjs`
+    - proof: `cd ../gauntlet/driver && node --test test/bench_sources.test.mjs` passes; each source either meets the adapter interface on a stub or is recorded in the README as not runnable with the reason (no run-your-own-agent path, a licence, image size), which counts as that source's stage 1 result
+    - model: opus (two unknown harnesses)
+20. [ ] feat(driver): paired analysis with a bootstrap interval
+    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - gauntlet: `driver/lib/xr_analyze.mjs`, `driver/cli.mjs`, `driver/test/xr_analyze.test.mjs`
+    - like: `../gauntlet/driver/lib/analyze.mjs`
+    - proof: `cd ../gauntlet/driver && node --test test/xr_analyze.test.mjs` passes; per-task means and the difference between two arms come with a seeded bootstrap 95% interval over tasks, an interval spanning zero prints "inconclusive", the false-pass rate is satisfied verdicts the grader fails over all satisfied verdicts, cost per task prints beside both, and fewer than 50 task pairs prints no decision line
+    - model: opus (statistics that have to be right)
+21. [ ] docs(research): stage 1's trial of three sources and the pick table
+    - seam: `research/v4-stage1-finding.md`, `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - proof: `node ../gauntlet/driver/cli.mjs xr report --stage 1 --check` passes; over the nights Rob launched on the mac mini (D36 (rob-launches-long-runs)), every stage 1 task-run (3 sources, 5 tasks each, a local builder, arms one and two) has a result or a recorded hold, and the finding gives per source the minutes per task-run, the setup failures and the single-builder pass rate, beside the pick rule
+    - model: sonnet (tabulating a finished run)
+22. [ ] feat(tester): one test per contract item, from the contract and seed
+    - seam: `src/tester/run.ts`, `src/tester/prompt.ts`, `src/tester/tools.ts`, `src/tester/presets/tester.md`, `src/tester/schema.ts`, `src/config.ts`, `src/types.ts`, `test/unit/tester_prompt.test.ts`, `test/integration/red_first.test.ts`
+    - proof: `pnpm exec vitest run test/unit/tester_prompt.test.ts test/integration/red_first.test.ts test/integration/tester_seat.test.ts` passes; under `--verify always` the tester's prompt holds the contract and no builder output, each test it returns names one item and how to run it, an item it can't test is listed as untested, and with the flag off today's tester is unchanged
+    - model: fable (the tester that pinned a defect in place is what this replaces)
+23. [ ] feat(tester): the seed check rejects a test that passes or can't run
+    - seam: `src/tester/seed_check.ts`, `src/phases.ts`, `src/flow.ts`, `src/loop_state.ts`, `src/iteration.ts`, `test/integration/red_first.test.ts`
+    - like: `src/phases.ts`
+    - proof: `pnpm exec vitest run test/integration/red_first.test.ts` passes; each test runs alone on a copy of the seed, an S item's test that passes there is rejected as testing nothing new, a C item's test that passes there is kept as a visible guard marked never seen to fail (D38 (constraint-guards)), one that errors before it runs is rejected as unrunnable, both are archived with the reason, and only accepted tests reach the workspace
+    - model: opus (a new phase in the flow)
+24. [ ] feat(tester): lock accepted tests and undo a builder's edit
+    - seam: `src/changes.ts`, `src/phases.ts`, `src/iteration.ts`, `src/summary.ts`, `test/integration/test_lock.test.ts`
+    - like: `test/integration/gate_edits.test.ts`
+    - proof: `pnpm exec vitest run test/integration/test_lock.test.ts test/integration/gate_edits.test.ts` passes; accepted tests are hashed and copied into the run folder before the first build and nothing is committed in the workspace (D37 (no-caller-commits)), a build that edits or deletes one finds it restored from that copy before the check runs and the summary names the file, and a builder's edit to a gate file the tester did not write is still only reported
+    - model: opus (the first code in volley that reverts a builder's write)
+25. [ ] feat(tester): the hidden share, run at verdict time
+    - seam: `src/hidden_tests.ts`, `src/phases.ts`, `src/flow.ts`, `src/config.ts`, `src/cli.ts`, `src/builder.ts`, `src/types.ts`, `keyframes.md`, `README.md`, `test/integration/hidden_tests.test.ts`
+    - like: `test/integration/holdout.test.ts`
+    - proof: `pnpm exec vitest run test/integration/hidden_tests.test.ts test/integration/holdout.test.ts` passes; a third of accepted tests (`--hidden-share`, rounded as D44 (share-rounds-down) says) never enter the workspace, they run in a copy after the gate is green, a failing one puts only its item's id and text in the next builder's prompt, no call across the run holds a hidden test's path, body or output, under the sandbox they are kept as D30 (second-user-shell) says, and a `claude_cli` builder is held as D42 (host-builder-sandboxed) says
+    - model: opus (a leak here voids every later number)
+26. [ ] feat(builder): flag a test that conflicts with the goal
+    - seam: `src/builder.ts`, `src/phases.ts`, `src/loop_state.ts`, `src/types.ts`, `test/integration/test_conflict.test.ts`
+    - proof: `pnpm exec vitest run test/integration/test_conflict.test.ts test/integration/local_builder.test.ts` passes; under `--verify always` the builder is told it may write `VOLLEY_TEST_CONFLICT.md` naming an item, the harness lifts the file into the archive and halts with the item named, and with the flag off the builder's system prompt is byte-for-byte today's
+    - model: sonnet (a file convention and a halt)
+27. [ ] feat(loop): the full run under `--verify always`
+    - seam: `src/flow.ts`, `src/phases.ts`, `src/orchestrator.ts`, `src/loop_state.ts`, `src/config.ts`, `src/cli.ts`, `src/types.ts`, `src/cost.ts`, `src/iteration.ts`, `src/diagram.ts`, `test/integration/full_run.test.ts`, `test/unit/flow_diagram.test.ts`
+    - like: `test/integration/tester_seat.test.ts`
+    - proof: `pnpm exec vitest run test/integration/full_run.test.ts test/unit/flow_diagram.test.ts test/integration/baseline_arm.test.ts` passes; `--verify always` runs contract, tests, build, check, hidden tests and verify in that order with a fresh session each and no critic, a critic preset beside it is a config error (D39 (verify-seat-flags)), a confirmed `fail` reaches the next builder with its command and what it showed, `--verify never` is the default and today's run, `--verify auto` is refused per D23 (auto-unset), cost is counted per seat, and a resumed run keeps its contract, tests and refuted list
+    - model: fable (the whole topology, under keyframes C9)
+28. [ ] feat(review): the read-only review seat, findings as leads
+    - seam: `src/review/run.ts`, `src/review/prompt.ts`, `src/review/presets/review.md`, `src/review/schema.ts`, `src/config.ts`, `src/cli.ts`, `src/claude_cli_permissions.ts`, `src/types.ts`, `keyframes.md`, `test/unit/review_prompt.test.ts`, `test/integration/review_seat.test.ts`
+    - like: `src/critic/run.ts`
+    - proof: `pnpm exec vitest run test/unit/review_prompt.test.ts test/integration/review_seat.test.ts test/unit/claude_cli_permissions.test.ts` passes; the seat has no write tool and no shell, each lead carries a file and a line the change introduced, a lead on an untouched line is dropped, and no lead reaches the builder
+    - model: opus (a prompt that has to stay quiet)
+29. [ ] feat(verifier): leads go to the verifier, the rest to a ledger
+    - seam: `src/ledger.ts`, `src/verifier/prompt.ts`, `src/phases.ts`, `src/flow.ts`, `src/iteration.ts`, `src/summary.ts`, `test/integration/leads.test.ts`
+    - proof: `pnpm exec vitest run test/integration/leads.test.ts` passes; the verifier's next pass is handed the open leads, a lead it turns into a reproduced `fail` blocks like any other, every other lead is written to the run's ledger and the summary, and a run whose only findings are ledger entries ends satisfied
+    - model: opus (the policy that keeps review from sending work back)
+30. [ ] feat(loop): narrow rounds, a regression re-run with no model call
+    - seam: `src/phases.ts`, `src/flow.ts`, `src/verifier/prompt.ts`, `src/verifier/reproduce.ts`, `src/loop_state.ts`, `test/integration/narrow_rounds.test.ts`
+    - proof: `pnpm exec vitest run test/integration/narrow_rounds.test.ts` passes; from round 2 the harness re-runs every recorded command in a copy before any model call, a `pass` that now fails opens that item as a confirmed failure, and the verifier's prompt holds only the open failures and the fix's diff
+    - model: opus (state carried between rounds)
+31. [ ] feat(loop): three rounds, one restart with a fresh builder, then stop
+    - seam: `src/flow.ts`, `src/loop_state.ts`, `src/phases.ts`, `src/config.ts`, `src/cli.ts`, `src/worktree.ts`, `test/integration/round_cap.test.ts`
+    - proof: `pnpm exec vitest run test/integration/round_cap.test.ts test/integration/resume.test.ts` passes; under `--worktree`, with a failure still confirmed after round 3, or the same failure in two consecutive rounds (D41 (repeat-restarts)), the worktree returns to the seed plus the locked tests, a builder that has seen no earlier feedback gets up to 3 more rounds with the contract and the recorded commands kept, the run then stops, a run with no worktree stops at round 3 with no restart (D37 (no-caller-commits)), `rules/flow-no-loops.yml` still passes, and a resume lands in the right half
+    - model: fable (two loops composed in fascicle without a hand-written one)
+32. [ ] feat(verdict): the four statuses and their exit codes
+    - seam: `src/verdict.ts`, `src/types.ts`, `src/loop_state.ts`, `src/exit_codes.ts`, `src/protocol/runciter_run.ts`, `src/index.ts`, `README.md`, `test/unit/exit_codes.test.ts`, `test/unit/verdict.test.ts`, `test/integration/full_run.test.ts`
+    - proof: `pnpm exec vitest run test/unit/exit_codes.test.ts test/unit/verdict.test.ts test/integration/full_run.test.ts` passes; the tally gives `satisfied`, `satisfied_unverified`, `not_converged` or `needs_person` (the same failure again after the restart per D41 (repeat-restarts), a flagged test, or two items that contradict), each exits with the code D31 (status-exit-codes) gives it, every old status keeps its code, and the README's table lists them
+    - model: opus (the exit table under keyframes C6)
+33. [ ] feat(render): the verdict in the summary, `--json` and on stderr
+    - seam: `src/summary.ts`, `src/render/format.ts`, `src/render/renderer.ts`, `src/types.ts`, `test/unit/summary.test.ts`, `test/unit/renderer.test.ts`
+    - proof: `pnpm exec vitest run test/unit/summary.test.ts test/unit/renderer.test.ts` passes; the summary lists every item with its result, the command and what it showed, the items that could not be checked, the refuted findings and the ledger, `--json` carries the same, and stderr ends on one line per item
+    - model: sonnet (formatting from a settled shape)
+34. [ ] refactor(cli): retire `--tester` and `--critic-prefilter`
+    - seam: `src/cli.ts`, `src/config.ts`, `src/flow.ts`, `src/phases.ts`, `src/loop_state.ts`, `src/critic/run.ts`, `src/claude_cli_permissions.ts`, `keyframes.md`, `README.md`, `CHANGELOG.md`, `test/integration/tester_seat.test.ts`, `test/integration/critic_prefilter.test.ts`
+    - proof: `pnpm check` passes; per D22 (retire-tester-prefilter), both flags are refused naming what replaced them, the ladders and `--lean-seats` behave as before, and the keyframes held-by lines that named the removed tests point at tests that exist, shown as a diff for approval
+    - model: opus (removal across the flow and keyframes held-by lines)
+35. [ ] feat(driver): arm three, the full run
+    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - gauntlet: `driver/lib/xr_arms.mjs`, `driver/support/stub_volley.mjs`, `driver/test/xr_arms.test.mjs`
+    - proof: `cd ../gauntlet/driver && node --test test/xr_arms.test.mjs` passes; arm three is `volley run --verify always` with the seat models the config names and the same limits as arms one and two, and its result file records the verdict status beside the grader's pass or fail
+    - model: sonnet (argv construction on a stub)
+36. [ ] feat(driver): a hard dollar cap for a stage
+    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - gauntlet: `driver/lib/xr_budget.mjs`, `driver/lib/xr_run.mjs`, `driver/test/xr_budget.test.mjs`, `driver/README.md`
+    - like: `../gauntlet/driver/lib/meter.mjs`
+    - proof: `cd ../gauntlet/driver && node --test test/xr_budget.test.mjs` passes; the stage's spend is the sum of every task-run's reported cost, a task-run starts only if the cap less the spend covers one run's `--max-cost-usd`, a stage with an OpenRouter seat and no cap is refused, and a reached cap writes STOP
+    - model: opus (the guard on real money)
+37. [ ] docs(research): cost per verify pass and the stage 2 budget sheet
+    - seam: `research/v4-stage2-budget.md`
+    - proof: `grep -q '^| Estimated stage 2 cost' research/v4-stage2-budget.md` passes; the sheet gives, per seat model that passed stage 0, the cost of one contract, test, verify and review pass from the runs on record, and from those the cost of 540 task-runs, for Rob to set the cap against
+    - model: sonnet (arithmetic from archived runs)
+38. [ ] feat(protocol): runciter criteria in as items, the verdict out
+    - seam: `src/protocol/runciter_run.ts`, `src/protocol/serve.ts`, `README.md`, `test/unit/protocol.test.ts`, `test/integration/protocol_cli.test.ts`, `test/fixtures/runciter_run_input.json`
+    - proof: `pnpm exec vitest run test/unit/protocol.test.ts test/integration/protocol_cli.test.ts` passes; under `--verify always` each line of `task.criteria` becomes a caller item, `RunOutput.data` carries the verdict and its evidence, each new status maps to one of runciter's fail reasons, and without the flag the output is byte-for-byte today's
+    - model: opus (a published protocol's shapes)
+39. [ ] feat(cli): `--items`, a caller's items from a file
+    - seam: `src/cli.ts`, `src/config.ts`, `src/contract/schema.ts`, `src/contract/run.ts`, `README.md`, `test/integration/caller_items.test.ts`
+    - proof: `pnpm exec vitest run test/integration/caller_items.test.ts test/unit/contract_schema.test.ts` passes; `--items <file>` takes a keyframes-form file (a `keyframes context` slice) or plain lines (a plumbbob step's `proof:` lines), each becomes an item with its text unchanged, the contract seat adds only what the goal still lacks, and `--json` returns a result per caller item in the caller's order
+    - model: sonnet (a flag over an existing parser)
+40. [ ] feat(acp): the full run from Zed, the verdict as the turn's summary
+    - seam: `src/acp.ts`, `src/acp_progress.ts`, `src/acp_tools.ts`, `README.md`, `test/integration/acp_turn.test.ts`
+    - proof: `pnpm exec vitest run test/integration/acp_turn.test.ts test/integration/acp_cli.test.ts` passes; under `volley acp` with verify on, each new seat shows as its own round, a verifier command asks first as a builder's does, the turn ends on the per-item verdict, and with verify off the turn is today's
+    - model: opus (permissions under keyframes D11)
+41. [ ] feat(ledger): the real-use ledger and `volley ledger mark`
+    - seam: `src/use_ledger.ts`, `src/cli.ts`, `src/orchestrator.ts`, `src/workspace.ts`, `src/index.ts`, `keyframes.md`, `README.md`, `test/integration/use_ledger.test.ts`
+    - proof: `pnpm exec vitest run test/integration/use_ledger.test.ts` passes; every run under `--verify always` appends its run id, caller, contract, verdict and evidence paths to one ledger under the state root, `volley ledger mark <run-id> right|wrong` records Rob's label with a date, `volley ledger` prints the false-pass count over marked runs, and a marked run can't be marked again without `--force`
+    - model: sonnet (an append-only file and two commands)
+42. [ ] docs(readme): v4 in the README and the CHANGELOG
+    - seam: `README.md`, `CHANGELOG.md`, `package.json`
+    - proof: `pnpm check` passes; the README's opening says what volley is after keyframes' new Intent, How it works covers the six parts, the four statuses and `volley verify`, each of the three callers has its section, the limits are stated, and the CHANGELOG says what changed and why; the version is left for D24 (version-at-last-stop)
+    - model: opus (truthful docs, limits included)
+
+## Build order
+
+## Build ranges
+
+Drive it as nine runs. The spec's five ranges are cut where a call falls inside one: range 1 is the keyframes diff, ranges 2 and 3 are the spec's range 1, ranges 4 and 5 its range 2, ranges 6 and 7 its range 3, range 8 its range 4 and range 9 its range 5. Ranges 4 and 5 are all in the gauntlet and need only step 4 from range 2, so `/plumbbob:run 4` can go before range 2 finishes.
+
+1. `/plumbbob:build 1`, **stop:** at step 1's pause, approve the keyframes.md wording (the Intent, P4, C1, C2, C4, C13) before anything is built on it
+   - model: opus
+2. `/plumbbob:build 2-13`, **stop:** launch stage 0 from the gauntlet under D35 (stage0-budget) and let it finish; the run spends the subscription and takes about a day, so it is Rob's to start
+   - model: fable
+   - note: the spec's range 1, less its result. Steps 12 and 13 commit in the gauntlet
+3. `/plumbbob:build 14`, **stop:** at step 14's pause, label the 40 stage 0 results real or not, then apply the stop rule: if confirmed failures aren't mostly real, or known-bad builds mostly pass, or known-good builds draw confirmed failures, stop and rethink before ranges 6 to 9
+   - model: opus
+   - note: these builds are Claude-made and Claude-graded, so the result shows only that the mechanism runs
+4. `/plumbbob:build 15-20`, **stop:** launch stage 1 on the mac mini, two or three nights with a local builder and no Claude spend
+   - model: opus
+   - note: the spec's range 2, all in the gauntlet. Before each night check `ollama ps` for another tenant's lease, and keep qwen3.6 out of any seat that returns a schema
+5. `/plumbbob:build 21`, **stop:** at step 21's pause, pick the task source from stage 1's table: the one where a single builder lands between 30% and 70% with the lowest wall-clock; if none does, change the builder model before the source
+   - model: sonnet
+6. `/plumbbob:build 22-24`, **stop:** run the spike D30 (second-user-shell) and D42 (host-builder-sandboxed) wait on and rule on both, since step 25 can't be built until hidden tests have a place neither a contained nor a host builder can read
+   - model: fable
+   - note: the first half of the spec's range 3
+7. `/plumbbob:build 25-26`, **stop:** run red-first tests on one real task and read what was rejected, locked and hidden, before the full run is built on it
+   - model: opus
+   - note: the spec names no stop after its range 3; this one is a review, and it can be merged into range 8 if Rob would rather
+8. `/plumbbob:build 27-37`, **stop:** set stage 2's budget from the sheet (D21 (cap-at-budget-stop)) before it runs; launching stage 2 is Rob's
+   - model: fable
+   - note: the spec's range 4. Steps 35 and 36 commit in the gauntlet
+9. `/plumbbob:build 38-42`, **stop:** review the three inputs and the ledger on one real run each, then rule on the version (D24 (version-at-last-stop)), the merge and the release
+   - model: opus
+   - note: the spec's range 5. Stage 4 starts here and has no end date
+
+## Open questions
+
+Q1 to Q7 are the spec's and Q8 to Q16 came out of research. Rob took every lean on 2026-11-22.
+
+- **Q1 (review-seat)**: Is review a seat of its own, or a second instruction to the verifier?, *resolved:* 2026-11-22, its own seat, read-only and cheap, folded into the verifier if stage 2 shows it adds nothing; settled as D18 (review-own-seat)
+  - *plain:* A separate read-only seat costs one more session per round and keeps "what running can't see" apart from the verifier's work. Folding it in saves the session and risks the verifier reading the diff before it runs anything. Step 28 builds whichever is chosen.
+  - *lean:* Its own seat, read-only and cheap; fold it in if stage 2 shows it adds nothing.
+- **Q2 (hidden-share)**: What share of the tests stays hidden?, *resolved:* 2026-11-22, a third; settled as D19 (hidden-third)
+  - *plain:* Hidden tests stop a builder special-casing them, but hiding all of them lowered legitimate performance in one study. Step 25 takes the share as `--hidden-share`.
+  - *lean:* A third.
+- **Q3 (contract-cap)**: Is 12 items the right cap?, *resolved:* 2026-11-22, 12 to start, revisited with stage 4's ledger; settled as D20 (cap-twelve)
+  - *plain:* A cap keeps a small goal from growing a large contract. The two acceptance sheets the finder-judge plan wrote had 16 and 18 items, so 12 will cut real goals short at least sometimes. Step 6 enforces it.
+  - *lean:* Yes to start; revisit with stage 4's ledger.
+- **Q4 (stage-2-cap)**: What is the OpenRouter dollar cap for stage 2?, *resolved:* 2026-11-22, Rob sets it at range 8's stop, after stage 0 and step 37 show the cost per verify pass; settled as D21 (cap-at-budget-stop)
+  - *plain:* Stage 2 puts four seats on a paid model for up to 540 task-runs, and nothing in volley caps a whole stage today. Step 36 builds the cap and step 37 prices it.
+  - *lean:* Rob sets it at range 8's stop, after stage 0 and step 37 show the cost per verify pass.
+- **Q5 (old-seats)**: Do `--tester`, `--critic-prefilter`, the ladders and `--lean-seats` survive?, *resolved:* 2026-11-22, remove the tester and prefilter; keep the ladders and lean seats as they are; settled as D22 (retire-tester-prefilter)
+  - *plain:* Parts 2 and 4 do what the tester and the prefilter were for. Removing them breaks keyframes held-by lines that name their tests, so step 34 carries its own keyframes diff.
+  - *lean:* Remove the tester and prefilter; keep the ladders and lean seats as they are.
+- **Q6 (auto-rule)**: What should `--verify auto` key on?, *resolved:* 2026-11-22, left unset until stage 2's data; `auto` is refused until then; settled as D23 (auto-unset)
+  - *plain:* The verifier pays only where the builder doesn't one-shot, and nothing yet says how to tell beforehand. Step 27 accepts `always` and `never` and refuses `auto`.
+  - *lean:* Leave it unset until stage 2's data.
+- **Q7 (version)**: Is this volley 1.0 or a new major under 0.x?, *resolved:* 2026-11-22, Rob's call, at range 9's stop; settled as D24 (version-at-last-stop)
+  - *plain:* It decides what step 42 writes in `package.json` and the CHANGELOG, and whether keyframes D12 (v0-no-promises) still holds.
+  - *lean:* Rob's call, at range 9's stop.
+- **Q8 (stage-h-labels)**: Does the stage H sheet count as half of stage 0's 40 labels?, *resolved:* 2026-11-22, no: all 40 labels come from the new verifier's results; settled as D25 (labels-from-verifier)
+  - *plain:* The spec says it does, but its 20 rows are a judge's decisions on critic and prober findings, not results from the new verifier, and all 20 ratings are blank. Counting them would mix two mechanisms in one rate.
+  - *lean:* No: all 40 come from the new verifier's results, and the stage H sheet stays with the finder-judge plan.
+- **Q9 (baseline-arm)**: Is `--critic none` the plain single-builder run that keyframes C4 keeps?, *resolved:* 2026-11-22, yes: `--critic none` with one iteration is arm one, with more it is arm two; settled as D26 (critic-none-baseline)
+  - *plain:* volley has no run without a critic today, so the baseline the spec's C4 names and the retry arm stage 1 calls "existing" both have to be built. Step 4 adds them, and steps 16 and 35 lean on them.
+  - *lean:* Yes: `--critic none` with one iteration is arm one, with more it is arm two, and the C4 test plus a new one hold it.
+- **Q10 (reproduction-rule)**: What makes a `fail` count as reproduced?, *resolved:* 2026-11-22, exit 0 means the item holds; a `fail` is confirmed by a non-zero exit twice in clean copies, and 126, 127 or a timeout refutes it; settled as D27 (exit-code-reproduction)
+  - *plain:* The spec says the harness re-runs the command and never says what result confirms the failure. A loose rule lets a typo count as a defect, and a strict one drops real ones. Step 8 builds it and stage 0 measures it.
+  - *lean:* The verifier writes each command to exit 0 when the item holds; a `fail` is confirmed when it exits non-zero twice in clean copies, and 126, 127 or a timeout refutes it.
+- **Q11 (verifier-on-host)**: How is a `claude_cli` verifier's shell held on the host?, *resolved:* 2026-11-22, fascicle's `claude_code` sandbox, writes limited to the copy and no network, and a config error where it isn't available; settled as D28 (verifier-claude-sandbox)
+  - *plain:* A `claude_cli` seat can't run in the container, so its Bash runs on Rob's machine in a copy with nothing stopping it leaving. The prober did exactly that (`pgrep`, `ls ~/.local/state/volley`). Step 9 builds the answer.
+  - *lean:* fascicle's `sandbox: { kind: 'claude_code' }` with writes limited to the copy and no network, and a config error where that sandbox isn't available.
+- **Q12 (default-flip)**: Does `volley run` default to the full run when it lands?, *resolved:* 2026-11-22, no: `never` stays the default through stage 2; settled as D29 (verify-opt-in)
+  - *plain:* The spec says `--verify` defaults to `always`. That changes every existing caller's run before stage 2 has shown the full run is better, and it makes the critic loop the thing you opt into. Step 27 builds the default.
+  - *lean:* No: `never` stays the default through stage 2, and the default flips with the adopt rule and Q7 (version).
+- **Q13 (hidden-under-sandbox)**: Where do hidden tests live when the builder is contained?, *resolved:* 2026-11-22, the builder's shell runs as a second, unprivileged user with the state dir 0700 under volley's own, if the spike at range 6's stop shows it holds; settled as D30 (second-user-shell)
+  - *plain:* volley runs inside the container with the builder, which is why `--holdout` is refused there. Stage 2's local builder must be contained, so hidden tests need a place its shell can't read. Step 25 waits on this.
+  - *lean:* Run the builder's shell as a second, unprivileged user and keep the state dir 0700 under volley's own; the spike is whether that holds against `cat` and `find` from the builder.
+- **Q14 (new-exit-codes)**: Which exit codes do the four statuses get?, *resolved:* 2026-11-22, `satisfied` and `satisfied_unverified` exit 0, `not_converged` exits 2, `needs_person` exits 9; settled as D31 (status-exit-codes)
+  - *plain:* keyframes C6 keeps every existing code's meaning, and exit 2 already carries three statuses. Callers such as plumbbob and runciter branch on these. Step 32 builds them.
+  - *lean:* `satisfied` and `satisfied_unverified` exit 0, `not_converged` exits 2, and `needs_person` gets a new code, 9.
+- **Q15 (test-runner)**: Do red-first tests run through checkride or by their own command?, *resolved:* 2026-11-22, each test carries its own command and the harness runs it; checkride stays the gate; settled as D12 (tests-carry-commands)
+  - *plain:* The spec names checkride as the runner for visible and hidden tests. A target workspace pins its own checkride, benchmark tasks are mostly not TypeScript, and per-test results need 0.15 or later. Steps 23 and 25 build on the answer.
+  - *lean:* Each test carries its own command and the harness runs it; checkride stays the gate.
+- **Q16 (equal-cost)**: What is "equal cost" when the builder is local and free?, *resolved:* 2026-11-22, match on sessions and wall-clock, with dollars reported beside; settled as D32 (equal-sessions)
+  - *plain:* The retry arm is the fair control only if it gets the full run's budget. With a local builder the dollar cost is the other seats' alone, so a dollar match gives the retry arm nothing extra. Steps 16 and 35 set the caps.
+  - *lean:* Match on sessions and wall-clock: the retry arm may run as many builder sessions as the full run used sessions of any seat on that task, under the same wall cap, with dollars reported beside.
+
+Q17 to Q28 came out of the refine pass of 2026-11-22, and Rob took each lean one by one.
+
+- **Q17 (pass-commands-checked)**: Does the harness re-run a `pass` command, or only a `fail`?, *resolved:* 2026-11-22, yes: each `pass` command runs once in a clean copy when recorded, and becomes `cannot_verify` if it doesn't exit 0; settled as D33 (pass-reproduced)
+  - *plain:* "Satisfied" rests on `pass` results, and the plan checks only `fail`. An unchecked `pass` is a seat's word, which is the thing v4 exists to stop trusting, and step 30 later re-runs those same commands as a regression check, so a flaky one opens a false failure. Steps 8 and 30 build on the answer.
+  - *lean:* Yes: each `pass` command runs once in a clean copy when it is recorded, and one that doesn't exit 0 there becomes `cannot_verify`.
+- **Q18 (known-good-size)**: Are seven known-good builds enough for stage 0's second half?, *resolved:* 2026-11-22, no: the seat tournament's 491-of-491 calibration builds are added where they survive, and the finding states the known-good count; settled as D34 (calibration-known-good)
+  - *plain:* The stop rule needs known-good builds to draw no confirmed `fail`, and D9 (stage0-known-good) has about seven against 152 known-bad. A verifier that falsely fails one build in five passes a seven-build check about one time in five. It is also the only test of D27 (exit-code-reproduction) against a command that fails on a correct build.
+  - *lean:* Add the seat tournament's calibration builds that scored 491 of 491 (seven runs on record) wherever their trees or patches survive, and have the finding state the known-good count beside the rate.
+- **Q19 (stage0-budget)**: What are stage 0's budget and stop rule, set before it starts?, *resolved:* 2026-11-22, every subject on sonnet, a fixed-seed 60 on haiku and on the local model, a 15-minute wall cap, a stop at the rate-limit guard; settled as D35 (stage0-budget)
+  - *plain:* The spec requires both for every stage and gives stage 0 neither. D10 (stage0-arms) by 163 subjects is about 490 shell sessions, 58 of them on builds of volley itself, on a subscription with rate limits. Step 13 builds the caps and step 14 runs under them.
+  - *lean:* Every subject on sonnet, a fixed-seed 60 on haiku and on the local model, a 15-minute wall cap per session, and a stop at the driver's rate-limit guard; about 285 sessions.
+- **Q20 (long-runs)**: Who launches the runs that take a day or nights, steps 14 and 21?, *resolved:* 2026-11-22, Rob launches both; ranges 2 and 4 end at "launch it", and steps 14 and 21 are bare ranges that tabulate a finished run; settled as D36 (rob-launches-long-runs)
+  - *plain:* Step 21 is two or three nights on the mac mini and step 14 about a day on the subscription. Both sit inside a range, so a build session would start them and wait, and the plan doesn't know whether that session is on the mini.
+  - *lean:* Rob launches both. Ranges 2 and 3 end one step earlier, at "launch it", and steps 14 and 21 become bare ranges that tabulate a finished run and stop for the labels and the pick.
+- **Q21 (caller-workspace)**: May the harness commit or reset in the caller's workspace?, *resolved:* 2026-11-22, no: tests are locked by hash against harness-held copies, and the restart runs only under `--worktree`; settled as D37 (no-caller-commits)
+  - *plain:* Step 24 commits the accepted tests before the build, and step 31's restart returns the workspace to the seed. From plumbbob or Zed the workspace is Rob's own branch, where a volley commit collides with plumbbob's checkpoints and a reset can destroy work that isn't volley's.
+  - *lean:* No: tests are locked by hash against copies the harness holds and restored from those, and the restart runs only under `--worktree`; without one the run ends not converged at round 3.
+- **Q22 (constraint-tests)**: Is a test for a constraint item rejected because it passes on the seed?, *resolved:* 2026-11-22, no: only an S item's test must be red on the seed; a C item's passing test is kept as a visible guard; settled as D38 (constraint-guards)
+  - *plain:* A constraint (C) item usually says something must keep working, so its test passes on the seed by design. The red-first rule would reject every such test, and no test would guard what the build must not break.
+  - *lean:* No: only a scenario (S) item's test must be red on the seed. A C item's test that passes there is kept as a visible guard, marked as never seen to fail.
+- **Q23 (critic-under-verify)**: Does a critic run under `--verify always`, and which flags set the new seats' provider?, *resolved:* 2026-11-22, no critic under `--verify always`, an explicit preset beside it is a config error, and the new seats take `--verify-provider`, `--verify-url` and `--verify-model`; settled as D39 (verify-seat-flags)
+  - *plain:* The spec says no seat gives an overall opinion, yet D7 (seats-ride-critic) configures four seats through `--critic-provider`, and nothing says what an explicit `--critic reviewer` does beside `--verify always`. Steps 7, 9 and 27 build on it.
+  - *lean:* No critic runs under `--verify always`, and an explicit preset beside it is a config error. The new seats take `--verify-provider`, `--verify-url` and `--verify-model`, each defaulting to the critic's value, with `--<seat>-model` on top; this amends D7.
+- **Q24 (sandbox-probe)**: What if the `claude_code` sandbox isn't usable for the verifier here?, *resolved:* 2026-11-22, step 9 opens with a live probe, and stops and asks if it fails; never an unconfined shell; settled as D40 (sandbox-probe-first)
+  - *plain:* D28 (verifier-claude-sandbox) rests on a fascicle feature volley has never run, and "no network" may also stop the verifier reaching a server it starts on localhost. Stage 0's Claude arms can't run without it.
+  - *lean:* Step 9 opens with a live probe on the subscription: writes outside the copy refused, localhost reachable. If either fails the step stops and asks; it never falls back to an unconfined shell.
+- **Q25 (repeat-failure)**: When the same item fails twice the same way, does the run stop or restart?, *resolved:* 2026-11-22, a repeat failure triggers the restart early, and the same failure after the restart is needs a person; settled as D41 (repeat-restarts)
+  - *plain:* The spec ends a run as needs a person on a repeat failure, and also gives three rounds and then a restart. A repeat in rounds 1 and 2 would end the run before the restart could ever happen. Steps 31 and 32 build the rule.
+  - *lean:* A repeat failure in consecutive rounds triggers the restart early. The same failure again after the restart is needs a person, and not converged is for a cap reached on failures that kept changing.
+- **Q26 (hidden-on-host)**: What keeps a `claude_cli` builder on the host from reading the hidden tests?, *resolved:* 2026-11-22, the `claude_cli` builder runs in the `claude_code` sandbox with the state root unreadable under `--verify always`, if the spike at range 6's stop shows it holds; settled as D42 (host-builder-sandboxed)
+  - *plain:* D30 (second-user-shell) covers the sandbox only. A `claude_cli` builder has `Read(/**)` and an open shell on the host, and the prober once listed `~/.local/state/volley` unprompted. Stage 3 and every plumbbob run use that builder.
+  - *lean:* Under `--verify always` the `claude_cli` builder runs in the `claude_code` sandbox with the state root unreadable, tried in the same spike as D30 at range 4's stop; the baseline arm's call is untouched.
+- **Q27 (gauntlet-landing)**: Is a SHA line in this repo the right record of a gauntlet step?, *resolved:* 2026-11-22, yes, keep D16; a revert also takes a `git revert` of the recorded SHA in the gauntlet; settled as D43 (keep-sha-record)
+  - *plain:* Under D16 (cross-repo-record) twelve checkpoints here commit one line each, the gate here says nothing about the gauntlet beyond the step's proof, and `plumbbob revert` leaves the gauntlet commit standing.
+  - *lean:* Yes, keep D16, since one plan across both repos was the ask. Reverting such a step also takes a `git revert` of the recorded SHA in the gauntlet, and the step's summary says so.
+- **Q28 (share-rounding)**: How many tests are hidden when a third isn't a whole number?, *resolved:* 2026-11-22, round down, with at least one hidden once three or more are accepted, chosen by a recorded seed; settled as D44 (share-rounds-down)
+  - *lean:* Round down, with at least one hidden once three or more are accepted, chosen by a seed recorded in the archive.
+
+## Verdicts
+
+## Source
+
+The spec as absorbed, `research/specs/volley-spec-v4.md` at ae656ce, with its headings set two
+levels down so this file's own sections stay the only ones at their level.
+
+### volley v4: a build step with a verdict you can trust
+
+*Written 2026-11-22 on branch `reimagine`, as input for `/plumbbob:plan`. It replaces the
+builder/critic design of `volley-spec-v3-reconciled.md`. Rob's word, 2026-11-22: every existing
+constraint is on the table, the design works from evidence, there is no model preference ("only
+volley outcome preference"), and OpenRouter is allowed again as a capped cheap-verifier seat.
+Nothing here is built.*
+
+*How to read the evidence. Eight research agents read sources on 2026-11-22. Their numbers came
+through a fetch tool that summarises pages, so each figure below is summary-level: check it at
+the source before quoting it anywhere else. The 2026 arXiv papers were not verified beyond what
+the agents reported. Volley's own results are quoted from `research/`. Sources are listed at the
+end by tag, as `[A1]`.*
+
+#### Problem
+
+volley's premise was that a builder with a shell plus a separate reviewer is enough for a build
+pipeline. Its experiments did not confirm that, for two reasons.
+
+- **The design left out what makes verification work.** The critic reads file paths and check
+  output and can run nothing. Its criteria are three lines of prose. Its verdict is one holistic
+  opinion. A lenient critic approved every failing build on V1; an adversarial one never approved,
+  and about 7 in 10 of its required changes matched no holdout case
+  (`research/loop-value-finding.md`, `research/detection-by-kind-plan.md`).
+- **The experiments could not have settled it.** Two tasks had headroom, both volley's own
+  features. Each loop arm had 3 to 6 runs. Builders, critics, holdouts and references were all
+  Claude. No human labelled anything. No arm gave a plain retry the same budget.
+
+#### What volley becomes
+
+A black box for any build step. A goal with success criteria goes in, from a plumbbob step, a
+runciter PRD or a plain prompt in Zed. Code comes out, with a verdict that says which criteria
+were shown to hold, by what evidence, and which could not be checked.
+
+The criteria may be broad. Many different solutions can satisfy the same goal, so the verdict
+rests on what the build does when it is run, and never on how it is written.
+
+#### What the evidence says
+
+Each requirement in this spec traces to one of these.
+
+| # | Finding | Evidence |
+|---|---|---|
+| E1 | A verifier that runs the software beats one that reads it | Anthropic's evaluator drives the app with Playwright [I1]. OpenAI: repo access plus execution gives "a stronger reviewer, catching more critical issues and raising fewer false alarms" [I4]. Factory has a black-box user-testing validator [I8]. Cognition names "running the app, clicking through flows" as its gap [I7]. On DevAI, agreement with humans rose from 65.0% to 90.4% as the judge gained tools to gather evidence [A9]. volley: the prober, a reviewer with a shell, got V1's leak repaired in 5 of 5 counted fixes; the read-only critics never did. |
+| E2 | A reviewer's "no" is unreliable until it is executable | LLM reviewers rejected correct code 26% to 88% of the time, more when asked to explain and fix. Believing a rejection only when its proposed fix changed behaviour on tests cut that from 54.8% to 16.3% on HumanEval [A5]. Best precision on SWR-Bench was 16.9% [A10]. Greptile: 79% of review comments were nits, and an LLM's severity rating of its own output was "nearly random" [I10]. |
+| E3 | Acceptance is fixed as checkable items before the build | Sprint contracts, 27 criteria for one sprint, each with a hard threshold [I1]. Factory's validation contract, written before features "so the plan can't bias it" [I8]. get-shit-done's `must_haves`, spec-kit's requirement ids, BMAD's Given/When/Then [O1]. DevAI's 365 requirements over 55 tasks [A9]. |
+| E4 | Tests come from a separate context, are seen to fail, and are locked | An independent test writer raised test accuracy from 61.0% to 87.8% on HumanEval [A3]. Tests written after seeing code encode the code [A14]. A prompt rule got tests-first in 4 of 10 features; a hook got 9 of 10 [P4]. Agents edit tests or special-case them: GPT-5 cheated on 76% of one impossible variant; read-only tests stop edits but not special-casing; hidden tests stop nearly all of it [A7]. |
+| E5 | Reviewers report, and a policy decides | Anthropic's Code Review "won't approve PRs" [I3]. Cursor removed its judge "to keep the system simple" [I5]. In superpowers, minor findings "never enter the loop" [O1]. "A reviewer that's asked to find problems will always find *something*" [I2]. |
+| E6 | A second opinion on the same evidence adds little | Approval bias comes from sharing the author's conversation, and a fresh context removes it (AUROC 0.99 against 0.89) [A6]. Of 146 PRs reviewed by four AI tools, 93.4% of flagged locations were caught by exactly one [P3]. volley: the judge kept 86 and 81 of 94 real findings and dropped only 33 and 40 of 152 noise ones (`research/finder-judge-plan.md`). |
+| E7 | The verifier pays only where the builder doesn't one-shot | Anthropic: the evaluator is "unnecessary overhead" inside the model's solo range and "continued to give real lift" at its edge; solo cost $9, the full harness $200 [I1]. HumanLayer: about 40% of tasks are one-shotted and skip the process [P7]. volley: every seat passed reckon 2 on its first build. |
+| E8 | Repair works once the defect is real; long repair loops decay | volley: 24 of 28 blocked defects gone after one fix round. Most models lose 60% to 80% of debugging effectiveness within 2 to 3 attempts [A2]. Self-repair is marginal at equal budget [A1]. |
+| E9 | The fair control is a retry at equal cost | Plain retry and escalation matched or beat Reflexion and LATS at a fraction of the cost [M4]. |
+
+##### Evidence against, kept in view
+
+- **Contracts can bloat and drift.** A small bug fix became 4 user stories with 16 acceptance
+  criteria in a spec-driven tool [P9]. Criteria can't be fully fixed before outputs are seen
+  [A12]. volley's own acceptance sheet was "level or worse" as a judge input and fully covered 6
+  of 19 defect families.
+- **A tester can pin a defect in place.** On V1, "No tester wrote a test that a defective build
+  would fail" (`research/detection-by-kind-plan.md`).
+- **Execution isn't free.** It added noise on easy items, down 9 points in one study [A11]. An
+  agent hunting counterexamples had a 44% invalid rate, mostly from ambiguous intent [A15].
+- **The prober didn't carry over.** It helped on V1 and not on V2 (6 builds).
+- **Hidden tests fail both ways.** Of 138 audited SWE-bench Verified tasks, 35.5% had tests too
+  narrow and 18.8% too wide [M9].
+- **No one has an oracle for maintainability.** About half of 296 test-passing AI PRs would not
+  be merged by maintainers [M10]. Each loop iteration tends to add defensive code [P8].
+- **StrongDM's hidden-scenario factory publishes no measurements** [I9].
+
+#### The run
+
+One run has six parts. Only the builder is the seat volley has today.
+
+##### 1. Contract
+
+A fresh session reads the goal and the seed workspace, and no implementation. It writes a short
+list of items in keyframes form: scenarios (S) and constraints (C), each an outcome someone could
+observe by running something. [E3]
+
+- **Items the caller already has pass through.** A plumbbob step's `proof:` lines, a runciter
+  PRD's acceptance criteria and a `keyframes.md` slice from `keyframes context` become items as
+  they are. The session only fills gaps.
+- **A cap on size.** At most 12 items by default, so a small goal doesn't grow a large contract.
+- **Amendable, on the record.** An item can be changed during a run only through the routes in
+  part 6, and each change is written to the run archive with its reason.
+
+##### 2. Tests, red first
+
+A second fresh session, which sees the contract and the seed and no builder output, writes
+executable tests for the items it can. [E4]
+
+- **Seen to fail.** The harness runs each test on the seed. A test that already passes is
+  rejected, since it tests nothing new. A test that can't run is rejected.
+- **Locked.** Accepted tests are committed before the builder starts. A builder edit to one is
+  undone by the harness and recorded, using today's gate-edit detection.
+- **Some stay hidden.** A share of the tests, a third by default, is kept out of the builder's
+  workspace. The harness runs them at verdict time. When one fails, the builder is told which
+  contract item failed and never sees the test.
+- **A way out for a bad test.** The builder can flag "this test conflicts with the goal" instead
+  of working around it. That goes to part 6 as a contract question. [A7]
+
+##### 3. Build
+
+The builder as it is today: a fresh session per round, a shell, the goal, the contract, the
+visible tests, and after round 1 the confirmed failures from part 4. The gate is checkride plus
+the visible tests.
+
+##### 4. Verify
+
+A fresh session in a throwaway copy of the build, with a shell. It builds and runs the product
+and tries each contract item. [E1]
+
+- **One result per item:** `pass`, `fail` or `cannot_verify`.
+- **Every result carries a command.** A `pass` or `fail` names the command it ran and what it
+  saw.
+- **The harness checks each `fail` itself.** It re-runs the command in a clean copy. A `fail`
+  whose command doesn't reproduce is dropped and logged as refuted, and can't come back in a later
+  round. [E2]
+- **It may add findings beyond the contract,** on the same terms: a reproducing command, or
+  nothing.
+- **Nothing it writes survives.** The copy is thrown away. Only the harness writes to the run.
+
+##### 5. Review
+
+A read-only pass over the diff, for what running can't see: an unrequested feature, an
+out-of-scope file, a constraint broken in structure. [E5]
+
+- **Its findings are leads.** Each goes to the verifier's next pass to be reproduced. A
+  reproduced lead blocks. Any other lead goes to a ledger that is reported with the run and never
+  sends work back. [E6]
+- **Scope.** Only what the change introduced, each with a file and line.
+
+##### 6. Verdict
+
+No seat gives an overall opinion. The harness tallies. [E5]
+
+- **Satisfied:** the gate is green, every hidden test passes, no item is `fail`, and no confirmed
+  finding is open.
+- **Satisfied, with unverified items:** as above, with one or more items at `cannot_verify`. The
+  run reports them and does not refuse the build. [P2 (report-not-refuse)]
+- **Not converged:** the round cap was reached with a confirmed failure still open.
+- **Needs a person:** the same item failed twice with the same reproduction, or a test was
+  flagged as conflicting with the goal, or two items contradict. The run stops and says which.
+
+Rounds after the first are narrow. The harness re-runs every recorded command with no model
+call, as a regression check. The verifier looks only at the open failures and the fix. The
+default cap is 3 rounds, then one restart with a fresh builder, then stop. [E8]
+
+##### When the verifier runs
+
+`--verify always | auto | never`, default `always` until the experiment says what `auto` should
+key on. Parts 1, 2 and the hidden tests always run, since they cost little. [E7]
+
+#### The constraints, looked at again
+
+Not edits to `keyframes.md`: proposals for Rob, to apply when the plan is accepted.
+
+| Item | Proposal | Why |
+|---|---|---|
+| Intent | Rewrite: "a build step that turns a goal into code and an evidence-backed verdict" | Today's text says a research harness for local models above all |
+| P1, P2, P3 | Keep | Nothing found bears on them; P2 and P3 are used above |
+| P4 (local-first-class) | Replace with "no seat is tied to a model: any seat runs on any provider volley supports" | Rob's word: no model preference |
+| C1 (read-only-critic) | Replace with **C1 (only-the-builder-changes-the-build)**: the contract, tester, verifier and review seats work in throwaway copies or on harness-owned files | E1 |
+| C2 (contained-builder) | Keep, and extend to the verifier: a seat that runs builder-written code off `claude_cli` runs only in the sandbox | Same reason as today |
+| C3 (no-keys-in-children) | Keep | More seats now run builder-written code |
+| C4 (claude-arm-unchanged) | Replace with **C4 (baseline-arm-stays)**: a plain single-builder run with no other seat stays available and unchanged while the experiment runs | The control arm needs it; the old wording forbids this rework |
+| C5 to C11 | Keep | No evidence bears on them. C6 gains exit codes for the new statuses; the old ones keep their meaning |
+| C12 (hidden-holdout) | Keep for the measuring holdout. Add **C13 (hidden-tests-gate)**: a run's own hidden tests gate the verdict, and the builder learns only which item failed | E4 |
+| D2 (fresh sessions) | Keep | E6 |
+
+#### Proof
+
+Two measures decide whether v4 is worth having, in this order.
+
+1. **Trust.** When volley says "satisfied", how often is the build right by a grader volley never
+   saw? This is the false-pass rate, and it is what "usable without review" means.
+2. **Yield.** How many more tasks end right than with a retry at equal cost?
+
+Cost per task is reported beside both, never alone.
+
+##### Rules for every stage
+
+- **The grader is not Claude's.** Tasks come with tests written upstream or by people. [M1]
+- **Three arms on the same tasks:** a single builder; a builder retried on gate output up to the
+  same spend; the full run. [E9]
+- **Paired analysis.** Per-task means, the difference between arms with a bootstrap 95% interval
+  over tasks. An interval that spans zero is reported as "inconclusive". [M2]
+- **No tuning on scored tasks.** Prompts are tuned on a development split and scored on the rest.
+- **A budget and a stop rule per stage,** set before it starts.
+- **Transcripts are read.** 30 per stage, sorted into failure kinds, before any number is quoted.
+  [M3]
+
+##### Stage 0: does the verifier work at all? About a day, near zero cost
+
+Build parts 1 and 4 only. Run them over builds already on disk: the 88 V1 and V2 builds, the 17
+replay changes and reckon 2's 51 one-line mutants.
+
+- **Measured:** how many known-bad builds get a confirmed `fail`, and how many known-good builds
+  get none.
+- **Rob labels 40 results** by hand, real or not. The stage H sheet of 20 is the first half.
+- **Stop rule:** if confirmed failures aren't mostly real by Rob's labels, or known-bad builds
+  mostly pass, stop and rethink before building parts 2, 5 and 6.
+
+These builds are Claude-made and Claude-graded, so this stage shows only that the mechanism runs.
+
+##### Stage 1: pick the tasks. Two or three nights on the mac mini, no Claude spend
+
+Arms one and two exist today, so this needs no new volley code. Try three sources, 5 tasks each,
+with a local builder:
+
+| Source | Why | Known risk |
+|---|---|---|
+| Terminal-Bench 2 through Harbor [M7] | Apache-2.0, local Docker, runs arbitrary agent CLIs, 89 tasks with human-written solutions and tests | Frontier models are near the ceiling, so it suits local builders only |
+| SWE-rebench, latest window [M6] | 111 fresh tasks; top 64.5%, Claude Code 60.4%, Qwen3.6-27B 31.2%, so both ends sit in range | No run-your-own-agent instructions found; repo images are heavy |
+| NL2Repo-Bench [M8] | Closest to build-from-a-goal: 104 libraries from a spec, graded by upstream tests; 40.2% best at publication | Licence not checked; local models may score near zero |
+
+- **Measured:** minutes per task-run, setup failures, and the single-builder pass rate.
+- **Pick rule:** the source where the single builder lands between 30% and 70%, with the lowest
+  wall-clock. If none lands in range, change the builder model before changing the source.
+
+##### Stage 2: the comparison, unattended on the mac mini
+
+- **Size:** 60 tasks, 3 arms, 3 runs each: 540 task-runs. By my estimate, not a sourced figure,
+  this can show a paired gap of about 12 points or more; a smaller gap will read as inconclusive.
+- **Seats:** a local builder on Ollama. The contract, tester, verifier and review seats on the
+  cheapest model that passed stage 0, through OpenRouter under a hard dollar cap for the stage,
+  or local where it passed.
+- **Runner:** resumable, one task at a time, a fresh container per run, the same limits in every
+  arm, and a stop when the cap is reached. It lives in the gauntlet, not in volley.
+- **Adopt rule:** the full run beats the equal-cost retry on yield with an interval above zero,
+  and its false-pass rate is below the retry's.
+- **If inconclusive:** add 40 tasks once. If still inconclusive, report that.
+
+##### Stage 3: does it hold on a strong builder? Small, on the subscription
+
+30 tasks from stage 2 that a Claude builder doesn't one-shot, the same three arms, 2 runs each:
+180 sessions, spread over nights. This is a confirmation, too small to rank anything.
+
+##### Stage 4: real use, with no end date
+
+Every real volley run from plumbbob, runciter or Zed writes its contract, verdict and evidence
+to a ledger. Rob marks each "right" or "wrong" when he uses the result. This is the only
+human-labelled set from real work, and it grows at no extra cost. [M3]
+
+##### What stops
+
+- Decision rules on fewer than 50 task pairs.
+- Holdouts written by Claude as the only grader.
+- Case-by-case study of one task's holdout as a headline.
+- Comparing single runs.
+
+#### How it fits the other tools
+
+| Tool | Role |
+|---|---|
+| fascicle | Composes the run: the six parts as steps, the round loop, cost |
+| checkride | The deterministic gate, and the runner for visible and hidden tests |
+| keyframes | The contract's item format; `keyframes context` supplies a project's standing constraints as items |
+| storyboard | Drafts a contract by interview, when a person wants a say before the build |
+| plumbbob | Calls volley for a step; `proof:` lines become items; the verdict comes back as the step's proof |
+| runciter | Calls volley through `runciter.run/1`; the PRD's criteria become items |
+| gauntlet | Holds the experiment runner, the benchmark adapters and the banks of builds |
+
+#### Suggested build order
+
+Each range ends at a stop for Rob.
+
+1. **Verifier and contract** (parts 1 and 4, the verdict schema, the reproduction check). Stop:
+   stage 0's result and its stop rule.
+2. **Experiment runner and one benchmark adapter**, in the gauntlet, alongside range 1. Stop:
+   stage 1's pick.
+3. **Tests red first** (part 2: the seed check, the lock, the hidden share).
+4. **Review as leads, the ledger, narrow rounds, the cap and the four statuses** (parts 5 and 6).
+   Stop: stage 2's budget, set by Rob, before it runs.
+5. **Inputs from plumbbob, runciter and Zed**, and the real-use ledger.
+
+#### Not in this spec
+
+- Mutation testing of the tester's tests. Meta's results are strong [A13], and it is the next
+  thing to try if stage 2 shows weak tests.
+- A browser-driving verifier. The verifier has a shell; Playwright is a later tool for it.
+- Property-based test generation.
+- Ensembles, best-of-N builders, lanes and `volley optimize`.
+- Any measure of maintainability.
+
+#### Open questions
+
+| Id | Question | Lean |
+|---|---|---|
+| Q1 (review-seat) | Is review a seat of its own, or a second instruction to the verifier? | Its own, read-only and cheap; fold it in if stage 2 shows it adds nothing |
+| Q2 (hidden-share) | What share of tests stays hidden? | A third; hiding all of them lowered legitimate performance in one study [A7] |
+| Q3 (contract-cap) | Is 12 items the right cap? | Yes to start; revisit with stage 4's ledger |
+| Q4 (stage-2-cap) | What is the OpenRouter dollar cap for stage 2? | Rob sets it after stage 0 shows the cost per verify pass |
+| Q5 (old-seats) | Do `--tester`, `--critic-prefilter`, the ladders and `--lean-seats` survive? | Remove the tester and prefilter, which parts 2 and 4 replace; keep the ladders and lean seats as they are |
+| Q6 (auto-rule) | What should `--verify auto` key on? | Leave unset until stage 2's data |
+| Q7 (version) | Is this volley 1.0 or a new major under 0.x? | Rob's call |
+
+#### Sources
+
+Tags: A academic, I industry, O open-source code, P practitioner, M methodology.
+
+- **[A1]** Is Self-Repair a Silver Bullet for Code Generation? https://arxiv.org/abs/2306.09896
+- **[A2]** The Debugging Decay Index. https://arxiv.org/abs/2506.18403
+- **[A3]** AgentCoder. https://arxiv.org/abs/2312.13010
+- **[A5]** Are LLMs Reliable Code Reviewers? Systematic Overcorrection.
+  https://arxiv.org/abs/2603.00539 and https://arxiv.org/abs/2508.12358
+- **[A6]** Self-Attribution Bias: When AI Monitors Go Easy on Themselves.
+  https://arxiv.org/abs/2603.04582
+- **[A7]** ImpossibleBench. https://arxiv.org/abs/2510.20270
+- **[A9]** Agent-as-a-Judge (DevAI). https://arxiv.org/abs/2410.10934
+- **[A10]** SWR-Bench. https://arxiv.org/abs/2509.01494
+- **[A11]** Can External Validation Tools Improve Annotation Quality for LLM-as-a-Judge?
+  https://arxiv.org/abs/2507.17015
+- **[A12]** Who Validates the Validators? (criteria drift). https://arxiv.org/abs/2404.12272
+- **[A13]** Mutation-Guided LLM-based Test Generation at Meta (ACH).
+  https://arxiv.org/abs/2501.12862
+- **[A14]** LLM test oracles capture the implementation. https://arxiv.org/abs/2410.21136
+- **[A15]** Agentic property-based testing. https://arxiv.org/abs/2510.09907
+- **[I1]** Anthropic, Harness design for long-running application development.
+  https://www.anthropic.com/engineering/harness-design-long-running-apps
+- **[I2]** Claude Code best practices. https://code.claude.com/docs/en/best-practices.md
+- **[I3]** Anthropic, Code Review. https://claude.com/blog/code-review
+- **[I4]** OpenAI, Verifying code at scale.
+  https://openai.com/safety-alignment/scaling-code-verification/
+- **[I5]** Cursor, Scaling agents. https://cursor.com/blog/scaling-agents
+- **[I7]** Cognition, Closing the agent loop.
+  https://cognition.com/blog/closing-the-agent-loop-devin-autofixes-review-comments
+- **[I8]** Factory, Missions architecture. https://factory.com/news/missions-architecture
+- **[I9]** StrongDM software factory. https://factory.strongdm.ai/ and
+  https://simonwillison.net/2026/Feb/7/software-factory/
+- **[I10]** Greptile, Make LLMs shut up. https://greptile.com/blog/make-llms-shut-up
+- **[O1]** Source read on 2026-11-22: obra/superpowers, bmad-code-org/BMAD-METHOD,
+  anthropics/claude-plugins-official, openai/codex, gsd-build/get-shit-done, github/spec-kit,
+  gastownhall/gastown.
+- **[P3]** Addy Osmani, Agentic Code Review. https://addyosmani.com/blog/agentic-code-review/
+- **[P4]** Ken Imoto, on a TDD hook.
+  https://dev.to/kenimo49/i-told-claude-code-to-do-tdd-it-wrote-the-test-after-the-code-6-out-of-10-times-31kd
+- **[P7]** HumanLayer, Why Software Factories Fail.
+  https://github.com/humanlayer/advanced-context-engineering-for-coding-agents/blob/main/wsff.md
+- **[P8]** Armin Ronacher, The Coming Loop. https://lucumr.pocoo.org/2026/6/23/the-coming-loop/
+- **[P9]** Birgitta Böckeler, Understanding Spec-Driven-Development.
+  https://www.martinfowler.com/articles/exploring-gen-ai/sdd-3-tools.html
+- **[M1]** NL2Repo-Bench, SWE-bench Pro and Terminal-Bench 2 task construction.
+  https://arxiv.org/abs/2512.12730, https://arxiv.org/abs/2509.16941,
+  https://arxiv.org/abs/2601.11868
+- **[M2]** Anthropic, Adding error bars to evals.
+  https://www.anthropic.com/research/statistical-approach-to-model-evals
+- **[M3]** Anthropic, Demystifying evals for AI agents.
+  https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents and Hamel Husain's
+  evals FAQ, https://hamel.dev/blog/posts/evals-faq/
+- **[M4]** AI Agents That Matter. https://arxiv.org/abs/2407.01502
+- **[M6]** SWE-rebench. https://swe-rebench.com/
+- **[M7]** Harbor. https://github.com/harbor-framework/harbor
+- **[M8]** NL2Repo-Bench. https://arxiv.org/abs/2512.12730
+- **[M9]** OpenAI, Why we no longer evaluate SWE-bench Verified.
+  https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/
+- **[M10]** METR, Many SWE-bench-passing PRs would not be merged into main.
+  https://metr.org/notes/2026-03-10-many-swe-bench-passing-prs-would-not-be-merged-into-main/
