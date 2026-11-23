@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 12 — feat(driver): stage 0 subjects from the banks
+**Current step:** 13 — feat(driver): stage 0 run and report over `volley verify`
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -34,7 +34,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 9. feat(verifier): the verifier seat, a shell in a throwaway copy
 - ☑ 10. feat(verdict): the harness tally and the evidence archive
 - ☑ 11. feat(cli): `volley verify`, the contract and verifier on a build
-- ☐ 12. feat(driver): stage 0 subjects from the banks
+- ☑ 12. feat(driver): stage 0 subjects from the banks
 - ☐ 13. feat(driver): stage 0 run and report over `volley verify`
 - ☐ 14. docs(research): stage 0's calibration result and label sheet
 - ☐ 15. feat(driver): the experiment plan, arms by tasks by runs
@@ -564,3 +564,4 @@ folder, so it rides the branch into the PR.)*
   M8 gained `src/verdict.ts` under D3 (map-follows-code). `keyframes check` still shows its two warnings from before the step: the word budget went from 2020 to 2021, and the plan still has 8 parts.
 
 - 2026-11-23 — step 11 checkpointed · cc7749c7c — feat(cli): `volley verify`, the contract and verifier on a build (1 drift, 12m)
+- 2026-11-23 — step 12 checkpointed · c844d11ed — feat(driver): stage 0 subjects from the banks (18m)

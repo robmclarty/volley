@@ -229,7 +229,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - like: `test/integration/critique.test.ts`, `test/integration/critique_cli.test.ts`
     - proof: `pnpm exec vitest run test/integration/verify.test.ts test/integration/verify_cli.test.ts test/unit/exit_codes.test.ts` passes; `volley verify --workspace <dir> --baseline <rev> --prompt <goal>` calls the contract seat once and the verifier once and never a builder, `--contract <file>` skips the contract seat, builder and loop flags are refused by name with exit 5, a confirmed `fail` exits 2 and none exits 0, and `--json` puts the verdict on stdout alone
     - model: opus (stdout and the exit table under keyframes C5 and C6)
-12. [ ] feat(driver): stage 0 subjects from the banks
+12. [x] feat(driver): stage 0 subjects from the banks
     - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
     - gauntlet: `driver/lib/s0_subjects.mjs`, `driver/lib/s0_config.mjs`, `driver/stage0.config.json`, `driver/test/s0_subjects.test.mjs`
     - like: `../gauntlet/driver/lib/vt_replay.mjs`
