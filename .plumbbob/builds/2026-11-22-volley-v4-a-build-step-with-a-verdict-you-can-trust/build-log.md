@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 4 — feat(loop): `--critic none`, a builder gated by the check alone
+**Current step:** 5 — refactor(workspace): one throwaway build copy for every seat
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -26,7 +26,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 1. docs(keyframes): v4 intent and constraints, for approval
 - ☑ 2. chore(deps): fascicle 0.19.1
 - ☑ 3. chore(deps): checkride 0.25.0
-- ☐ 4. feat(loop): `--critic none`, a builder gated by the check alone
+- ☑ 4. feat(loop): `--critic none`, a builder gated by the check alone
 - ☐ 5. refactor(workspace): one throwaway build copy for every seat
 - ☐ 6. feat(contract): the item schema, the keyframes form and the cap
 - ☐ 7. feat(contract): the contract seat reads the goal and the seed
@@ -203,3 +203,4 @@ folder, so it rides the branch into the PR.)*
   pnpm 11.1.2 prints `└── fascicle@0.19.1`, which the old `grep -q 'fascicle 0.19.1'` never matched. Both step 2's and step 3's proofs now use `grep -qE` with `[ @]`, which accepts either form. `plumbbob export` still refuses on 21 findings about future steps' seam paths that don't exist yet (for example step 39's `src/contract/run.ts`); that refusal predates this edit and `check` stays green.
 
 - 2026-11-23 — step 3 checkpointed · 81b932e72 — chore(deps): checkride 0.25.0 (4m)
+- 2026-11-23 — step 4 checkpointed · cdfa33c0a — feat(loop): `--critic none`, a builder gated by the check alone (8m)

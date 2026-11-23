@@ -1,0 +1,235 @@
+/**
+ * One throwaway copy of the build, and one command run in it under a timeout,
+ * for every seat that runs the builder's code without changing it. The hidden
+ * holdout (`./holdout.ts`) was the first: it scores a build in a copy so that
+ * nothing it writes reaches a seat, a change list, the gate-edit guard or a
+ * checkpoint. The v4 verifier, its reproduction check and a run's hidden tests
+ * need the same thing (D6 (shared-build-copy) in
+ * `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/`),
+ * so it lives here, lifted from the holdout unchanged, and keyframes C1
+ * (only-the-builder-changes-the-build) holds by construction: a seat given a
+ * copy has no path to the build.
+ *
+ * The copy sits in a private temporary directory of its own (mode 0700),
+ * away from the workspace, the build root and the run's state, since what
+ * runs in it is the builder's code: nothing it does from the copy is one
+ * `../` from the run's records. A link the builder planted comes along only
+ * when it lands inside the build root, so nothing read or written through one
+ * reaches the real tree. The directory is removed when the body ends, however
+ * it ends, and when the process exits mid-body.
+ *
+ * Neither function throws for what the builder's code did. A copy that can't
+ * be made is a refusal the caller records; a command that can't start or runs
+ * past its time is a result. Only a stop of the run itself propagates, as it
+ * does from the check.
+ */
+import {
+  chmodSync,
+  constants,
+  cpSync,
+  lstatSync,
+  mkdtempSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { spawn_capture } from './check/checkride.js';
+import { path_inside } from './workspace.js';
+
+/** The prefix of a copy's private directory, unless the caller names its own. */
+const DEFAULT_PREFIX = 'volley-copy-';
+
+/** The name of the build root's copy inside its private directory. */
+const COPY_NAME = 'build';
+
+/** A link in the build root left out of the copy: where it is, from the build
+ * root, and what it points at, as written. */
+export type LeftOut = { path: string; target: string };
+
+/** A copy of the build: its root, the real path a command runs in, and the
+ * links left out of it. */
+export type BuildCopy = { root: string; left_out: LeftOut[] };
+
+export type CopyOptions = {
+  /** The build to copy, which is never written. */
+  build_root: string;
+  /** The real path of the workspace's `node_modules` when the build root's is
+   * volley's link to it (under `--worktree`), else null. */
+  linked_modules: string | null;
+  /** Where the copy must not be: the workspace and the run's state directory,
+   * as well as the build root. */
+  keep_out: string[];
+  /** Where the private directory is made; the OS's temporary directory unless
+   * a test says otherwise. */
+  temp_root?: string;
+  /** The private directory's name prefix, so a leftover says whose it was. */
+  prefix?: string;
+};
+
+/** The body's value, or why no copy could be made, in words that finish
+ * "the copy was refused: ". */
+export type CopyOutcome<T> = { ok: true; value: T } | { ok: false; reason: string };
+
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function link_text(path: string): string {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return '?';
+  }
+}
+
+/** Make, in the copy at `dest`, the link at `source` in the build root, when
+ * it may come along, and say so; or leave it out. The top-level
+ * `node_modules` volley linked in under `--worktree` (`linked_modules`, its
+ * real path) is kept as a link to the workspace's install, which the code may
+ * need. Any other link comes along only when its real target lies inside the
+ * build root, and then as a relative link to that target's copy, so what is
+ * read or written through it stays in the copy. A link that leads outside, or
+ * nowhere, is left out. */
+function carry_link(
+  source: string,
+  dest: string,
+  roots: { from: string; to: string; linked_modules: string | null },
+): LeftOut | null {
+  const path = relative(roots.from, source);
+  const left_out = { path: path.split(sep).join('/'), target: link_text(source) };
+  let target: string;
+  try {
+    target = realpathSync.native(source);
+  } catch {
+    return left_out;
+  }
+  if (path === 'node_modules' && roots.linked_modules !== null && realpathSync(source) === roots.linked_modules) {
+    symlinkSync(roots.linked_modules, dest, 'dir');
+    return null;
+  }
+  const within = relative(roots.from, target);
+  const escapes = within === '..' || within.startsWith(`..${sep}`) || isAbsolute(within);
+  if (escapes || !path_inside(roots.from, target)) return left_out;
+  symlinkSync(relative(dirname(dest), join(roots.to, within)), dest, statSync(source).isDirectory() ? 'dir' : 'file');
+  return null;
+}
+
+/** Copy the build root, git state and ignored files included, cloning each
+ * file where the filesystem can, and leaving out what a copy can't hold: a
+ * socket, a pipe, a device. Links are made after, by `carry_link`; the ones it
+ * leaves out are returned. */
+function copy_build(from: string, to: string, linked_modules: string | null): LeftOut[] {
+  const real_from = realpathSync.native(from);
+  const links: Array<{ source: string; dest: string }> = [];
+  cpSync(real_from, to, {
+    recursive: true,
+    mode: constants.COPYFILE_FICLONE,
+    preserveTimestamps: true,
+    filter: (source, dest) => {
+      const entry = lstatSync(source);
+      if (entry.isSymbolicLink()) {
+        links.push({ source, dest });
+        return false;
+      }
+      return entry.isFile() || entry.isDirectory();
+    },
+  });
+  const roots = { from: real_from, to, linked_modules };
+  return links.flatMap(({ source, dest }) => carry_link(source, dest, roots) ?? []);
+}
+
+/** Run `body` over a throwaway copy of the build root, made in a private
+ * temporary directory and removed when the body ends, however it ends. A
+ * directory that can't be made, would sit inside the build root or a
+ * `keep_out` root, or a copy that can't be made, is a refusal, and the body
+ * never runs. What the body throws propagates, after the copy is gone. */
+export async function with_build_copy<T>(
+  options: CopyOptions,
+  body: (copy: BuildCopy) => Promise<T>,
+): Promise<CopyOutcome<T>> {
+  let scratch: string;
+  try {
+    // Spelled as its real path, so a command's working directory and any path
+    // given it agree (macOS's temporary directory is a link).
+    scratch = realpathSync.native(
+      mkdtempSync(join(options.temp_root ?? tmpdir(), options.prefix ?? DEFAULT_PREFIX)),
+    );
+    chmodSync(scratch, 0o700);
+  } catch (err) {
+    return { ok: false, reason: `its private directory could not be made: ${message(err)}` };
+  }
+  const remove = (): void => {
+    rmSync(scratch, { recursive: true, force: true });
+  };
+  // A run that exits while the body runs still takes its copy with it.
+  process.once('exit', remove);
+  try {
+    const fenced = [options.build_root, ...options.keep_out].find((root) => path_inside(root, scratch));
+    if (fenced !== undefined) {
+      return { ok: false, reason: `its private directory ${scratch} would be inside ${fenced}` };
+    }
+    const root = join(scratch, COPY_NAME);
+    let left_out: LeftOut[];
+    try {
+      left_out = copy_build(options.build_root, root, options.linked_modules);
+    } catch (err) {
+      return { ok: false, reason: `its copy of the build root could not be made: ${message(err)}` };
+    }
+    return { ok: true, value: await body({ root, left_out }) };
+  } finally {
+    process.removeListener('exit', remove);
+    remove();
+  }
+}
+
+export type CopyCommand = {
+  command: string;
+  /** Where it runs: a copy's root, never the build. */
+  cwd: string;
+  /** The whole environment it runs with; nothing is merged in. */
+  env: Readonly<Record<string, string>>;
+  /** The run's own signal: a stop while the command runs stops the run. */
+  abort: AbortSignal;
+  timeout_ms: number;
+};
+
+/** How one command ended: it exited, with its output; it ran past its time
+ * and was stopped; or it couldn't start. */
+export type CopyRun =
+  | { kind: 'exited'; exit_code: number | null; stdout: string; stderr: string; duration_ms: number }
+  | { kind: 'timed_out'; duration_ms: number }
+  | { kind: 'not_started'; error: string; duration_ms: number };
+
+/** Run one shell command to its end, or until `timeout_ms`, in its own
+ * process group, which a timeout kills whole. A stop of the run itself
+ * propagates; nothing the command does throws. */
+export async function run_in_copy(options: CopyCommand): Promise<CopyRun> {
+  const stop = new AbortController();
+  const on_abort = (): void => {
+    stop.abort();
+  };
+  options.abort.addEventListener('abort', on_abort, { once: true });
+  const timer = setTimeout(on_abort, options.timeout_ms);
+  const started = Date.now();
+  try {
+    const proc = await spawn_capture('sh', ['-c', options.command], {
+      cwd: options.cwd,
+      env: options.env,
+      abort: stop.signal,
+    });
+    return { kind: 'exited', ...proc, duration_ms: Date.now() - started };
+  } catch (err) {
+    if (options.abort.aborted) throw err;
+    const duration_ms = Date.now() - started;
+    return stop.signal.aborted
+      ? { kind: 'timed_out', duration_ms }
+      : { kind: 'not_started', error: message(err), duration_ms };
+  } finally {
+    clearTimeout(timer);
+    options.abort.removeEventListener('abort', on_abort);
+  }
+}

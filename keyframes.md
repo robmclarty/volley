@@ -64,6 +64,9 @@ evidence, and nothing else: planning stays inside the builder's own autonomy.
 - **M7 (engine)**: The one seam to fascicle's engine, where provider knowledge stays, and the
   best-effort Ollama pre-load.
   - paths: src/engine.ts, src/prewarm.ts
+- **M8 (verify)**: The evidence-backed verdict: the contract, the verifier, the review seat, the
+  harness's tally, and the throwaway build copy every seat that runs the builder's code works in.
+  - paths: src/build_copy.ts
 
 ## Constraints
 
@@ -119,7 +122,7 @@ evidence, and nothing else: planning stays inside the builder's own autonomy.
     file:rules/require-js-extension.yml#"id: require-js-extension",
     file:rules/no-deep-sibling-import.yml#"id: no-deep-sibling-import"
 - **C11 (exact-pins)**: Dependencies are pinned exactly, at versions past pnpm's 48-hour
-  release-age window. fascicle and checkride are exempt.
+  release-age window. fascicle, checkride and keyframes are exempt.
   - held-by: file:.npmrc#"save-exact=true", file:pnpm-workspace.yaml#"minimumReleaseAgeExclude"
 - **C12 (hidden-holdout)**: Nothing of a `--holdout` reaches a seat: not its command, its files,
   its output or its score. It scores a build and never changes a run's status or exit code. A

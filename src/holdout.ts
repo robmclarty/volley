@@ -12,37 +12,22 @@
  * workspace, and never change the run's status or exit code. So it runs in a
  * throwaway copy of the build root: whatever it writes there, a cache, a
  * results file, a test it drops, is gone before the next seat, change list,
- * gate-edit guard or checkpoint looks. The copy sits in a private temporary
- * directory of its own, away from the workspace, the build root and the run's
- * state, since the holdout runs the builder's code: nothing that code does
- * from the copy is one `../` from an earlier score. A link the builder planted
- * in the build root comes along only when it lands inside the build root, so
- * nothing the holdout reads or writes through one reaches the real tree, the
- * state directory or anything else outside. A holdout that can't start or runs past
+ * gate-edit guard or checkpoint looks. The copy and the timed run are
+ * `./build_copy.ts`'s, shared with every seat that runs the builder's code: a
+ * private temporary directory away from the workspace, the build root and the
+ * run's state, holding only the links that land inside the build root, so
+ * nothing that code does from the copy is one `../` from an earlier score or
+ * the real tree. A holdout that can't start or runs past
  * its time is recorded as a failed run of it, never thrown, so it can't end a
  * run whose builder did good work (P3). Its raw output is archived in the
  * run's state directory, which `resolve_holdout` holds outside the workspace,
  * along with every path the command names, before anything is spent (P1).
  */
-import {
-  accessSync,
-  chmodSync,
-  constants,
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readlinkSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { spawn_capture } from './check/checkride.js';
+import { accessSync, constants, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, delimiter, isAbsolute, join, resolve } from 'node:path';
+import { run_in_copy, with_build_copy } from './build_copy.js';
+import type { CopyOptions, LeftOut } from './build_copy.js';
 import { config_error } from './types.js';
 import type { HoldoutResult, LoopState, ResolvedConfig } from './types.js';
 import { iteration_dir, path_inside } from './workspace.js';
@@ -57,10 +42,8 @@ const HOLDOUT_TIMEOUT_MS = 20 * 60 * 1000;
 const HOLDOUT_LOG = 'holdout.log';
 
 /** The prefix of the private temporary directory each run of the holdout
- * gets, under the OS's temporary directory, and the name of the build root's
- * copy inside it. */
+ * gets, under the OS's temporary directory. */
 const SCRATCH_PREFIX = 'volley-holdout-';
-const COPY_NAME = 'build';
 
 /** The score a holdout's last line of stdout reports, or nulls without one. */
 type HoldoutScore = Pick<HoldoutResult, 'passed' | 'total' | 'by'>;
@@ -134,10 +117,6 @@ function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-function message(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /** A holdout that didn't run to its end: ran, failed, no score, and why. */
 function not_run(reason: string, started: number): HoldoutRun {
   return {
@@ -153,110 +132,27 @@ function not_run(reason: string, started: number): HoldoutRun {
  * stop of the run itself propagates, as it does from the check. */
 export async function run_holdout(options: HoldoutOptions): Promise<HoldoutRun> {
   const timeout_ms = options.timeout_ms ?? HOLDOUT_TIMEOUT_MS;
-  const stop = new AbortController();
-  const on_abort = (): void => {
-    stop.abort();
-  };
-  options.abort.addEventListener('abort', on_abort, { once: true });
-  const timer = setTimeout(on_abort, timeout_ms);
   const started = Date.now();
-  try {
-    const proc = await spawn_capture('sh', ['-c', options.command], {
-      cwd: options.build_root,
-      env: { ...options.env, VOLLEY_BUILD_ROOT: options.build_root },
-      abort: stop.signal,
-    });
-    const result: HoldoutResult = {
-      ran: true,
-      ok: proc.exit_code === 0,
-      ...holdout_score(proc.stdout),
-      duration_ms: Date.now() - started,
-    };
-    return {
-      result,
-      log: `${proc.stdout}${proc.stderr}`,
-      line: `holdout: ${score_text(result)} (exit ${String(proc.exit_code)}, ${seconds(result.duration_ms)})`,
-    };
-  } catch (err) {
-    if (options.abort.aborted) throw err;
-    return not_run(
-      stop.signal.aborted
-        ? `it ran past ${seconds(timeout_ms)} and was stopped`
-        : `it could not start: ${message(err)}`,
-      started,
-    );
-  } finally {
-    clearTimeout(timer);
-    options.abort.removeEventListener('abort', on_abort);
-  }
-}
-
-/** A link in the build root left out of the holdout's copy: where it is, from
- * the build root, and what it points at, as written. */
-type LeftOut = { path: string; target: string };
-
-function link_text(path: string): string {
-  try {
-    return readlinkSync(path);
-  } catch {
-    return '?';
-  }
-}
-
-/** Make, in the copy at `dest`, the link at `source` in the build root, when
- * it may come along, and say so; or leave it out. The top-level
- * `node_modules` volley linked in under `--worktree` (`linked_modules`, its
- * real path) is kept as a link to the workspace's install, which a holdout
- * may need. Any other link comes along only when its real target lies inside
- * the build root, and then as a relative link to that target's copy, so what
- * the holdout reads or writes through it stays in the copy. A link that leads
- * outside, or nowhere, is left out. */
-function carry_link(
-  source: string,
-  dest: string,
-  roots: { from: string; to: string; linked_modules: string | null },
-): LeftOut | null {
-  const path = relative(roots.from, source);
-  const left_out = { path: path.split(sep).join('/'), target: link_text(source) };
-  let target: string;
-  try {
-    target = realpathSync.native(source);
-  } catch {
-    return left_out;
-  }
-  if (path === 'node_modules' && roots.linked_modules !== null && realpathSync(source) === roots.linked_modules) {
-    symlinkSync(roots.linked_modules, dest, 'dir');
-    return null;
-  }
-  const within = relative(roots.from, target);
-  const escapes = within === '..' || within.startsWith(`..${sep}`) || isAbsolute(within);
-  if (escapes || !path_inside(roots.from, target)) return left_out;
-  symlinkSync(relative(dirname(dest), join(roots.to, within)), dest, statSync(source).isDirectory() ? 'dir' : 'file');
-  return null;
-}
-
-/** Copy the build root, git state and ignored files included, cloning each
- * file where the filesystem can, and leaving out what a copy can't hold: a
- * socket, a pipe, a device. Links are made after, by `carry_link`; the ones it
- * leaves out are returned. */
-function copy_build(from: string, to: string, linked_modules: string | null): LeftOut[] {
-  const real_from = realpathSync.native(from);
-  const links: Array<{ source: string; dest: string }> = [];
-  cpSync(real_from, to, {
-    recursive: true,
-    mode: constants.COPYFILE_FICLONE,
-    preserveTimestamps: true,
-    filter: (source, dest) => {
-      const entry = lstatSync(source);
-      if (entry.isSymbolicLink()) {
-        links.push({ source, dest });
-        return false;
-      }
-      return entry.isFile() || entry.isDirectory();
-    },
+  const run = await run_in_copy({
+    command: options.command,
+    cwd: options.build_root,
+    env: { ...options.env, VOLLEY_BUILD_ROOT: options.build_root },
+    abort: options.abort,
+    timeout_ms,
   });
-  const roots = { from: real_from, to, linked_modules };
-  return links.flatMap(({ source, dest }) => carry_link(source, dest, roots) ?? []);
+  if (run.kind === 'timed_out') return not_run(`it ran past ${seconds(timeout_ms)} and was stopped`, started);
+  if (run.kind === 'not_started') return not_run(`it could not start: ${run.error}`, started);
+  const result: HoldoutResult = {
+    ran: true,
+    ok: run.exit_code === 0,
+    ...holdout_score(run.stdout),
+    duration_ms: run.duration_ms,
+  };
+  return {
+    result,
+    log: `${run.stdout}${run.stderr}`,
+    line: `holdout: ${score_text(result)} (exit ${String(run.exit_code)}, ${seconds(result.duration_ms)})`,
+  };
 }
 
 /** What holdout.log says of the links left out of the copy, or nothing. */
@@ -271,66 +167,36 @@ function left_out_note(left_out: LeftOut[]): string {
 
 /** `build_root` is the build the holdout scores, which it runs over a copy
  * of, never in. */
-export type ScoreOptions = HoldoutOptions & {
-  /** The real path of the workspace's `node_modules` when the build root's is
-   * volley's link to it (`linked_modules`), else null. */
-  linked_modules: string | null;
-  /** Where the copy must not be: the workspace and the run's state directory,
-   * as well as the build root. */
-  keep_out: string[];
-  /** Where the private directory the copy sits in is made; the OS's
-   * temporary directory unless a test says otherwise. */
-  temp_root?: string;
-};
+export type ScoreOptions = HoldoutOptions & Omit<CopyOptions, 'build_root' | 'prefix'>;
 
-/** Run the holdout over a throwaway copy of the build root, made in a private
- * temporary directory of its own (mode 0700, outside the workspace, the build
- * root and the run's state) and removed when it ends, however it ends: so
- * nothing it writes outlives it, the build root stays as the builder left it
- * for the next seat, the change list, the gate-edit guard and any checkpoint,
- * and the builder's code it runs sits nowhere near the run's records. Its
- * `VOLLEY_BUILD_ROOT` and working directory are the copy. A copy that can't
- * be made is a failed run of it. */
+/** Run the holdout over a throwaway copy of the build root (`with_build_copy`
+ * in `./build_copy.ts`): so nothing it writes outlives it, the build root
+ * stays as the builder left it for the next seat, the change list, the
+ * gate-edit guard and any checkpoint, and the builder's code it runs sits
+ * nowhere near the run's records. Its `VOLLEY_BUILD_ROOT` and working
+ * directory are the copy. A copy that can't be made is a failed run of it. */
 export async function score_build(options: ScoreOptions): Promise<HoldoutRun> {
   const { build_root, linked_modules, keep_out, temp_root, ...rest } = options;
   const started = Date.now();
-  let scratch: string;
-  try {
-    // Spelled as its real path, so the copy's working directory and its
-    // `VOLLEY_BUILD_ROOT` agree (macOS's temporary directory is a link).
-    scratch = realpathSync.native(mkdtempSync(join(temp_root ?? tmpdir(), SCRATCH_PREFIX)));
-    chmodSync(scratch, 0o700);
-  } catch (err) {
-    return not_run(`its private directory could not be made: ${message(err)}`, started);
-  }
-  const remove = (): void => {
-    rmSync(scratch, { recursive: true, force: true });
-  };
-  // A run that exits while the holdout runs still takes its copy with it.
-  process.once('exit', remove);
-  try {
-    const fenced = [build_root, ...keep_out].find((root) => path_inside(root, scratch));
-    if (fenced !== undefined) {
-      return not_run(`its private directory ${scratch} would be inside ${fenced}`, started);
-    }
-    const copy = join(scratch, COPY_NAME);
-    let left_out: LeftOut[];
-    try {
-      left_out = copy_build(build_root, copy, linked_modules);
-    } catch (err) {
-      return not_run(`its copy of the build root could not be made: ${message(err)}`, started);
-    }
-    const run = await run_holdout({ ...rest, build_root: copy });
-    if (left_out.length === 0) return run;
-    return {
-      ...run,
-      log: `${left_out_note(left_out)}${run.log}`,
-      line: `${run.line}, ${String(left_out.length)} link(s) left out of its copy`,
-    };
-  } finally {
-    process.removeListener('exit', remove);
-    remove();
-  }
+  const scored = await with_build_copy(
+    {
+      build_root,
+      linked_modules,
+      keep_out,
+      prefix: SCRATCH_PREFIX,
+      ...(temp_root !== undefined ? { temp_root } : {}),
+    },
+    async (copy) => {
+      const run = await run_holdout({ ...rest, build_root: copy.root });
+      if (copy.left_out.length === 0) return run;
+      return {
+        ...run,
+        log: `${left_out_note(copy.left_out)}${run.log}`,
+        line: `${run.line}, ${String(copy.left_out.length)} link(s) left out of its copy`,
+      };
+    },
+  );
+  return scored.ok ? scored.value : not_run(scored.reason, started);
 }
 
 /** Whether the holdout scores this iteration: one is set, and the iteration

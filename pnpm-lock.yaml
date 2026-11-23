@@ -46,8 +46,8 @@ importers:
         specifier: 0.50.0
         version: 0.50.0
       '@robmclarty/keyframes':
-        specifier: 0.3.0
-        version: 0.3.0
+        specifier: 0.4.0
+        version: 0.4.0
       '@tsconfig/node24':
         specifier: 24.0.5
         version: 24.0.5
@@ -545,8 +545,8 @@ packages:
   '@quansync/fs@1.1.0':
     resolution: {integrity: sha512-qAPG/t3HqML1TlN7sY/pTbEjzFVAKsMjNNMGheyDosro+kT4iw2KCUoHcVdmliwWjorm4elZbgNQyU2eD97eDg==}
 
-  '@robmclarty/keyframes@0.3.0':
-    resolution: {integrity: sha512-aT+K9RigYzvP5XkULXdFeDM8R/8RLmvGIqyBht7FRDA8EoIfOi6A//WZi2MlRyE+IluvH28P4S8yx2RldYm8XA==}
+  '@robmclarty/keyframes@0.4.0':
+    resolution: {integrity: sha512-5FoUebkAqMvfAqg77/vvev0mGtxdxf9P4xspoEkY3I3w5IFWtbUiWzUG9v+s015EkKxdodDa+wUWFpc6jBRWcQ==}
     engines: {node: '>=24'}
     hasBin: true
 
@@ -1822,7 +1822,7 @@ snapshots:
     dependencies:
       quansync: 1.0.0
 
-  '@robmclarty/keyframes@0.3.0': {}
+  '@robmclarty/keyframes@0.4.0': {}
 
   '@rolldown/binding-android-arm-eabi@1.2.14':
     optional: true

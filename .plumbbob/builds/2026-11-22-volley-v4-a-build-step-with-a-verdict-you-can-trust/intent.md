@@ -193,7 +193,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
    - seam: `package.json`, `pnpm-lock.yaml`, `checkride.config.json`
    - proof: `pnpm ls checkride --depth 0 | grep -qE 'checkride[ @]0\.25\.0'` passes; the gate ran green on 0.25.0 and the step's summary says whether `links` now skips `test/fixtures`
    - model: sonnet (a version bump behind the gate)
-4. [ ] feat(loop): `--critic none`, a builder gated by the check alone
+4. [x] feat(loop): `--critic none`, a builder gated by the check alone
    - seam: `src/config.ts`, `src/cli.ts`, `src/flow.ts`, `src/phases.ts`, `src/loop_state.ts`, `src/types.ts`, `README.md`, `test/integration/baseline_arm.test.ts`
    - like: `test/integration/happy_path.test.ts`
    - proof: `pnpm exec vitest run test/integration/baseline_arm.test.ts test/integration/local_builder.test.ts` passes; with `--critic none` no call carries a schema, a green check ends the run with exit 0, a red check's output reaches the next builder, and the `claude_cli` builder call is unchanged
