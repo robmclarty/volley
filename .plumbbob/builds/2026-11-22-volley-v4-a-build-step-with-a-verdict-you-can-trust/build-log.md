@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** none (at the boundary)
+**Current step:** 1 — docs(keyframes): v4 intent and constraints, for approval
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -23,7 +23,48 @@ step boundaries. The antidote to "my plan got lost in the noise."
 line above. Only ONE step is in flight; a step is done only after a checkpoint:
 check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 
-- ☐ 1. <step>
+- ☐ 1. docs(keyframes): v4 intent and constraints, for approval
+- ☐ 2. chore(deps): fascicle 0.19.1
+- ☐ 3. chore(deps): checkride 0.25.0
+- ☐ 4. feat(loop): `--critic none`, a builder gated by the check alone
+- ☐ 5. refactor(workspace): one throwaway build copy for every seat
+- ☐ 6. feat(contract): the item schema, the keyframes form and the cap
+- ☐ 7. feat(contract): the contract seat reads the goal and the seed
+- ☐ 8. feat(verifier): the result schema and the reproduction check
+- ☐ 9. feat(verifier): the verifier seat, a shell in a throwaway copy
+- ☐ 10. feat(verdict): the harness tally and the evidence archive
+- ☐ 11. feat(cli): `volley verify`, the contract and verifier on a build
+- ☐ 12. feat(driver): stage 0 subjects from the banks
+- ☐ 13. feat(driver): stage 0 run and report over `volley verify`
+- ☐ 14. docs(research): stage 0's calibration result and label sheet
+- ☐ 15. feat(driver): the experiment plan, arms by tasks by runs
+- ☐ 16. feat(driver): arms one and two, a single builder and a retry
+- ☐ 17. feat(driver): the runner, one task-run in a fresh container
+- ☐ 18. feat(driver): the Terminal-Bench 2 adapter through Harbor
+- ☐ 19. feat(driver): SWE-rebench and NL2Repo-Bench adapters
+- ☐ 20. feat(driver): paired analysis with a bootstrap interval
+- ☐ 21. docs(research): stage 1's trial of three sources and the pick table
+- ☐ 22. feat(tester): one test per contract item, from the contract and seed
+- ☐ 23. feat(tester): the seed check rejects a test that passes or can't run
+- ☐ 24. feat(tester): lock accepted tests and undo a builder's edit
+- ☐ 25. feat(tester): the hidden share, run at verdict time
+- ☐ 26. feat(builder): flag a test that conflicts with the goal
+- ☐ 27. feat(loop): the full run under `--verify always`
+- ☐ 28. feat(review): the read-only review seat, findings as leads
+- ☐ 29. feat(verifier): leads go to the verifier, the rest to a ledger
+- ☐ 30. feat(loop): narrow rounds, a regression re-run with no model call
+- ☐ 31. feat(loop): three rounds, one restart with a fresh builder, then stop
+- ☐ 32. feat(verdict): the four statuses and their exit codes
+- ☐ 33. feat(render): the verdict in the summary, `--json` and on stderr
+- ☐ 34. refactor(cli): retire `--tester` and `--critic-prefilter`
+- ☐ 35. feat(driver): arm three, the full run
+- ☐ 36. feat(driver): a hard dollar cap for a stage
+- ☐ 37. docs(research): cost per verify pass and the stage 2 budget sheet
+- ☐ 38. feat(protocol): runciter criteria in as items, the verdict out
+- ☐ 39. feat(cli): `--items`, a caller's items from a file
+- ☐ 40. feat(acp): the full run from Zed, the verdict as the turn's summary
+- ☐ 41. feat(ledger): the real-use ledger and `volley ledger mark`
+- ☐ 42. docs(readme): v4 in the README and the CHANGELOG
 
 ## Park list
 
@@ -58,3 +99,32 @@ end, and an older step's detail is a scroll away. Add your own decision/event li
 you point at to say "I did that: the LLM helped, but those were my calls."
 `/plumbbob:finish` reads this for the report; `plumbbob finish` commits it with the build
 folder, so it rides the branch into the PR.)*
+
+- 2026-11-23 — plan committed · 44d3c5092
+
+  **Recommendation**: Approve it. All 28 questions are settled, every step cites the decision it builds, and the ranges now stop where Rob launches a long run and again where he reads its result. Three things remain and none blocks range 1: step 27 wants splitting before range 8, the hidden-test spike could move earlier, and four decisions depart from the spec's text.
+
+  **1.** Step 27 is the whole topology in one step (seam of 12 files)
+
+  It wires five seats into the flow, adds the `--verify` flag, drops the critic under it, counts
+  cost per seat, redraws the diagram and carries the contract, tests and refuted list across a
+  resume. A reviewer can't hold that in one pass, and the baseline arm (C2 (baseline-holds)) is
+  most at risk exactly here. It splits in three: the flag and the flow with resume refused, then
+  resume, then cost and the diagram. The split adds two steps, numbered 43 and 44 and ordered
+  after 27 with `plumbbob order`, inside range 8. It is not written; say "split 27" to have it.
+
+  **2.** Two decisions still rest on a spike nobody has run (D30 (second-user-shell), D42 (host-builder-sandboxed))
+
+  Both say where hidden tests are safe from a builder, and both hold only if the spike at range
+  6's stop shows they do. If either fails, step 25 has no design, and stage 2 (a contained local
+  builder) or stage 3 (a `claude_cli` builder on the host) runs without hidden tests. Running the
+  spike before range 2 instead of at range 6 would cost an afternoon and remove the risk from
+  everything after it.
+
+  **3.** The refine pass settled twelve holes by lean, and four of them change what the spec says
+
+  D33 (pass-reproduced) checks `pass` commands, D38 (constraint-guards) keeps a test that is green
+  on the seed, D39 (verify-seat-flags) removes the critic under `--verify always`, and D41
+  (repeat-restarts) reorders the spec's stop rules. Each is recorded with its reason, and the spec
+  file itself is unchanged. If the spec should say the same, that is an edit to
+  `research/specs/volley-spec-v4.md` outside this plan.

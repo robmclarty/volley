@@ -8,16 +8,16 @@ Run `npx @robmclarty/keyframes check` after each edit.
 
 ## Intent
 
-volley is a CLI harness that runs a builder/critic loop until a task passes both a deterministic
-check and a natural-language acceptance review. The builder is an agent with autonomy over a
-workspace. The critic is read-only and pluggable, so swapping it changes what the loop optimizes
-for: a reviewer drives toward acceptance, an optimizer toward a plateau, a researcher toward
-coverage.
+volley is a build step that turns a goal into code and an evidence-backed verdict. A builder, an
+agent with autonomy over a workspace, makes the change. Other seats, each fresh and unable to
+change the build, say what the goal requires, write tests that fail first, and run the product
+against each item, recording the command and what they saw. The harness, not a seat, tallies
+the verdict, so a "satisfied" is usable without a person reviewing the diff.
 
-It's a personal research harness for studying builder/critic loops, on local models above all, and
-it isn't meant for broad use yet. It stands on fascicle for the loop and checkride for the check.
-It's opinionated about role separation and nothing else: planning stays inside the builder's own
-autonomy.
+It's a personal harness, not yet meant for broad use, and whether the full run beats a plain
+retry is still being measured; the builder/critic loop stays available meanwhile. It stands on
+fascicle for the loop and checkride for the check. It's opinionated about role separation and
+evidence, and nothing else: planning stays inside the builder's own autonomy.
 
 ## Principles
 
@@ -30,9 +30,9 @@ autonomy.
   - because: a gate edit or a degraded verdict makes a result prove less, not wrong.
 - **P3 (partial-is-data)**: A partial result is recorded and carried on, not treated as a failure.
   - because: a run shouldn't die after the builder did good work.
-- **P4 (local-first-class)**: A local model is a first-class seat. A change that works on Claude
-  but fails a small local model isn't done.
-  - because: studying loops on local models is what volley is for.
+- **P4 (no-model-preference)**: No seat is tied to a model: any seat runs on any provider volley
+  supports.
+  - because: a seat's model is chosen by the outcome it gets, not by preference.
 
 ## Map
 
@@ -67,17 +67,22 @@ autonomy.
 
 ## Constraints
 
-- **C1 (read-only-critic)**: The critic never writes. It reads and searches the build root, and
-  the harness writes `feedback.md` and `verdict` for it.
+- **C1 (only-the-builder-changes-the-build)**: Only the builder changes the build. The contract,
+  tester, verifier and review seats work in throwaway copies or on files the harness owns. The
+  critic only reads, and the harness writes its `feedback.md` and `verdict`. Until it is
+  retired, `--tester` is the exception: it writes a failing test under the gate paths.
+  - because: a seat that changes what it judges is judging its own work.
   - held-by: file:test/unit/claude_cli_permissions.test.ts#"disallows every write and Bash",
     file:test/unit/critic_tools.test.ts#"exposes exactly the three read-only tools",
     file:test/unit/claude_cli_permissions.test.ts#"holds the prefilter to the critic",
     file:test/unit/claude_cli_permissions.test.ts#"holds a lean prefilter to the critic's list too",
     file:test/unit/lean_seats.test.ts#"holds no write tool and no Bash, and keeps its deny list"
-- **C2 (contained-builder)**: A builder other than `claude_cli`, and a tester on any provider
-  but `claude_cli`, runs only inside the sandbox, unless the operator opts out with
-  `--allow-unsandboxed-builder`. The all-Claude path never needs Docker.
-  - because: a local builder runs a real shell, and the check runs what a tester writes.
+- **C2 (contained-builder)**: A builder other than `claude_cli`, and any seat off `claude_cli`
+  that runs builder-written code (a tester or a verifier), runs only inside the sandbox, unless
+  the operator opts out with `--allow-unsandboxed-builder`. The all-Claude path never needs
+  Docker.
+  - because: a local builder runs a real shell, the check runs what a tester writes, and a
+    verifier runs what the builder wrote.
   - held-by: file:test/unit/config.test.ts#"refuses a local builder with no opt-out",
     file:test/unit/config.test.ts#"refuses a local tester uncontained and not opted out",
     file:test/unit/preflight.test.ts#"skips the containment checks even when the probes would fail"
@@ -86,9 +91,10 @@ autonomy.
   - because: the check runs tests the builder wrote.
   - held-by: file:rules/spawn-sets-env.yml#"id: spawn-sets-env",
     file:test/integration/checkride_gate.test.ts#"runs checkride with the environment it is handed"
-- **C4 (claude-arm-unchanged)**: Work on the other seats leaves the `claude_cli` builder arm
-  byte-for-byte unchanged.
-  - because: runs on different seats are compared, and a change to one arm skews the comparison.
+- **C4 (baseline-arm-stays)**: A plain single-builder run with no other seat stays available and
+  unchanged while the experiment runs.
+  - because: it is the control arm the full run is measured against, and a change to it skews
+    the comparison.
   - held-by: file:test/integration/local_builder.test.ts#"leaves the claude_cli builder arm byte-for-byte unchanged"
 - **C5 (machine-stdout)**: stdout carries machine output only, `--json` or the ACP protocol.
   Human progress goes to stderr.
@@ -116,9 +122,12 @@ autonomy.
   release-age window. fascicle and checkride are exempt.
   - held-by: file:.npmrc#"save-exact=true", file:pnpm-workspace.yaml#"minimumReleaseAgeExclude"
 - **C12 (hidden-holdout)**: Nothing of a `--holdout` reaches a seat: not its command, its files,
-  its output or its score. It scores a build and never changes a run's status or exit code.
-  - because: a seat that can see the holdout can build to it, and the score stops measuring.
-  - held-by: file:test/integration/holdout.test.ts#"reaches no seat across a run whose first build is sent back",
+  its output or its score. It scores a build and never changes a run's status or exit code. A
+  run's own hidden tests do gate the verdict, and of them the builder learns only which item
+  failed.
+  - because: a seat that can see a hidden check can build to it, and it stops measuring.
+  - held-by: review,
+    file:test/integration/holdout.test.ts#"reaches no seat across a run whose first build is sent back",
     file:test/integration/holdout.test.ts#"throws away what it writes, so its files reach no seat",
     file:test/integration/holdout.test.ts#"leaves the status, the exit code and every model call as they are without it"
 

@@ -108,8 +108,7 @@ at again" table.
 | C3 (no-keys-in-children) | Keep |
 | C4 (claude-arm-unchanged) | Replace with C4 (baseline-arm-stays): a plain single-builder run with no other seat stays available and unchanged while the experiment runs. Today's held-by test stays on it |
 | C5 to C11 | Keep. C6 gains exit codes for the new statuses when step 32 lands; the old ones keep their meaning |
-| C12 (hidden-holdout) | Keep for the measuring holdout |
-| C13 (hidden-tests-gate) | New: a run's own hidden tests gate the verdict, and the builder learns only which item failed. `held-by: review` until step 25 names its test |
+| C12 (hidden-holdout) | Keep for the measuring holdout, and extend it: a run's own hidden tests gate the verdict, and the builder learns only which item failed. `held-by: review` joins it until step 25 names its test. (Planned as a new C13; folded into C12 at step 1's pause because keyframes caps a plan at 12 constraints) |
 | D2 (fresh-context) | Keep |
 | Map | A new M8 (verify) for the contract, verifier, review, verdict and build-copy modules. Its paths are added by the step that creates each one; see D3 (map-follows-code) |
 
@@ -171,7 +170,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 - **C1 (keyframes-first)**: no step after 3 is built until step 1's diff is approved
 - **C2 (baseline-holds)**: at every checkpoint a run with no new flag makes the model calls it makes today, and `test/integration/local_builder.test.ts` "leaves the claude_cli builder arm byte-for-byte unchanged" is green; from step 4 on, so is `test/integration/baseline_arm.test.ts`
 - **C3 (gauntlet-house-rules)**: gauntlet code is plain Node ESM with no dependency and no package.json, and no path into the gauntlet appears in a seat's prompt, seed or environment
-- **C4 (nothing-hidden-leaks)**: keyframes C12 (hidden-holdout) holds as written, and of a run's hidden tests only the failed item's id reaches a seat
+- **C4 (nothing-hidden-leaks)**: keyframes C12 (hidden-holdout) holds as written, holdout and a run's hidden tests alike, and of the hidden tests only the failed item's id reaches a seat
 - **C5 (spend-rules)**: live runs use the subscription login or a local model; nothing calls OpenRouter until Rob names a dollar cap, and then only under it
 - **C6 (keyframes-stand)**: keyframes C3 and C5 to C11 hold in every step; keyframes.md changes only in steps 1, 25 and 34 and by D3 (map-follows-code), each shown as a diff
 - **C7 (questions-are-rob's)**: a step that meets an open question stops and asks; it does not build the lean
@@ -181,7 +180,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 
 1. [ ] docs(keyframes): v4 intent and constraints, for approval
    - seam: `keyframes.md`
-   - proof: `pnpm exec keyframes check --strict` passes; the Intent, P4, C1, C2, C4 and C13 read as the table above says and every held-by still resolves
+   - proof: `pnpm exec keyframes check --strict` passes; the Intent, P4, C1, C2, C4 and C12 read as the table above says and every held-by still resolves
    - model: opus (wording Rob will hold the project to)
 2. [ ] chore(deps): fascicle 0.19.1
    - seam: `package.json`, `pnpm-lock.yaml`
@@ -299,7 +298,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 25. [ ] feat(tester): the hidden share, run at verdict time
     - seam: `src/hidden_tests.ts`, `src/phases.ts`, `src/flow.ts`, `src/config.ts`, `src/cli.ts`, `src/builder.ts`, `src/types.ts`, `keyframes.md`, `README.md`, `test/integration/hidden_tests.test.ts`
     - like: `test/integration/holdout.test.ts`
-    - proof: `pnpm exec vitest run test/integration/hidden_tests.test.ts test/integration/holdout.test.ts` passes; a third of accepted tests (`--hidden-share`, rounded as D44 (share-rounds-down) says) never enter the workspace, they run in a copy after the gate is green, a failing one puts only its item's id and text in the next builder's prompt, no call across the run holds a hidden test's path, body or output, under the sandbox they are kept as D30 (second-user-shell) says, and a `claude_cli` builder is held as D42 (host-builder-sandboxed) says
+    - proof: `pnpm exec vitest run test/integration/hidden_tests.test.ts test/integration/holdout.test.ts` passes and moves keyframes C12 (hidden-holdout)'s `review` held-by to this test; a third of accepted tests (`--hidden-share`, rounded as D44 (share-rounds-down) says) never enter the workspace, they run in a copy after the gate is green, a failing one puts only its item's id and text in the next builder's prompt, no call across the run holds a hidden test's path, body or output, under the sandbox they are kept as D30 (second-user-shell) says, and a `claude_cli` builder is held as D42 (host-builder-sandboxed) says
     - model: opus (a leak here voids every later number)
 26. [ ] feat(builder): flag a test that conflicts with the goal
     - seam: `src/builder.ts`, `src/phases.ts`, `src/loop_state.ts`, `src/types.ts`, `test/integration/test_conflict.test.ts`
@@ -381,7 +380,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 
 Drive it as nine runs. The spec's five ranges are cut where a call falls inside one: range 1 is the keyframes diff, ranges 2 and 3 are the spec's range 1, ranges 4 and 5 its range 2, ranges 6 and 7 its range 3, range 8 its range 4 and range 9 its range 5. Ranges 4 and 5 are all in the gauntlet and need only step 4 from range 2, so `/plumbbob:run 4` can go before range 2 finishes.
 
-1. `/plumbbob:build 1`, **stop:** at step 1's pause, approve the keyframes.md wording (the Intent, P4, C1, C2, C4, C13) before anything is built on it
+1. `/plumbbob:build 1`, **stop:** at step 1's pause, approve the keyframes.md wording (the Intent, P4, C1, C2, C4, C12) before anything is built on it
    - model: opus
 2. `/plumbbob:build 2-13`, **stop:** launch stage 0 from the gauntlet under D35 (stage0-budget) and let it finish; the run spends the subscription and takes about a day, so it is Rob's to start
    - model: fable
