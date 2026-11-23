@@ -135,7 +135,9 @@ export type VolleyConfig = {
   /** `--holdout`: a command no seat ever sees. */
   holdout?: string;
   builder_permission_mode?: BuilderPermissionMode;
-  critic?: CriticPreset | (string & {});
+  /** A preset, a path to a prompt file, or `none`: no critic, so a green
+   * check ends the run (the plain single-builder arm, keyframes C4). */
+  critic?: CriticPreset | 'none' | (string & {});
   max_iterations?: number;
   max_cost_usd?: number | null;
   git_checkpoints?: boolean;
@@ -246,7 +248,9 @@ export type ResolvedConfig = {
    * or exit code. */
   holdout: string | null;
   builder_permission_mode: BuilderPermissionMode;
-  critic_preset: CriticPreset | 'custom';
+  /** `none` calls no critic: the check alone gates the run, and a green one
+   * ends it (`--critic none`, the baseline arm keyframes C4 keeps). */
+  critic_preset: CriticPreset | 'custom' | 'none';
   critic_prompt_path: string | null;
   max_iterations: number;
   max_cost_usd: number | null;

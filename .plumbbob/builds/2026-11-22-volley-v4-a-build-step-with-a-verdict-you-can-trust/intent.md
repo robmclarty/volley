@@ -189,7 +189,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
    - seam: `package.json`, `pnpm-lock.yaml`
    - proof: `pnpm ls fascicle --depth 0 | grep -qE 'fascicle[ @]0\.19\.1'` passes; the bump landed behind a green gate with no change under `src/`
    - model: sonnet (a version bump behind the gate)
-3. [ ] chore(deps): checkride 0.25.0
+3. [x] chore(deps): checkride 0.25.0
    - seam: `package.json`, `pnpm-lock.yaml`, `checkride.config.json`
    - proof: `pnpm ls checkride --depth 0 | grep -qE 'checkride[ @]0\.25\.0'` passes; the gate ran green on 0.25.0 and the step's summary says whether `links` now skips `test/fixtures`
    - model: sonnet (a version bump behind the gate)

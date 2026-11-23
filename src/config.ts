@@ -152,17 +152,51 @@ function validate_workspace(workspace: string): string {
 function resolve_critic(
   critic: string,
   cwd: string,
-): { critic_preset: CriticPreset | 'custom'; critic_prompt_path: string | null } {
-  if (is_critic_preset(critic)) {
+): { critic_preset: CriticPreset | 'custom' | 'none'; critic_prompt_path: string | null } {
+  if (is_critic_preset(critic) || critic === 'none') {
     return { critic_preset: critic, critic_prompt_path: null };
   }
   const path = resolve(cwd, critic);
   if (!existsSync(path)) {
     throw config_error(
-      `--critic must be one of ${CRITIC_PRESETS.join(', ')} or a path to a prompt file; got: ${critic}`,
+      `--critic must be one of ${CRITIC_PRESETS.join(', ')}, none, or a path to a prompt file; got: ${critic}`,
     );
   }
   return { critic_preset: 'custom', critic_prompt_path: path };
+}
+
+/** `--critic none` (D26 (critic-none-baseline)): the plain single-builder
+ * run, gated by the check alone. Refused before any spend (P1) wherever it
+ * can't mean that: a critique is nothing but its critic, a check of `none`
+ * would leave nothing to gate the run, so the first build would end it, and
+ * the tester and the prefilter are seats beside a critic, which this arm has
+ * none of. */
+function refuse_misfit_critic_none(
+  critique: boolean,
+  check_resolved: CheckRunnerKind,
+  tester: boolean,
+  prefilter: PrefilterSeat | null,
+): void {
+  if (critique) {
+    throw config_error(
+      'volley critique refuses --critic none: a critique is one critic call, so name a preset or a prompt file',
+    );
+  }
+  if (check_resolved === 'none') {
+    throw config_error(
+      '--critic none needs a check to gate the run, and --check resolved to none: give --check a ' +
+        'command, or keep a critic',
+    );
+  }
+  const beside = [tester ? '--tester on' : null, prefilter !== null ? '--critic-prefilter' : null].filter(
+    (flag): flag is string => flag !== null,
+  );
+  if (beside.length > 0) {
+    throw config_error(
+      `--critic none runs the builder alone, so it refuses ${beside.join(' and ')}: drop ` +
+        `${beside.length > 1 ? 'them' : 'it'}, or keep a critic`,
+    );
+  }
 }
 
 export type ResolveOptions = {
@@ -863,7 +897,10 @@ export function resolve_config(
 
   // An openrouter seat sends `OPENROUTER_API_KEY`, so an unset key is refused
   // here, naming the variable, before any work rather than at the first call.
-  if (builder_provider === 'openrouter' || critic_provider === 'openrouter') {
+  // Under `--critic none` the critic's seat is never called, so its provider
+  // asks nothing of the environment.
+  const critic_seated = critic_preset !== 'none';
+  if (builder_provider === 'openrouter' || (critic_seated && critic_provider === 'openrouter')) {
     openrouter_api_key(env);
   }
 
@@ -876,7 +913,7 @@ export function resolve_config(
   if (contained) {
     const claude_roles = [
       builder_provider === 'claude_cli' && !critique ? 'builder' : null,
-      critic_provider === 'claude_cli' ? 'critic' : null,
+      critic_seated && critic_provider === 'claude_cli' ? 'critic' : null,
     ].filter((role): role is string => role !== null);
     const auth_mode = env['VOLLEY_AUTH_MODE'] ?? 'auto';
     if (claude_roles.length > 0 && auth_mode !== 'api_key') {
@@ -934,6 +971,7 @@ export function resolve_config(
   const tester_model = resolve_tester_model(tester, raw.tester_model, builder_env, critic_model);
   // A critique refused it above, with the builder's settings.
   const critic_prefilter = resolve_critic_prefilter(raw.critic_prefilter);
+  if (!critic_seated) refuse_misfit_critic_none(critique, check_resolved, tester, critic_prefilter);
 
   const sandbox_image = resolve_sandbox_image(raw, builder_env);
   const state_dir =

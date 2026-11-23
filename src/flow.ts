@@ -19,6 +19,12 @@
  * either, and the guard ends the run. Without one, `screen` and `judge` pass
  * straight through to today's critique.
  *
+ * With `--critic none`, `screen` and `judge` are steps that call no seat (the
+ * tree below is drawn with a critic): the check alone gates the run, a green
+ * one ends the run in the guard, and a red one's output goes to the next
+ * build. It is the plain single-builder arm keyframes C4 keeps for the
+ * experiment.
+ *
  * With `--holdout`, every iteration that built then runs `score`: the harness
  * runs the hidden holdout over the build, whatever the check and the critic
  * said, and `record` archives its score. No seat sees it, and the guard never
@@ -95,6 +101,7 @@ import {
 } from './critic/run.js';
 import type { CriticDeps, CriticStep } from './critic/run.js';
 import {
+  critic_off,
   gate,
   initial_state,
   prefilter_due,
@@ -205,9 +212,20 @@ function critique_step(deps: PhaseDeps, seat: CriticSeat): Step<LoopState, LoopS
  * after a green check the prefilter judges first, on the critic's seat, and
  * the critic is skipped when it sent the work back or crossed the cost cap.
  * With no prefilter, or a red check, both branches pass through to the
- * critique, so every call is today's. */
+ * critique, so every call is today's. Under `--critic none` (D26
+ * (critic-none-baseline)) neither seat is built, since building one reads a
+ * critic prompt the run has none of: both steps pass through, the guard reads
+ * the check alone, and the run's only model call is the builder's. */
 function judged_steps(deps: FlowDeps): [Step<LoopState, LoopState>, Step<LoopState, LoopState>] {
   const { config } = deps;
+  if (critic_off(config)) {
+    return [
+      step('screen', (s: LoopState) => s, { description: 'no prefilter: --critic none' }),
+      step('judge', (s: LoopState) => skip_critic_phase(deps, s), {
+        description: 'call no critic: --critic none, so the check decides',
+      }),
+    ];
+  }
   const prefilter = build_critic({
     ...deps.seats.critic,
     config,

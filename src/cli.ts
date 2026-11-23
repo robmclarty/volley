@@ -481,7 +481,7 @@ async function main(argv: string[]): Promise<number> {
     .option('--holdout <command>', "A hidden check: run over a throwaway copy of the build root after every iteration that built and recorded with the run, while its command, files, output and result reach no seat and never change the run's status or exit code (default: none)");
   with_seat_options(run_command)
     .option('--builder-permission-mode <mode>', 'acceptEdits | bypassPermissions')
-    .option('--critic <critic>', 'reviewer | optimizer | researcher | path to prompt file')
+    .option('--critic <critic>', 'reviewer | optimizer | researcher | path to prompt file | none (no critic: the check alone gates the run, and a green one ends it)')
     .option('--tester <on|off>', "Before the first build, a tester on the critic's seat writes a failing test from the criteria under the test and fixture gate paths; needs a check (default: off)")
     .option('--tester-model <model>', "The tester's model, with --tester on (default: the critic's)")
     .option('--critic-prefilter <model[@effort]>', "After a green check, a cheap read-only seat on the critic's provider judges first: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides (default: off)")

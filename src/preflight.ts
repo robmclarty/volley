@@ -30,6 +30,8 @@
  * `critic_degraded`; only a would-fail-even-degraded combo (endpoint down,
  * model missing) exits 5. The `claude_cli` and `openrouter` critic paths never
  * run it: a canary that costs nothing on a local model costs money there.
+ * Under `--critic none` the critic's seat is never called, so it gets no
+ * endpoint probe and no canary, and the dry run says the check alone gates.
  *
  * With `--critic-prefilter`, the prefilter seat is named with its effort, and
  * on a local critic provider it gets the critic's canary on its own model,
@@ -61,6 +63,7 @@ import {
 } from './claude_cli_permissions.js';
 import { builder_rungs, ignores_effort, ladder_rung_text } from './config.js';
 import { detect_containment } from './containment.js';
+import { critic_off } from './loop_state.js';
 import { critic_canary, critic_seat_model } from './critic/run.js';
 import type { CriticSeatKind } from './critic/run.js';
 import { tester_canary, tester_model } from './tester/run.js';
@@ -117,9 +120,11 @@ function seat_endpoints(
   const builder = takes_seat_url(config.builder_provider)
     ? seat_base_url(config.builder_provider, config.builder_url, env)
     : null;
-  const critic = takes_seat_url(config.critic_provider)
-    ? seat_base_url(config.critic_provider, config.critic_url, env)
-    : null;
+  // Under `--critic none` the critic's seat is never called, so nothing of it is probed.
+  const critic =
+    !critic_off(config) && takes_seat_url(config.critic_provider)
+      ? seat_base_url(config.critic_provider, config.critic_url, env)
+      : null;
   // The prefilter and the tester sit on the critic's server.
   const on_critic = [
     'critic',
@@ -523,12 +528,16 @@ export async function preflight(
     );
     renderer.info(`sandbox image: ${config.sandbox_image}`);
   }
-  renderer.info(
-    `critic: ${config.critic_preset}${config.critic_prompt_path !== null ? ` (${config.critic_prompt_path})` : ''}`,
-  );
-  renderer.info(
-    seat_line('critic', config.critic_model, config.critic_provider, config.critic_url, env),
-  );
+  if (critic_off(config)) {
+    renderer.info('critic: none (--critic none: the check alone gates the run, and a green one ends it)');
+  } else {
+    renderer.info(
+      `critic: ${config.critic_preset}${config.critic_prompt_path !== null ? ` (${config.critic_prompt_path})` : ''}`,
+    );
+    renderer.info(
+      seat_line('critic', config.critic_model, config.critic_provider, config.critic_url, env),
+    );
+  }
   report_prefilter(config, renderer, env);
   report_tester(config, renderer, env);
   report_lean_seats(config, renderer);
@@ -581,7 +590,7 @@ export async function preflight(
   // its doomed-combo warning before any builder spend. A degradable death warns
   // and predicts `critic_degraded` (refusing it would contradict the fallback
   // ladder); only a would-fail-even-degraded combo exits 5, named model×seat.
-  if (is_local_critic(config.critic_provider)) {
+  if (!critic_off(config) && is_local_critic(config.critic_provider)) {
     if (!(await probe_critic_seat(config, renderer, env, probes, 'critic'))) return EXIT_CONFIG_ERROR;
     // The prefilter takes the critic's wiring and ladder on its own model, so
     // it gets the same probe.

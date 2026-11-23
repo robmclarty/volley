@@ -101,6 +101,18 @@ workspace filesystem, the critic's feedback, and a failed check's output. Swap t
 the loop optimizes for: `--critic reviewer` (default), `optimizer`,
 `researcher`, or a path to your own system prompt.
 
+### No critic
+
+`--critic none` runs the builder alone, gated by the check: a check that runs
+and passes ends the run with exit 0, and a red one's output goes to the next
+build, as it does with a critic. No call carries a verdict schema, and the
+builder's call is the one a run with a critic makes. With `--max-iterations 1`
+it's a single build; with more, it's a retry on the check's output. It's the
+plain arm the full run is measured against, so it needs a check: `--check none`
+is refused beside it, and so are `--tester on`, `--critic-prefilter` and
+`volley critique`. The critic's seat flags are accepted and unused, and a dry
+run probes no critic.
+
 ### The effort ladder
 
 `--effort-ladder low,medium,high` runs each build one rung further up than the
@@ -569,7 +581,7 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--critic-url` | the provider's env var | The critic's model server base URL, for `ollama`, `lmstudio`, or `openrouter` only. |
 | `--critic-effort` | `high` with `--effort-ladder` or `--ladder`, else none | The critic's effort on every call, from the same five levels as a rung. Or `VOLLEY_CRITIC_EFFORT`, or `critic_effort` in a config file. Unset with no ladder, the critic is sent no effort, as before. |
 | `--builder-permission-mode` | `acceptEdits` | Or `bypassPermissions` for fully trusted workspaces. |
-| `--critic` | `reviewer` | `reviewer`, `optimizer`, `researcher`, or a prompt file path. |
+| `--critic` | `reviewer` | `reviewer`, `optimizer`, `researcher`, a prompt file path, or `none` for no critic (see [No critic](#no-critic)). |
 | `--tester` | `off` | `on` runs a tester before the first build, which writes a failing test from the criteria; needs a check (see [The tester seat](#the-tester-seat)). Or `VOLLEY_TESTER`, or `tester` in a config file. |
 | `--tester-model` | the critic's | The tester's model, with `--tester on`; refused with it off. Or `VOLLEY_TESTER_MODEL`, or `tester_model` in a config file. |
 | `--critic-prefilter` | off | A `model` or `model@effort` on the critic's provider that judges first after a green check, with the critic's prompt, tools and permission list: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides (see [The critic prefilter](#the-critic-prefilter)). Its effort is its own, never `--critic-effort`. Or `critic_prefilter` in a config file. Refused by `volley critique`. |

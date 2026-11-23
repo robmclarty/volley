@@ -22,7 +22,7 @@ import { command_env } from './engine.js';
 import type { CriticStep } from './critic/run.js';
 import { archive_holdout_log, score_build } from './holdout.js';
 import { archive_iteration, archive_tester_files, run_result_from_state } from './iteration.js';
-import { climb_reason, rung_for_build, tester_opened, tester_proof_of } from './loop_state.js';
+import { climb_reason, critic_off, rung_for_build, tester_opened, tester_proof_of } from './loop_state.js';
 import type { Renderer } from './render/renderer.js';
 import { write_run_summary } from './summary.js';
 import { run_tester } from './tester/run.js';
@@ -612,11 +612,13 @@ export async function prefilter_phase(
   return screened;
 }
 
-/** `skip_critic`: the prefilter sent the work back, so its feedback goes to
- * the next build with no critic called, or the prefilter crossed the cost cap,
- * so the critic is skipped and the guard halts the run on the cap. Either way
- * no approval was given, so the run can't end on success here. */
+/** `skip_critic`: the run has no critic (`--critic none`), so the guard reads
+ * the check alone; or the prefilter sent the work back, so its feedback goes
+ * to the next build with no critic called, or the prefilter crossed the cost
+ * cap, so the critic is skipped and the guard halts the run on the cap. With
+ * a critic, no approval was given, so the run can't end on success here. */
 export function skip_critic_phase(deps: PhaseDeps, s: LoopState): LoopState {
+  if (critic_off(deps.config)) return s;
   if (cost_cap_hit(deps.config, s)) {
     deps.renderer.warn('cost cap crossed during the prefilter; skipping the critic');
   } else {

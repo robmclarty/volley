@@ -84,6 +84,20 @@ export function prefilter_rejected(s: LoopState): boolean {
   return s.prefilter?.verdict === 'changes_requested' && s.critic === null;
 }
 
+/** Whether the run has no critic (`--critic none`, D26 (critic-none-baseline)):
+ * `judge` calls none, and a check that ran green is the run's acceptance. */
+export function critic_off(config: ResolvedConfig): boolean {
+  return config.critic_preset === 'none';
+}
+
+/** Whether this iteration's work is accepted: a green check the critic
+ * approved, or, with no critic, a check that ran and passed. A check that
+ * never ran gates nothing, so it never accepts a run without a critic. */
+function accepted(config: ResolvedConfig, state: LoopState): boolean {
+  if (critic_off(config)) return state.check?.ran === true && state.check.ok;
+  return state.check?.ok === true && state.verdict === 'approved';
+}
+
 /** Whether the tester opens the iteration after `s`: it's on, and this is the
  * run's first (move 1's D17). A run resumed before iteration 1 completed runs
  * it again. */
@@ -146,7 +160,7 @@ function gate_edit_halt(config: ResolvedConfig, state: LoopState): boolean {
   return config.fail_on_gate_edit && (state.changes?.gate_edits.length ?? 0) > 0;
 }
 
-/** All stopping conditions live here: acceptance, cost cap, the gate
+/** All stopping conditions live here: acceptance (`accepted`), cost cap, the gate
  * edit refusal, a tester's test passing before any build, and — implicitly
  * via `max_rounds` — the iteration budget.
  * Success wins when it and the cap land on the same iteration.
@@ -160,7 +174,7 @@ export function gate(
   state: LoopState,
 ): { stop: boolean; state: LoopState } {
   const gate_edit = gate_edit_halt(config, state);
-  const success = state.check?.ok === true && state.verdict === 'approved' && !gate_edit;
+  const success = accepted(config, state) && !gate_edit;
   const cap = cost_cap_hit(config, state);
   const passed_early = tester_passed_early(state);
   const halt = gate_edit
