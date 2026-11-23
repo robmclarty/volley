@@ -24,7 +24,9 @@ import {
   ladder_rung_text,
   load_config_file,
   resolve_config,
+  refuse_uncontained_verifier,
   resolve_contract_model,
+  resolve_verifier_model,
   unguarded_builder,
 } from '../../src/config.js';
 import { DEFAULT_GATE_PATTERNS } from '../../src/changes.js';
@@ -1482,6 +1484,69 @@ describe('resolve_config: the contract seat', () => {
     expect(merge_flags({ contract_model: 'opus' } as VolleyConfig, { contractModel: 'haiku' }).contract_model).toBe(
       'haiku',
     );
+  });
+});
+
+describe('resolve_config: the verifier', () => {
+  it('names no verifier model in a run that has no verifier, so its config is what it was', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const config = resolve_config(base(workspace), { env: {} });
+      expect('verifier_model' in config).toBe(false);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('refuses --verifier-model where no verifier runs, by name', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      for (const mode of ['run', 'critique'] as const) {
+        expect(() =>
+          resolve_config({ ...base(workspace), verifier_model: 'haiku' }, { env: {}, mode }),
+        ).toThrow('--verifier-model (verifier_model) applies only where a verifier runs');
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('takes a named model where a seat runs, none when nothing names one, and a flag over a config file', () => {
+    expect(resolve_verifier_model(' haiku ', true)).toBe('haiku');
+    expect(resolve_verifier_model(undefined, true)).toBeUndefined();
+    expect(resolve_verifier_model('', false)).toBeUndefined();
+    expect(() => resolve_verifier_model(7, true)).toThrow('--verifier-model (verifier_model) must be a model name');
+    expect(merge_flags({ verifier_model: 'opus' } as VolleyConfig, { verifierModel: 'haiku' }).verifier_model).toBe(
+      'haiku',
+    );
+  });
+
+  it('refuses a verifier off claude_cli outside the sandbox, and says the two ways in', () => {
+    for (const critic_provider of ['ollama', 'lmstudio', 'openrouter'] as const) {
+      // Whether volley is contained or opted out is read the way a builder's is.
+      const guarded = (raw: VolleyConfig, env: Record<string, string>) => !unguarded_builder(raw, env);
+      expect(() => refuse_uncontained_verifier(critic_provider, guarded({} as VolleyConfig, {}))).toThrow(
+        `a verifier on '${critic_provider}' runs the builder's code with a shell of its own, so it is contained ` +
+          'as a builder is: launch volley inside its sandbox container (VOLLEY_CONTAINED=1), or pass ' +
+          '--allow-unsandboxed-builder (VOLLEY_ALLOW_UNSANDBOXED_BUILDER=1)',
+      );
+      expect(() =>
+        refuse_uncontained_verifier(critic_provider, guarded({} as VolleyConfig, { VOLLEY_CONTAINED: '1' })),
+      ).not.toThrow();
+      expect(() =>
+        refuse_uncontained_verifier(critic_provider, guarded({ allow_unsandboxed_builder: true } as VolleyConfig, {})),
+      ).not.toThrow();
+      expect(() =>
+        refuse_uncontained_verifier(
+          critic_provider,
+          guarded({} as VolleyConfig, { VOLLEY_ALLOW_UNSANDBOXED_BUILDER: '1' }),
+        ),
+      ).not.toThrow();
+    }
+  });
+
+  it("leaves a claude_cli verifier on the host, where Claude Code's own sandbox holds it", () => {
+    expect(() => refuse_uncontained_verifier('claude_cli', false)).not.toThrow();
   });
 });
 

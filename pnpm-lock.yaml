@@ -21,8 +21,8 @@ importers:
         specifier: 7.1.0
         version: 7.1.0
       fascicle:
-        specifier: 0.19.1
-        version: 0.19.1(@agentclientprotocol/sdk@1.8.0(zod@4.4.3))(ai-sdk-ollama@4.3.0(ai@7.0.140(zod@4.4.3))(zod@4.4.3))(ai@7.0.140(zod@4.4.3))(zod@4.4.3)
+        specifier: 0.19.2
+        version: 0.19.2(@agentclientprotocol/sdk@1.8.0(zod@4.4.3))(ai-sdk-ollama@4.3.0(ai@7.0.140(zod@4.4.3))(zod@4.4.3))(ai@7.0.140(zod@4.4.3))(zod@4.4.3)
       ipaddr.js:
         specifier: 2.5.0
         version: 2.5.0
@@ -1163,8 +1163,8 @@ packages:
     engines: {node: '>=22'}
     hasBin: true
 
-  fascicle@0.19.1:
-    resolution: {integrity: sha512-5nJ5BoC8Sv9vp9OVd0R0GY3NLqXcdsoemokG4xZcOp1hCQx+h3tsvin/ghxxB3NmvglP3cDgkD5IX9sEOHlnUA==}
+  fascicle@0.19.2:
+    resolution: {integrity: sha512-UAMWgwFPRnGN+7jZIt43BPe3snbILxjWyi855hBDF1oZ8/KHYbz/D1Z8/LS/qXxf5EIADTJprZMSdpa+yJLZFw==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     peerDependencies:
@@ -2225,7 +2225,7 @@ snapshots:
       '@fallow-cli/win32-x64-msvc': 3.33.1
       fallow-type-aware: 3.33.1
 
-  fascicle@0.19.1(@agentclientprotocol/sdk@1.8.0(zod@4.4.3))(ai-sdk-ollama@4.3.0(ai@7.0.140(zod@4.4.3))(zod@4.4.3))(ai@7.0.140(zod@4.4.3))(zod@4.4.3):
+  fascicle@0.19.2(@agentclientprotocol/sdk@1.8.0(zod@4.4.3))(ai-sdk-ollama@4.3.0(ai@7.0.140(zod@4.4.3))(zod@4.4.3))(ai@7.0.140(zod@4.4.3))(zod@4.4.3):
     optionalDependencies:
       '@agentclientprotocol/sdk': 1.8.0(zod@4.4.3)
       ai: 7.0.140(zod@4.4.3)

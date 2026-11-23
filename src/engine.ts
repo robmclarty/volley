@@ -259,6 +259,87 @@ function seat_provider_config(
   }
 }
 
+/** The `claude_cli` provider's entry for sessions in `cwd`: the binary and
+ * auth mode the environment names, and no other seat's key. */
+function claude_cli_config(
+  cwd: string,
+  env: Record<string, string | undefined>,
+): NonNullable<ProviderConfigMap['claude_cli']> {
+  const auth_mode = env['VOLLEY_AUTH_MODE'] ?? 'auto';
+  if (auth_mode !== 'auto' && auth_mode !== 'oauth' && auth_mode !== 'api_key') {
+    throw config_error(
+      `VOLLEY_AUTH_MODE must be auto, oauth, or api_key; got: ${auth_mode}`,
+    );
+  }
+  const binary = env['VOLLEY_CLAUDE_BIN'];
+  return {
+    default_cwd: cwd,
+    setting_sources: ['project', 'local'],
+    auth_mode,
+    // Under `oauth` the CLI inherits the whole environment to reach its
+    // login, and hands it on to every command it runs; this keeps the other
+    // seat's key out. fascicle drops these before it applies the auth mode,
+    // so a configured `api_key` still reaches the CLI.
+    omit_env: SEAT_CREDENTIAL_VARS,
+    ...(binary !== undefined && binary.length > 0 ? { binary } : {}),
+    ...(auth_mode === 'api_key' && env[ANTHROPIC_KEY_VAR] !== undefined
+      ? { api_key: env[ANTHROPIC_KEY_VAR] }
+      : {}),
+  };
+}
+
+/** Where a sandboxed verifier's session runs, and what it may read beside. */
+export type VerifierSandboxOptions = {
+  /** The seat's throwaway copy of the build: its working directory, and the
+   * only place its shell may write. */
+  copy_root: string;
+  /** The workspace's `node_modules` when the copy links to it (a
+   * `--worktree` build), which the shell may then read, else null. */
+  linked_modules: string | null;
+  env?: Record<string, string | undefined>;
+};
+
+/**
+ * The `claude_cli` entry a verifier's session runs under: Claude Code's own
+ * sandbox around its shell, the one confinement a `claude_cli` seat has on
+ * the host (D28 (verifier-claude-sandbox) in
+ * `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/`).
+ * A live probe on 2026-11-23 (Claude Code 2.1.327, fascicle 0.19.2) showed
+ * what it holds, by effect: a write or a read outside the copy is refused,
+ * a sibling directory under the temp root included, the outside network is
+ * refused, and a server the seat starts on localhost answers.
+ *
+ * - No `network_allowlist`, so Bash reaches no outside host.
+ * - `allow_local_binding`, so the seat can start the product it is checking
+ *   and talk to it. On macOS a command that binds can reach every other port
+ *   on localhost too, a local model server included.
+ * - No `additional_write_paths`: the copy is the working directory.
+ * - No setting sources: the copy holds the builder's files, and a
+ *   `.claude/settings.json` among them must not configure the seat that
+ *   judges the build.
+ */
+export function verifier_claude_cli_config(
+  options: VerifierSandboxOptions,
+): NonNullable<ProviderConfigMap['claude_cli']> {
+  return {
+    ...claude_cli_config(options.copy_root, options.env ?? process.env),
+    setting_sources: [],
+    sandbox: {
+      kind: 'claude_code',
+      allow_local_binding: true,
+      ...(options.linked_modules !== null ? { additional_read_paths: [options.linked_modules] } : {}),
+    },
+  };
+}
+
+/** An engine for one verifier session, derived from `engine`: the same
+ * providers, auth and pricing, with `claude_cli` under the sandbox in the
+ * seat's copy. It disposes apart from `engine`, so its caller disposes it
+ * when the session ends. */
+export function verifier_sandbox_engine(engine: Engine, options: VerifierSandboxOptions): Engine {
+  return engine.with_providers({ claude_cli: verifier_claude_cli_config(options) });
+}
+
 /** Per-run engine. `claude_cli` is always configured with `options.workspace`
  * (the run's build root) as its session cwd; any URL-taking provider selected
  * by the builder or critic role is wired in alongside it, at that seat's URL,
@@ -269,32 +350,9 @@ function seat_provider_config(
 export function create_volley_engine(options: EngineOptions): Engine {
   const env = options.env ?? process.env;
 
-  const auth_mode = env['VOLLEY_AUTH_MODE'] ?? 'auto';
-  if (auth_mode !== 'auto' && auth_mode !== 'oauth' && auth_mode !== 'api_key') {
-    throw config_error(
-      `VOLLEY_AUTH_MODE must be auto, oauth, or api_key; got: ${auth_mode}`,
-    );
-  }
-
-  const binary = env['VOLLEY_CLAUDE_BIN'];
   const pricing_path = env['VOLLEY_PRICING_PATH'];
 
-  const providers: ProviderConfigMap = {
-    claude_cli: {
-      default_cwd: options.workspace,
-      setting_sources: ['project', 'local'],
-      auth_mode,
-      // Under `oauth` the CLI inherits the whole environment to reach its
-      // login, and hands it on to every command it runs; this keeps the other
-      // seat's key out. fascicle drops these before it applies the auth mode,
-      // so a configured `api_key` still reaches the CLI.
-      omit_env: SEAT_CREDENTIAL_VARS,
-      ...(binary !== undefined && binary.length > 0 ? { binary } : {}),
-      ...(auth_mode === 'api_key' && env[ANTHROPIC_KEY_VAR] !== undefined
-        ? { api_key: env[ANTHROPIC_KEY_VAR] }
-        : {}),
-    },
-  };
+  const providers: ProviderConfigMap = { claude_cli: claude_cli_config(options.workspace, env) };
   // A run may select a URL-taking provider for the builder, the critic, or both
   // (even two different ones). The critic's goes in first, so a critic-only
   // engine (the dry-run canary's) gets the critic's URL, and on a provider both

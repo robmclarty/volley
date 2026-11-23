@@ -34,8 +34,9 @@ import { type CopyOptions, type CopyRun, run_in_copy, with_build_copy } from '..
 import type { Finding, ItemResult, ItemStatus, VerifierReport } from './schema.js';
 
 /** How long one re-run may take before it is stopped and counted as a
- * timeout. A command may build the product before it tries it. */
-const REPRODUCE_TIMEOUT_MS = 5 * 60_000;
+ * timeout. A command may build the product before it tries it. The verifier's
+ * own shell stops a command at the same limit (`./tools.ts`). */
+export const REPRODUCE_TIMEOUT_MS = 5 * 60_000;
 
 /** The most of a run's output kept as evidence: its tail, where a failure
  * usually says what it was. */

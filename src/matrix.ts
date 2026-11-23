@@ -283,6 +283,7 @@ const VOLLEY_CONFIG_KEYS: Readonly<Record<keyof VolleyConfig, SettingKind>> = {
   tester: 'string',
   tester_model: 'string',
   contract_model: 'string',
+  verifier_model: 'string',
   critic_prefilter: 'string',
   lean_seats: 'boolean',
   holdout: 'string',

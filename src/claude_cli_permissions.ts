@@ -52,6 +52,19 @@ export const CONTRACT_ALLOWED_TOOLS = ['Read(/**)'] as const;
  * write, and a shell, since nothing is built yet for it to run. */
 export const CONTRACT_DISALLOWED_TOOLS = 'Write,Edit,MultiEdit,NotebookEdit,Bash';
 
+/** The verifier's list: it runs the builder's work in a throwaway copy of the
+ * build, its session's working directory, so it holds a shell and may write
+ * there. Nothing in this list confines Bash. The seat's engine does: Claude
+ * Code's own sandbox, which also carries the two file-tool blocks, so the
+ * seat's call passes no `settings_args()` of its own (fascicle refuses a
+ * second `--settings` under the sandbox). */
+export const VERIFIER_ALLOWED_TOOLS = ['Read(/**)', 'Edit(/**)', 'Bash'] as const;
+
+/** Refused to the verifier outright: the two tools that reach the network
+ * from the CLI's own process, where the sandbox doesn't bind them, and
+ * notebooks. */
+export const VERIFIER_DISALLOWED_TOOLS = 'WebFetch,WebSearch,NotebookEdit';
+
 /** A gate pattern an `Edit(...)` rule can carry: one with no space, comma or
  * parenthesis, which the CLI would read as the rule list's own syntax. One
  * that can't be carried is left out, so the tester can write less, never
@@ -198,4 +211,57 @@ export function version_below(version: ClaudeVersion, min: ClaudeVersion): boole
 
 export function format_version(version: ClaudeVersion): string {
   return version.join('.');
+}
+
+/** The oldest Claude Code whose sandbox holds a seat with a shell: the first
+ * that honors every key of the policy fascicle passes it. */
+const MIN_CLAUDE_SANDBOX: ClaudeVersion = MIN_CLAUDE_WRITE_BLOCK;
+
+/** What Claude Code's sandbox needs on Linux and WSL2, beside the CLI. */
+export const LINUX_SANDBOX_TOOLS: ReadonlyArray<string> = ['bwrap', 'socat'];
+
+/** What is known of the machine a sandboxed `claude_cli` seat would run on. */
+export type SandboxFacts = {
+  platform: NodeJS.Platform;
+  /** The Claude Code version, or null when `claude --version` gave none. */
+  version: ClaudeVersion | null;
+  /** Which of `LINUX_SANDBOX_TOOLS` are not on the PATH; read on Linux only. */
+  missing_tools: ReadonlyArray<string>;
+};
+
+/**
+ * Why Claude Code's own sandbox can't hold a seat here, or null when it can.
+ * A `claude_cli` verifier runs under it and nowhere else, so a reason is a
+ * config error before any spend, never a fall back to an unconfined shell
+ * (D28 (verifier-claude-sandbox) in
+ * `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/`).
+ * fascicle makes the same check before the seat's first call; this one says
+ * it at config time, in volley's words.
+ */
+export function claude_sandbox_refusal(facts: SandboxFacts): string | null {
+  if (facts.platform === 'win32') {
+    return (
+      'Claude Code has no sandbox on native Windows, so a claude_cli verifier cannot be held there: ' +
+      "run volley under WSL2, or put the verifier on another provider inside volley's sandbox container"
+    );
+  }
+  if (facts.version === null) {
+    return (
+      'could not read the Claude Code version (`claude --version`), so whether its sandbox can hold ' +
+      'a claude_cli verifier is unknown: install Claude Code, or set VOLLEY_CLAUDE_BIN to where it is'
+    );
+  }
+  if (version_below(facts.version, MIN_CLAUDE_SANDBOX)) {
+    return (
+      `Claude Code ${format_version(facts.version)} is older than ${format_version(MIN_CLAUDE_SANDBOX)}, ` +
+      'the first whose sandbox holds a claude_cli verifier: run `claude update`'
+    );
+  }
+  if (facts.platform === 'linux' && facts.missing_tools.length > 0) {
+    return (
+      `Claude Code's sandbox needs ${facts.missing_tools.join(' and ')} on Linux and WSL2, and ` +
+      `${facts.missing_tools.length === 1 ? 'it is' : 'they are'} not on the PATH: install bubblewrap and socat`
+    );
+  }
+  return null;
 }

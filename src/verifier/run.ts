@@ -1,0 +1,426 @@
+/**
+ * The verifier seat: one fresh session with a shell, in a throwaway copy of
+ * the build, that runs the product and tries each contract item
+ * (`research/specs/volley-spec-v4.md`, part 4). It takes the critic's
+ * provider, URL and effort, and the critic's model unless `--verifier-model`
+ * names one (D7 (seats-ride-critic) in
+ * `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/`),
+ * as the contract seat does.
+ *
+ * The seat never sees the build itself. Its working directory, and the root
+ * of every tool it holds, is a copy made for this one session
+ * (`../build_copy.ts`) and removed when it ends, so a file it writes is gone
+ * with the copy and nothing it does reaches the build (keyframes C1
+ * (only-the-builder-changes-the-build)). The step is made inside the copy for
+ * that reason: its tools and its engine are bound to a directory that exists
+ * only for the session.
+ *
+ * Its shell is held per provider (keyframes C2 (contained-builder)):
+ *
+ * - A `claude_cli` seat runs under Claude Code's own sandbox, on an engine
+ *   derived for the session (`verifier_sandbox_engine`), with writes limited
+ *   to the copy and no outside network (D28 (verifier-claude-sandbox)). A
+ *   sandbox that can't start fails the call; nothing here falls back to an
+ *   unconfined shell.
+ * - A seat on any other provider gets volley's tools (`./tools.ts`), whose
+ *   `bash` runs where volley runs, so it is refused before any spend unless
+ *   volley is inside its sandbox container or the operator opted out.
+ *
+ * The seat reports and the harness decides. The report comes back in a loose
+ * form a model can always produce, and `settle_report` makes of it the one
+ * `./schema.ts` defines: exactly one result per contract item, in the
+ * contract's order, and only findings that carry a command. A result for no
+ * item, a second result for one, a `pass` or `fail` with no command and a
+ * finding with none are each left out or stood down to `cannot_verify`, and
+ * listed with the reason, never silently cut. Whether a command reproduces
+ * is the next step's (`./reproduce.ts`), with no model call.
+ */
+import { z } from 'zod';
+import { model_call } from 'fascicle';
+import type { Engine, GenerateOptions, GenerateResult, RunContext, Step, StreamChunk } from 'fascicle';
+import { with_build_copy } from '../build_copy.js';
+import type { CopyOptions } from '../build_copy.js';
+import { VERIFIER_ALLOWED_TOOLS, VERIFIER_DISALLOWED_TOOLS } from '../claude_cli_permissions.js';
+import { refuse_uncontained_verifier, unguarded_builder } from '../config.js';
+import { command_env, seat_base_url, verifier_sandbox_engine } from '../engine.js';
+import type { VerifierSandboxOptions } from '../engine.js';
+import { prewarm_ollama_model } from '../prewarm.js';
+import type { ContractItem, ResolvedConfig } from '../types.js';
+import { workspace_inventory } from '../workspace_tools.js';
+import { compose_verifier_prompt, resolve_verifier_prompt } from './prompt.js';
+import { parse_report } from './schema.js';
+import type { Finding, ItemResult, VerifierReport, VerifierResult } from './schema.js';
+import { verifier_tools } from './tools.js';
+
+/** What the seat answers with. A seat that holds tools isn't
+ * constrain-decoded, so every field a model might leave out allows null, and
+ * a status is held to its three words and nothing else; `settle_report`
+ * holds the rest. `.describe()` comes last so the description stays on the
+ * field. */
+export const report_schema = z.object({
+  results: z
+    .array(
+      z.object({
+        item: z.string().describe("The contract item's id, as the contract gives it: S1, C2."),
+        status: z
+          .enum(['pass', 'fail', 'cannot_verify'])
+          .describe(
+            'pass when your command exited 0 because the item holds; fail when it exited non-zero ' +
+              'because the item does not; cannot_verify when no command here could decide it.',
+          ),
+        command: z
+          .string()
+          .nullable()
+          .describe(
+            'One shell command, run with `sh -c` from the root of a fresh copy of the build, that ' +
+              'exits 0 exactly when the item holds. Required for pass and fail; for cannot_verify, ' +
+              'the command you tried, or null.',
+          ),
+        saw: z
+          .string()
+          .describe(
+            'What the command showed, quoting the output that matters; for cannot_verify, what ' +
+              'stopped you.',
+          ),
+      }),
+    )
+    .nullable()
+    .transform((results) => results ?? [])
+    .describe('Exactly one result for each item of the contract.'),
+  findings: z
+    .array(
+      z.object({
+        slug: z.string().describe('Two to four lower-case words joined by hyphens, naming the defect.'),
+        text: z.string().describe('One line: what is wrong, and what the goal calls for instead.'),
+        command: z
+          .string()
+          .nullable()
+          .describe(
+            'One shell command, on the same terms as a result, that exits non-zero while the ' +
+              'defect is there and would exit 0 once it is fixed. A finding without one is not reported.',
+          ),
+        saw: z.string().describe('What the command showed, quoting the output that matters.'),
+      }),
+    )
+    .nullable()
+    .transform((findings) => findings ?? [])
+    .describe('Defects beyond the contract, each shown by a command. Usually empty.'),
+});
+
+export type ReportOutput = z.infer<typeof report_schema>;
+
+/** One result as the seat gave it. */
+export type ReportedResult = ReportOutput['results'][number];
+
+/** One finding as the seat gave it. */
+export type ReportedFinding = ReportOutput['findings'][number];
+
+/** The seat's step budget on a tool-loop provider: building the product,
+ * then a few commands an item. Its own constant, so a change to another
+ * seat's or fascicle's default can't move it. */
+const VERIFIER_MAX_STEPS = 80;
+
+/** The prefix of the seat's private directory, so a leftover says whose it
+ * was. */
+const COPY_PREFIX = 'volley-verify-';
+
+/** The model the verifier runs: `--verifier-model`, else the critic's. */
+export function verifier_model(config: ResolvedConfig): string {
+  return config.verifier_model ?? config.critic_model;
+}
+
+type VerifierStepDeps = {
+  /** The engine the seat's call goes through. A `claude_cli` seat's is the
+   * one derived for its copy, under the sandbox. */
+  engine: Engine;
+  config: ResolvedConfig;
+  /** The seat's copy of the build: its working directory and its tools'
+   * root. Never the build. */
+  copy_root: string;
+  /** The whole environment the seat's commands run with on a tool-loop
+   * provider: volley's own, less every seat's key. */
+  command_env: Readonly<Record<string, string>>;
+  on_chunk: (chunk: StreamChunk) => void;
+  /** One `bash` call's limit on a tool-loop provider; the reproduction
+   * check's unless a test says. */
+  bash_timeout_ms?: number;
+};
+
+/** The seat's tool wiring for its provider: the CLI's own tools under the
+ * verifier's permission list, or volley's, rooted at the copy. The CLI call
+ * carries no `--settings`: the sandbox on its engine is the settings, file
+ * blocks included. */
+function verifier_tool_options(
+  deps: VerifierStepDeps,
+): Pick<GenerateOptions<ReportOutput>, 'tools' | 'provider_options' | 'max_steps' | 'tool_error_policy'> {
+  if (deps.config.critic_provider === 'claude_cli') {
+    return {
+      provider_options: {
+        claude_cli: {
+          allowed_tools: [...VERIFIER_ALLOWED_TOOLS],
+          extra_args: ['--disallowedTools', VERIFIER_DISALLOWED_TOOLS],
+        },
+      },
+    };
+  }
+  return {
+    tools: verifier_tools(deps.copy_root, {
+      env: deps.command_env,
+      ...(deps.bash_timeout_ms !== undefined ? { bash_timeout_ms: deps.bash_timeout_ms } : {}),
+    }),
+    max_steps: VERIFIER_MAX_STEPS,
+    // A command that fails is what the seat is there to read.
+    tool_error_policy: 'feed_back',
+  };
+}
+
+/** The verifier's model boundary: one session whose content is its report as
+ * given, from which a caller records its usage, cost and timing. */
+type VerifierStep = Step<string, GenerateResult<ReportOutput>>;
+
+/** The seat's one call: its system prompt, its tools in the copy, the report
+ * schema and the critic's effort. */
+function make_verifier_step(deps: VerifierStepDeps): VerifierStep {
+  const { config } = deps;
+  return model_call({
+    engine: deps.engine,
+    id: 'verifier',
+    description: 'model call: one session with a shell in a throwaway copy of the build',
+    provider: config.critic_provider,
+    model: verifier_model(config),
+    system: resolve_verifier_prompt(config.critic_provider),
+    schema: report_schema,
+    on_chunk: deps.on_chunk,
+    ...(config.critic_effort !== null ? { effort: config.critic_effort } : {}),
+    ...verifier_tool_options(deps),
+  });
+}
+
+/** Something the harness changed or left out of the seat's report: what it
+ * was about (an item's id, `results[2]`, a finding's slug) and why. */
+export type SettleNote = { subject: string; reason: string };
+
+/** The seat's report as the harness holds it, and what it changed on the
+ * way. */
+export type Settled = { report: VerifierReport; notes: SettleNote[] };
+
+/** What a result says it saw when the seat left that blank. */
+const NOTHING_SEEN = 'The verifier did not say what it saw.';
+
+/** Text with something in it, trimmed, or null. */
+function present(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? '';
+  return trimmed === '' ? null : trimmed;
+}
+
+/** The item id a result names, whatever is written around it (`s1`,
+ * `S1 (balance-prints-total)`), or null when it names none. */
+function item_id(raw: string): string | null {
+  const match = /^\W*([SC])\s*([1-9][0-9]*)\b/i.exec(raw);
+  return match === null ? null : `${(match[1] ?? '').toUpperCase()}${match[2] ?? ''}`;
+}
+
+/** A slug from what the seat wrote: lower-cased, anything but a letter or a
+ * digit turned to a hyphen. */
+function slug_of(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/** One reported result as an item's result. A `pass` or a `fail` that names
+ * no command claims something the harness can't re-run, so it stands as
+ * `cannot_verify`, saying what was claimed. */
+function settle_result(id: string, reported: ReportedResult, notes: SettleNote[]): ItemResult {
+  const command = present(reported.command);
+  const saw = present(reported.saw) ?? NOTHING_SEEN;
+  if (reported.status === 'cannot_verify') {
+    return { item: id, status: 'cannot_verify', ...(command !== null ? { command } : {}), saw };
+  }
+  if (command === null) {
+    notes.push({
+      subject: id,
+      reason: `reported ${reported.status} and named no command, so it stands as cannot_verify`,
+    });
+    return {
+      item: id,
+      status: 'cannot_verify',
+      saw: `The verifier reported ${reported.status} and named no command that shows it. It saw: ${saw}`,
+    };
+  }
+  return { item: id, status: reported.status, command, saw };
+}
+
+/** The reported findings that carry a command, each under a slug of its own.
+ * One with no command, with nothing said to be wrong, or with a command an
+ * earlier finding already offers is left out and noted. */
+function settle_findings(reported: readonly ReportedFinding[], notes: SettleNote[]): Finding[] {
+  const findings: Finding[] = [];
+  for (const [index, finding] of reported.entries()) {
+    const slug = slug_of(finding.slug);
+    const subject = slug === '' ? `findings[${String(index)}]` : slug;
+    const command = present(finding.command);
+    const text = present(finding.text) ?? present(finding.saw);
+    if (command === null) {
+      notes.push({
+        subject,
+        reason: 'a finding beyond the contract needs a command that shows it, and it named none, so it was left out',
+      });
+    } else if (text === null) {
+      notes.push({ subject, reason: 'the finding does not say what is wrong, so it was left out' });
+    } else if (findings.some((kept) => kept.command === command)) {
+      notes.push({ subject, reason: 'an earlier finding already offers the same command, so it was left out' });
+    } else {
+      const base = slug === '' ? `finding-${String(index + 1)}` : slug;
+      const taken = findings.some((kept) => kept.slug === base);
+      findings.push({
+        slug: taken ? `${base}-${String(index + 1)}` : base,
+        text,
+        command,
+        saw: present(finding.saw) ?? NOTHING_SEEN,
+      });
+    }
+  }
+  return findings;
+}
+
+/**
+ * The seat's report, held to the contract: exactly one result for each item,
+ * in the contract's order, and the findings that carry a command.
+ *
+ * - A result that names no item of the contract is left out.
+ * - A second result for an item is left out; the first stands.
+ * - An item with no result gets `cannot_verify`, saying so.
+ * - A `pass` or a `fail` with no command stands as `cannot_verify`.
+ * - A finding with no command is left out.
+ *
+ * Each is noted with its reason. The report that comes back passes
+ * `parse_report`; one that somehow doesn't is a refusal, never a throw.
+ */
+export function settle_report(items: readonly ContractItem[], reported: ReportOutput): VerifierResult<Settled> {
+  const notes: SettleNote[] = [];
+  const known: ReadonlySet<string> = new Set(items.map((item) => item.id));
+  const by_item = new Map<string, ItemResult>();
+  for (const [index, result] of reported.results.entries()) {
+    const id = item_id(result.item);
+    if (id === null || !known.has(id)) {
+      notes.push({
+        subject: `results[${String(index)}]`,
+        reason: `names ${JSON.stringify(result.item)}, which is no item of the contract, so it was left out`,
+      });
+    } else if (by_item.has(id)) {
+      notes.push({ subject: id, reason: 'a second result for the item was left out: an item gets one, the first' });
+    } else {
+      by_item.set(id, settle_result(id, result, notes));
+    }
+  }
+  const results = items.map((item): ItemResult => {
+    const given = by_item.get(item.id);
+    if (given !== undefined) return given;
+    notes.push({ subject: item.id, reason: 'the verifier gave no result for the item, so it stands as cannot_verify' });
+    return { item: item.id, status: 'cannot_verify', saw: 'The verifier gave no result for this item.' };
+  });
+  const checked = parse_report({ results, findings: settle_findings(reported.findings, notes) });
+  if (!checked.ok) return checked;
+  return { ok: true, value: { report: checked.value, notes } };
+}
+
+export type VerifierDeps = Omit<CopyOptions, 'prefix'> & {
+  /** The run's engine for the critic's provider. A `claude_cli` seat's own
+   * engine is derived from it for the session and disposed after. */
+  engine: Engine;
+  config: ResolvedConfig;
+  on_chunk: (chunk: StreamChunk) => void;
+  /** volley's own environment: where it runs, its auth mode, its seat URLs.
+   * The seat's commands get it less every seat's key. `process.env` unless a
+   * caller or a test says otherwise. */
+  env?: Record<string, string | undefined>;
+  /** Derives a `claude_cli` seat's sandboxed engine; `verifier_sandbox_engine`
+   * unless a test stands in for it. */
+  sandbox_engine?: (engine: Engine, options: VerifierSandboxOptions) => Engine;
+  /** One `bash` call's limit on a tool-loop provider; the reproduction
+   * check's unless a test says. */
+  bash_timeout_ms?: number;
+};
+
+export type VerifierInput = {
+  /** What the build is for, in the caller's words. */
+  goal: string;
+  /** The contract's items, each of which gets one result. */
+  items: readonly ContractItem[];
+};
+
+/** What the seat's session came to: its report as the harness holds it, what
+ * the harness changed in it, and the call's result, for the caller to record
+ * its usage, cost and timing. */
+export type VerifierOutcome = Settled & { result: GenerateResult<ReportOutput> };
+
+/**
+ * Run the verifier's session over a throwaway copy of `deps.build_root` and
+ * settle its report against the contract. Refused, with no model call, when
+ * the contract holds no item or the copy can't be made; a seat that can't be
+ * contained is a config error, thrown before the copy is made
+ * (`refuse_uncontained_verifier`). A failure of the call itself propagates
+ * as the engine threw it, for the caller to report as its own phase, after
+ * the copy and the session's engine are gone.
+ */
+export async function run_verifier(
+  deps: VerifierDeps,
+  input: VerifierInput,
+  ctx: RunContext,
+): Promise<VerifierResult<VerifierOutcome>> {
+  const { config } = deps;
+  const env = deps.env ?? process.env;
+  const provider = config.critic_provider;
+  if (input.items.length === 0) {
+    return { ok: false, reason: 'the contract holds no item, so there is nothing to verify' };
+  }
+  refuse_uncontained_verifier(
+    provider,
+    !unguarded_builder({ allow_unsandboxed_builder: config.allow_unsandboxed_builder }, env),
+  );
+  // The cold-load guard every Ollama seat takes, on the critic's server.
+  if (provider === 'ollama') {
+    await prewarm_ollama_model(seat_base_url('ollama', config.critic_url, env), verifier_model(config), ctx.abort);
+  }
+  const ran = await with_build_copy(
+    {
+      build_root: deps.build_root,
+      linked_modules: deps.linked_modules,
+      keep_out: deps.keep_out,
+      prefix: COPY_PREFIX,
+      ...(deps.temp_root !== undefined ? { temp_root: deps.temp_root } : {}),
+    },
+    async (copy) => {
+      const derive = deps.sandbox_engine ?? verifier_sandbox_engine;
+      const sandboxed =
+        provider === 'claude_cli'
+          ? derive(deps.engine, { copy_root: copy.root, linked_modules: deps.linked_modules, env })
+          : null;
+      try {
+        const seat = make_verifier_step({
+          engine: sandboxed ?? deps.engine,
+          config,
+          copy_root: copy.root,
+          command_env: command_env(env),
+          on_chunk: deps.on_chunk,
+          ...(deps.bash_timeout_ms !== undefined ? { bash_timeout_ms: deps.bash_timeout_ms } : {}),
+        });
+        const prompt = compose_verifier_prompt({
+          goal: input.goal,
+          items: input.items,
+          inventory: workspace_inventory(copy.root),
+          left_out: copy.left_out,
+        });
+        return await ctx.call(seat, prompt);
+      } finally {
+        await sandboxed?.dispose();
+      }
+    },
+  );
+  if (!ran.ok) return { ok: false, reason: `the verifier's copy was refused: ${ran.reason}` };
+  const settled = settle_report(input.items, ran.value.content);
+  if (!settled.ok) return settled;
+  return { ok: true, value: { ...settled.value, result: ran.value } };
+}

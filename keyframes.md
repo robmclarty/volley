@@ -68,7 +68,7 @@ evidence, and nothing else: planning stays inside the builder's own autonomy.
   harness's tally, and the throwaway build copy every seat that runs the builder's code works in.
   - paths: src/build_copy.ts, src/contract/schema.ts, src/contract/index.ts, src/contract/run.ts,
     src/contract/prompt.ts, src/verifier/schema.ts, src/verifier/reproduce.ts,
-    src/verifier/index.ts
+    src/verifier/index.ts, src/verifier/run.ts, src/verifier/prompt.ts, src/verifier/tools.ts
 
 ## Constraints
 

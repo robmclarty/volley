@@ -54,7 +54,9 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { capture_baseline } from './changes.js';
 import {
+  claude_sandbox_refusal,
   format_version,
+  LINUX_SANDBOX_TOOLS,
   MIN_CLAUDE_READ_BLOCK,
   MIN_CLAUDE_WRITE_BLOCK,
   parse_claude_version,
@@ -206,6 +208,50 @@ function claude_version(env: Record<string, string | undefined>): string | null 
   );
   if (result.error !== undefined || result.status !== 0) return null;
   return result.stdout;
+}
+
+/** Which of `tools` the shell finds no command for on the current PATH. */
+function commands_missing(tools: ReadonlyArray<string>): string[] {
+  return tools.filter((tool) => {
+    const result = spawnSync('sh', ['-c', 'command -v "$1"', 'sh', tool], {
+      env: command_env(process.env),
+      stdio: 'ignore',
+    });
+    return result.error !== undefined || result.status !== 0;
+  });
+}
+
+/** What `verifier_sandbox_refusal` reads the machine through; each defaults
+ * to the real probe. */
+export type SandboxProbes = {
+  claude_version?: (env: Record<string, string | undefined>) => string | null;
+  commands_missing?: (tools: ReadonlyArray<string>) => string[];
+  platform?: NodeJS.Platform;
+};
+
+/**
+ * Why a `claude_cli` verifier can't run on this machine, or null when it
+ * can: the facts `claude_sandbox_refusal` judges, read here. A command that
+ * seats a verifier refuses on a reason before any model call (P1), since the
+ * seat has no other confinement on the host (D28 (verifier-claude-sandbox)
+ * in `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/`).
+ * A verifier on any other provider is held by volley's own container, so it
+ * is never refused here.
+ */
+export function verifier_sandbox_refusal(
+  critic_provider: CriticProvider,
+  env: Record<string, string | undefined>,
+  probes: SandboxProbes = {},
+): string | null {
+  if (critic_provider !== 'claude_cli') return null;
+  const platform = probes.platform ?? process.platform;
+  const printed = (probes.claude_version ?? claude_version)(env);
+  return claude_sandbox_refusal({
+    platform,
+    version: printed === null ? null : parse_claude_version(printed),
+    missing_tools:
+      platform === 'linux' ? (probes.commands_missing ?? commands_missing)(LINUX_SANDBOX_TOOLS) : [],
+  });
 }
 
 /** Name the Claude Code version a `claude_cli` seat runs on, and warn when it

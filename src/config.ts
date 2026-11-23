@@ -523,22 +523,60 @@ function resolve_tester_model(
   return env_value === undefined || env_value === '' ? critic_model : env_value;
 }
 
-/** The contract seat's model where one runs (`seated`): `--contract-model`
- * (`contract_model`), else none, and the seat takes the critic's (D7
- * (seats-ride-critic)). Where no contract seat runs, a model named for it is
- * refused rather than ignored. */
-export function resolve_contract_model(value: unknown, seated: boolean): string | undefined {
+/** A v4 seat's model flag: its name, its config field, and the seat as an
+ * error names it. */
+type SeatModelFlag = { flag: string; field: string; seat: string };
+
+/** A v4 seat's model where the seat runs (`seated`): the flag's value, else
+ * none, and the seat takes the critic's (D7 (seats-ride-critic)). Where the
+ * seat doesn't run, a model named for it is refused rather than ignored. */
+function resolve_seat_model(value: unknown, seated: boolean, named_by: SeatModelFlag): string | undefined {
   const named = typeof value === 'string' ? value.trim() : value;
   if (named === undefined || named === null || named === '') return undefined;
+  const flag = `${named_by.flag} (${named_by.field})`;
   if (typeof named !== 'string') {
-    throw config_error(`--contract-model (contract_model) must be a model name; got a ${typeof named}`);
+    throw config_error(`${flag} must be a model name; got a ${typeof named}`);
   }
   if (!seated) {
-    throw config_error(
-      '--contract-model (contract_model) applies only where a contract seat runs, and this command runs none',
-    );
+    throw config_error(`${flag} applies only where ${named_by.seat} runs, and this command runs none`);
   }
   return named;
+}
+
+/** The contract seat's model where one runs: `--contract-model`
+ * (`contract_model`), else none, and the seat takes the critic's. */
+export function resolve_contract_model(value: unknown, seated: boolean): string | undefined {
+  return resolve_seat_model(value, seated, {
+    flag: '--contract-model',
+    field: 'contract_model',
+    seat: 'a contract seat',
+  });
+}
+
+/** The verifier's model where one runs: `--verifier-model` (`verifier_model`),
+ * else none, and the seat takes the critic's. */
+export function resolve_verifier_model(value: unknown, seated: boolean): string | undefined {
+  return resolve_seat_model(value, seated, {
+    flag: '--verifier-model',
+    field: 'verifier_model',
+    seat: 'a verifier',
+  });
+}
+
+/** Refuse a verifier whose shell nothing holds, before any spend (P1). A
+ * verifier runs the builder's code, so on any provider but `claude_cli` it
+ * needs the containment a builder needs (keyframes C2 (contained-builder)):
+ * `guarded` says volley is inside its sandbox container, or the operator
+ * opted out. A `claude_cli` verifier is never refused here: it stays on the
+ * host under Claude Code's own sandbox (D28 (verifier-claude-sandbox)). */
+export function refuse_uncontained_verifier(critic_provider: CriticProvider, guarded: boolean): void {
+  if (critic_provider === 'claude_cli' || guarded) return;
+  throw config_error(
+    `a verifier on '${critic_provider}' runs the builder's code with a shell of its own, so it is ` +
+      `contained as a builder is: launch volley inside its sandbox container (VOLLEY_CONTAINED=1), or ` +
+      `pass --allow-unsandboxed-builder (VOLLEY_ALLOW_UNSANDBOXED_BUILDER=1). A claude_cli verifier ` +
+      `stays on the host, held by Claude Code's own sandbox.`,
+  );
 }
 
 /** Refuse a tester that can't do its job, or can't be contained, before any
@@ -990,6 +1028,8 @@ export function resolve_config(
   // Neither a run nor a critique seats a contract writer yet: `volley verify`
   // is the first command that does.
   const contract_model = resolve_contract_model(raw.contract_model, false);
+  // Nor a verifier.
+  const verifier_model = resolve_verifier_model(raw.verifier_model, false);
   // A critique refused it above, with the builder's settings.
   const critic_prefilter = resolve_critic_prefilter(raw.critic_prefilter);
   if (!critic_seated) refuse_misfit_critic_none(critique, check_resolved, tester, critic_prefilter);
@@ -1042,6 +1082,7 @@ export function resolve_config(
     tester,
     tester_model,
     ...(contract_model !== undefined ? { contract_model } : {}),
+    ...(verifier_model !== undefined ? { verifier_model } : {}),
     critic_prefilter,
     lean_seats,
     holdout,

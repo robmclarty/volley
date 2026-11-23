@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 8 — feat(verifier): the result schema and the reproduction check
+**Current step:** 9 — feat(verifier): the verifier seat, a shell in a throwaway copy
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -30,7 +30,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 5. refactor(workspace): one throwaway build copy for every seat
 - ☑ 6. feat(contract): the item schema, the keyframes form and the cap
 - ☑ 7. feat(contract): the contract seat reads the goal and the seed
-- ☐ 8. feat(verifier): the result schema and the reproduction check
+- ☑ 8. feat(verifier): the result schema and the reproduction check
 - ☐ 9. feat(verifier): the verifier seat, a shell in a throwaway copy
 - ☐ 10. feat(verdict): the harness tally and the evidence archive
 - ☐ 11. feat(cli): `volley verify`, the contract and verifier on a build
@@ -73,6 +73,10 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 > Capture is one line (`/plumbbob:park` composes it). Harvest happens only at the boundary.
 
 - [x] after v4 stage 1: try a gated outer loop that proposes small harness edits (arXiv 2611.22299) and accepts one only if the stage-1 driver shows no regression on a disjoint validation pool
+- [ ] a sandboxed claude_cli verifier's Bash can't read $HOME, so a toolchain installed there (nvm, pyenv, cargo, a pnpm store) won't run and its items come back cannot_verify: decide whether the verifier takes extra read paths
+- [ ] the reproduction check re-runs a claude_cli verifier's commands on the host with no sandbox, though the seat itself ran sandboxed: decide whether re-runs should be held the same way (same trust as the check today)
+- [ ] D39's --verify-provider, --verify-url and --verify-model are built by no step yet: steps 7 and 9 ride the critic's provider with --contract-model and --verifier-model only, so step 11 or 27 has to add them
+- [ ] one of two live verifier sessions on fascicle 0.19.2 listed only StructuredOutput in result.tool_calls though its report quoted code it must have read: check before step 10 archives tool calls as evidence
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -370,3 +374,49 @@ folder, so it rides the branch into the PR.)*
 
   - `--contract-model` is wired through `CliFlags`, `merge_flags`, `VolleyConfig` and `ResolvedConfig`, but no command declares it yet, because no command seats a contract writer until `volley verify`. Today `resolve_config` refuses `contract_model` by name in a run and in a critique rather than ignore it; step 11 passes `seated: true`. The resolved field is absent rather than null when unset, which departs from `tester_model`'s nullable form: it keeps every existing run's resolved config, and so its archived `config.json`, identical (C2 (baseline-holds)).
   - A `claude_cli` seat reads in its engine's session directory, and fascicle sets that per engine, not per call. So `make_contract_step` takes the engine it is given, and the caller must build that engine on the seed root. The non-CLI path is rooted at the seed by this step's own code and tested; the CLI path's directory is step 11's to wire and test.
+- 2026-11-23 — step 8 checkpointed · 08233f911 — feat(verifier): the result schema and the reproduction check (1 drift, 8m)
+
+  **Summary**: The verifier's report schema and the harness's reproduction check are built, the check is green and the proof's 25 tests pass. A `pass` or `fail` with no command is refused by name. Each `fail` (an item's or a finding's) runs in two fresh copies and is confirmed only when both exit non-zero. Exit 0, 126, 127, a timeout or a disagreeing second run refutes it, and the refutation goes in a log keyed by the command. A `fail` offered again with that command is dropped without a run. A `pass` runs once, and if it doesn't exit 0 it becomes `cannot_verify`. On Rob's word the three verifier files joined M8's paths in `keyframes.md` (D3 (map-follows-code)), after the permission layer refused the first try.
+
+  1. Each result has a `status` (what the harness's runs support) and a `claimed` (what the seat said).
+  2. The refuted log is keyed by the command alone, not by the item and the command.
+  3. Two cases the plan didn't name, and how I settled them.
+  4. The exports are cut down to what is used.
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/unit/verifier_sch…` · exit 0 · 1.7s
+  decisions    4 of 4 honored
+  constraints  8 of 8 honored
+  plumb        seam 5 · reach 0 · out 1 (keyframes.md)
+  diff         +782 -1 across 6 files
+               - keyframes.md +2 -1
+               - src/verifier/index.ts +10 -0
+               - src/verifier/reproduce.ts +260 -0
+               - src/verifier/schema.ts +108 -0
+               - test/unit/reproduce.test.ts +326 -0
+               - test/unit/verifier_schema.test.ts +76 -0
+  spent        8 min · 2 turns · 34s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Land step 8. The check is green with the map paths in, and `keyframes check --strict` passes with only the two over-budget warnings that were already there.
+
+  **1.** Each result has a `status` (what the harness's runs support) and a `claimed` (what the seat said).
+
+  A `pass` keeps its status only if it reproduced, and a `fail` only if it was confirmed. Anything else becomes `cannot_verify`, and its `check` says why: `refuted`, `dropped`, `unchecked` or `not_reproduced`. That way `status: 'fail'` always means a confirmed failure, which is what D8 (harness-tallies) lets send work back, and step 10's tally can read `status` alone. The spec says a refuted fail is "dropped". Here it stays in the results with its check, so the archive keeps the evidence.
+
+  **2.** The refuted log is keyed by the command alone, not by the item and the command.
+
+  A refuted command can't come back under another item's id or another finding's slug, which is the strict reading of "can't come back in a later round". The cost is that a command refuted in round 1 stays refuted even if the build regresses later. Step 30's regression re-run of `pass` commands covers that case. The log is passed in and returned, never changed in place, and repeats within one report are dropped too.
+
+  **3.** Two cases the plan didn't name, and how I settled them.
+
+  If no copy can be made, a `fail` is `unchecked`. It is neither confirmed nor refuted and is not logged, since its command never ran. A `pass` in the same position becomes `cannot_verify`. A command killed by a signal exits with no code, which is not 0, so it counts as a failure. The signal case has no test.
+
+  **4.** The exports are cut down to what is used.
+
+  The dead-code check flagged the zod schemas, the constants and the check types as unused exports. `index.ts` now exports `parse_report`, `reproduce_report`, `VerifierReport` and `ReproduceOptions`. Step 9 and step 10 can export more when they need it.

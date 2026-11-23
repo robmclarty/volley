@@ -167,6 +167,8 @@ export type VolleyConfig = {
   tester_model?: string;
   /** `--contract-model`: the contract seat's model, where one runs. */
   contract_model?: string;
+  /** `--verifier-model`: the verifier's model, where one runs. */
+  verifier_model?: string;
   /** `--critic-prefilter`: `model` or `model@effort`. */
   critic_prefilter?: string;
   lean_seats?: boolean;
@@ -274,6 +276,10 @@ export type ResolvedConfig = {
    * the critic's. It is absent rather than null so that a run with no
    * contract seat resolves to the config it always did. */
   contract_model?: string;
+  /** The verifier's model (`--verifier-model`); absent, the seat takes the
+   * critic's. Absent rather than null, as `contract_model` is, so that a run
+   * with no verifier resolves to the config it always did. */
+  verifier_model?: string;
   /** The critic prefilter (`--critic-prefilter`), or null, the default: after
    * a green check it judges first, under the critic's permission list. Its
    * rejection goes to the next build without the critic being called; its

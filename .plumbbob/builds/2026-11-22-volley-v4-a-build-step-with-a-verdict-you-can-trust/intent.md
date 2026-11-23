@@ -211,7 +211,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
    - like: `src/critic/run.ts`
    - proof: `pnpm exec vitest run test/unit/contract_prompt.test.ts test/integration/contract_seat.test.ts test/unit/claude_cli_permissions.test.ts` passes; the seat gets read-only tools on a checkout of the baseline, its prompt holds the goal and the caller's items and no path of the build, it returns schema-valid items, and it only fills gaps around items the caller gave
    - model: fable (the prompt decides whether items are observable outcomes)
-8. [ ] feat(verifier): the result schema and the reproduction check
+8. [x] feat(verifier): the result schema and the reproduction check
    - seam: `src/verifier/schema.ts`, `src/verifier/reproduce.ts`, `src/verifier/index.ts`, `test/unit/verifier_schema.test.ts`, `test/unit/reproduce.test.ts`
    - proof: `pnpm exec vitest run test/unit/verifier_schema.test.ts test/unit/reproduce.test.ts` passes; a `pass` or `fail` with no command is invalid, a `fail` whose command reproduces in a clean copy is confirmed, one that doesn't is refuted, a refuted finding offered again is dropped without a re-run, and a `pass` whose command doesn't exit 0 in a clean copy becomes `cannot_verify` (D33 (pass-reproduced)); the rule is D27 (exit-code-reproduction)
    - model: opus (the rule every later number rests on)
