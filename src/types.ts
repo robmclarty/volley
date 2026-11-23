@@ -74,6 +74,34 @@ export type Contract = {
   amendments: ContractAmendment[];
 };
 
+/** What the harness's tally makes of a round (`src/verdict.ts`), with no
+ * model call. `satisfied`: the gate is green, every hidden test that ran
+ * passed, every item's `pass` reproduced, and no confirmed failure is open.
+ * `satisfied_unverified`: the same, with at least one item at
+ * `cannot_verify`, which the run reports and doesn't refuse the build for.
+ * `failed`: a red gate or a confirmed failure. The statuses a run ends on
+ * past this one round come later. */
+export type VerdictStatus = 'satisfied' | 'satisfied_unverified' | 'failed';
+
+/** The part that raised a confirmed failure: a hidden test, the verifier on
+ * a contract item, a verifier finding beyond the contract, or a review lead
+ * the verifier turned into a reproduced `fail`. */
+export type FailureSource = 'hidden_test' | 'contract_item' | 'beyond_contract' | 'review_lead';
+
+/** One confirmed failure across a run's rounds: what raised it, what it was
+ * about (an item's id or a finding's slug), the command that showed it, the
+ * rounds it was first and last seen open, and whether it was gone at the
+ * end, that is, not open in the round the record was last folded with. */
+export type FailureRecord = {
+  key: string;
+  source: FailureSource;
+  subject: string;
+  command: string | null;
+  first_round: number;
+  last_round: number;
+  gone_at_end: boolean;
+};
+
 /** What the red check after the tester proves. `newly_red`: the baseline
  * check was green, or a checkride slot that passed then fails now, so the
  * tester's test is what failed. `baseline_red`: the gate was red before the

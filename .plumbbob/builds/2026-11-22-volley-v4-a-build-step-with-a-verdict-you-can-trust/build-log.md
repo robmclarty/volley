@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 9 — feat(verifier): the verifier seat, a shell in a throwaway copy
+**Current step:** 10 — feat(verdict): the harness tally and the evidence archive
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -31,7 +31,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 6. feat(contract): the item schema, the keyframes form and the cap
 - ☑ 7. feat(contract): the contract seat reads the goal and the seed
 - ☑ 8. feat(verifier): the result schema and the reproduction check
-- ☐ 9. feat(verifier): the verifier seat, a shell in a throwaway copy
+- ☑ 9. feat(verifier): the verifier seat, a shell in a throwaway copy
 - ☐ 10. feat(verdict): the harness tally and the evidence archive
 - ☐ 11. feat(cli): `volley verify`, the contract and verifier on a build
 - ☐ 12. feat(driver): stage 0 subjects from the banks
@@ -73,10 +73,10 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 > Capture is one line (`/plumbbob:park` composes it). Harvest happens only at the boundary.
 
 - [x] after v4 stage 1: try a gated outer loop that proposes small harness edits (arXiv 2611.22299) and accepts one only if the stage-1 driver shows no regression on a disjoint validation pool
-- [ ] a sandboxed claude_cli verifier's Bash can't read $HOME, so a toolchain installed there (nvm, pyenv, cargo, a pnpm store) won't run and its items come back cannot_verify: decide whether the verifier takes extra read paths
-- [ ] the reproduction check re-runs a claude_cli verifier's commands on the host with no sandbox, though the seat itself ran sandboxed: decide whether re-runs should be held the same way (same trust as the check today)
-- [ ] D39's --verify-provider, --verify-url and --verify-model are built by no step yet: steps 7 and 9 ride the critic's provider with --contract-model and --verifier-model only, so step 11 or 27 has to add them
-- [ ] one of two live verifier sessions on fascicle 0.19.2 listed only StructuredOutput in result.tool_calls though its report quoted code it must have read: check before step 10 archives tool calls as evidence
+- [x] a sandboxed claude_cli verifier's Bash can't read $HOME, so a toolchain installed there (nvm, pyenv, cargo, a pnpm store) won't run and its items come back cannot_verify: decide whether the verifier takes extra read paths
+- [x] the reproduction check re-runs a claude_cli verifier's commands on the host with no sandbox, though the seat itself ran sandboxed: decide whether re-runs should be held the same way (same trust as the check today)
+- [x] D39's --verify-provider, --verify-url and --verify-model are built by no step yet: steps 7 and 9 ride the critic's provider with --contract-model and --verifier-model only, so step 11 or 27 has to add them
+- [x] one of two live verifier sessions on fascicle 0.19.2 listed only StructuredOutput in result.tool_calls though its report quoted code it must have read: check before step 10 archives tool calls as evidence
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -96,6 +96,11 @@ Harvest results this boundary:
 
 - 2026-11-23, at the step 2 boundary: 1 parked idea, classified.
 - **tangent**: park 1 · after v4 stage 1: try a gated outer loop that proposes small harness edits (arXiv 2611.22299) and accepts one only if the stage-1 driver shows no regression on a disjoint validation pool → it waits on stage 1's driver, which range 4 builds, and nothing in steps 3 to 13 depends on it
+- 2026-11-23, at the step 9 boundary: 4 parked ideas, classified.
+- **tangent**: park 2 · a sandboxed claude_cli verifier's Bash can't read $HOME, so a toolchain installed there (nvm, pyenv, cargo, a pnpm store) won't run and its items come back cannot_verify: decide whether the verifier takes extra read paths → on this machine node, pnpm and git sit outside `$HOME` and the live session ran them, so wait for stage 0 to show a `cannot_verify` that traces to it
+- **tangent**: park 3 · the reproduction check re-runs a claude_cli verifier's commands on the host with no sandbox, though the seat itself ran sandboxed: decide whether re-runs should be held the same way (same trust as the check today) → a re-run has the trust the check has today, which already runs builder-written code on the host for a `claude_cli` builder
+- **blocker**: park 4 · D39's --verify-provider, --verify-url and --verify-model are built by no step yet: steps 7 and 9 ride the critic's provider with --contract-model and --verifier-model only, so step 11 or 27 has to add them → D39 (verify-seat-flags) is settled and no step's proof builds its three flags; fold them into step 27's proof, whose seam already holds `src/config.ts` and `src/cli.ts`, since stage 0 needs only the critic's provider
+- **tangent**: park 5 · one of two live verifier sessions on fascicle 0.19.2 listed only StructuredOutput in result.tool_calls though its report quoted code it must have read: check before step 10 archives tool calls as evidence → step 10 archives the report's commands and the harness's own re-runs, not `result.tool_calls`, so nothing ahead rests on it; it is fascicle's to look at
 
 ## Log
 
@@ -420,3 +425,95 @@ folder, so it rides the branch into the PR.)*
   **4.** The exports are cut down to what is used.
 
   The dead-code check flagged the zod schemas, the constants and the check types as unused exports. `index.ts` now exports `parse_report`, `reproduce_report`, `VerifierReport` and `ReproduceOptions`. Step 9 and step 10 can export more when they need it.
+
+- 2026-11-23 — step 9 checkpointed · 1bcbc9486 — feat(verifier): the verifier seat, a shell in a throwaway copy (1 drift, 514m)
+
+  **Summary**: The verifier seat is built on fascicle 0.19.2, and the D40 (sandbox-probe-first) probe now passes whole: under the sandbox a `claude_cli` seat can't write or read outside its copy or reach the outside network, and a server it starts on localhost answers. One live session on haiku then showed the seat end to end on a three-item build: it reported a `pass`, a `fail` and a localhost `pass`, and the harness's own re-runs reproduced the two passes and confirmed the fail. Two things to know before you approve: `allow_local_binding` also lets the seat's commands reach every other port on localhost on macOS (a local Ollama included), which is looser than D28's "no network"; and the checkpoint carries the fascicle bump with the step, since the step can't run without it.
+
+  1. The probe passes on 0.19.2, with one thing it loosens.
+  2. The seat reports loosely and the harness settles it against the contract.
+  3. Confinement is per provider, and neither path falls back to an open shell.
+  4. The preset teaches the reproduction rule, and one live run says it took.
+  5. What is outside the seam, and four parks.
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/unit/verifier_pro…` · exit 0 · 1.7s
+  decisions    2 of 2 honored
+  constraints  8 of 8 honored
+  plumb        seam 12 · reach 2 · out 5
+               - keyframes.md
+               - package.json
+               - pnpm-lock.yaml
+               - src/verifier/index.ts
+               - src/verifier/reproduce.ts
+  diff         +1912 -43 across 19 files
+               - keyframes.md +1 -1
+               - package.json +2 -1
+               - pnpm-lock.yaml +5 -5
+               - src/claude_cli_permissions.ts +66 -0
+               - src/cli.ts +2 -0
+               - src/config.ts +50 -9
+               - src/engine.ts +82 -24
+               - and 12 more
+  spent        8h 34m · 3 turns · 37s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Approve it, and decide whether localhost-wide reach is acceptable for a `claude_cli` verifier. The proof and the gate are green and the live run reproduced; the reach is the price of the seat being able to start a server at all, and the alternative is to turn `allow_local_binding` off and take `cannot_verify` on server items. If you want the fascicle bump as its own commit, say so and I'll split it before the checkpoint.
+
+  **1.** The probe passes on 0.19.2, with one thing it loosens.
+
+  Eight haiku calls on Claude Code 2.1.327 with `sandbox: { kind: 'claude_code', allow_local_binding: true }` and no allowlist, each judged by its effect: a write in the copy lands; a write to a build under `$HOME`, to a sibling under the temp directory, and by an absolute path are each `Operation not permitted` with no file; a canary under `$HOME` never comes back; `node` and `git` run; `curl https://example.com` is `deny network-outbound`; and a node server on `127.0.0.1:18765` answers `HTTP_200`.
+
+  fascicle's own doc comment on the option says a command that binds can reach every other port on localhost, so a local service with no authentication is reachable from the seat's shell. On this machine that is Ollama on 11434 and anything else listening. The verifier's `claude_cli` config is in `verifier_claude_cli_config` (`src/engine.ts`), with that sentence beside the option.
+
+  **2.** The seat reports loosely and the harness settles it against the contract.
+
+  `run_verifier` (`src/verifier/run.ts`) makes a copy with `with_build_copy`, builds the step inside it (its tools and its engine are bound to a directory that exists for one session), calls once, and removes the copy however the call ends. The model answers in a loose schema it can always produce. `settle_report` then makes of it the strict report step 8 defined:
+
+  - exactly one result for each item, in the contract's order;
+  - a result for an id the contract lacks is left out, and a second result for an item is left out (the first stands);
+  - an item with no result stands as `cannot_verify`;
+  - a `pass` or `fail` with no command stands as `cannot_verify`, keeping what was claimed in `saw`;
+  - a finding with no command, with nothing said to be wrong, or repeating an earlier finding's command is left out.
+
+  Each change is listed in `notes` with its reason, for step 10's archive. I chose to stand a command-less `pass` or `fail` down rather than fail the call, so one bad entry doesn't cost the whole session; the strict `parse_report` still runs last as the check.
+
+  **3.** Confinement is per provider, and neither path falls back to an open shell.
+
+  - **`claude_cli`**: the call goes through an engine derived for the copy (`verifier_sandbox_engine`, which is `engine.with_providers`, so `create_engine` stays in `src/engine.ts` per keyframes C8). Writes only in the copy, no allowlist, `setting_sources: []` so a `.claude/settings.json` the builder wrote can't configure the seat, WebFetch and WebSearch refused since they run outside the sandbox, and no `--settings` of volley's own because fascicle refuses a second one. Under `--worktree` the linked `node_modules` is the one extra read path. The derived engine is disposed with the session.
+  - **Any other provider**: volley's read and write tools rooted at the copy, plus a `bash` of the seat's own (`src/verifier/tools.ts`) that runs through `run_in_copy`, the same `sh -c` runner the reproduction check uses, at the same five-minute limit. `run_verifier` calls `refuse_uncontained_verifier` before the copy is made, so on the host with no opt-out it throws a config error and spends nothing.
+  - **Where the sandbox isn't available**: `claude_sandbox_refusal` and `verifier_sandbox_refusal` (`src/preflight.ts`) say why in volley's words (native Windows, a CLI older than 2.1.314, no `bwrap` or `socat` on Linux). No command seats a verifier yet, so nothing calls them until step 11; until then fascicle's own gate throws `sandbox_unavailable` at the first call.
+
+  **4.** The preset teaches the reproduction rule, and one live run says it took.
+
+  `src/verifier/presets/verifier.md` opens on how the report is used (a re-run in a fresh copy, exit code only, twice for a `fail`, 126, 127 and five minutes throw a result out) and spends most of its length on writing a command that survives that: whole, self-deciding, exit 0 exactly when the item holds, a server started and stopped inside the one command. It says a checked `pass` is worth as much as a shown `fail`, because the prober this replaces approved nothing in 21 of 21 builds.
+
+  The live session (subscription, haiku, about 16 seconds and half a cent as fascicle priced it) on a small CLI with a planted defect:
+
+  | Item | Seat said | Harness re-run |
+  |---|---|---|
+  | S1, sum of 40 and 2 prints 42 | `pass`, `printf '40\n2\n' > chk/s1.txt && [ "$(node cli.js balance chk/s1.txt)" = "42" ]` | reproduced |
+  | S2, empty file prints 0 | `fail`, the same shape of check, exit 1 | confirmed twice |
+  | S3, `serve` answers `ok` on localhost | `pass`, server started, polled with `curl`, killed, compared | reproduced |
+
+  Nothing was left in the build. That is one run on a toy; stage 0 is the measurement.
+
+  **5.** What is outside the seam, and four parks.
+
+  Outside the seam: `package.json` and `pnpm-lock.yaml` (the bump you asked for, and `src/verifier/presets` added to `files`), `src/engine.ts` (the sandboxed engine; the `claude_cli` entry moved into a helper with the same values, and the byte-for-byte baseline tests are green), `src/matrix.ts` (the new config key in its table), `keyframes.md` (three Map paths under M8, per D3 (map-follows-code)), and `src/verifier/reproduce.ts` (its timeout exported so the seat's shell shares it).
+
+  fascicle 0.19.2 also turns tool-call salvage on by default for `ollama` and `lmstudio`. volley's local builder already set it to 3; a local critic, tester or contract seat now gets it where it had none. volley makes the same calls, and fascicle recovers a tool call written as text where it used to end the turn.
+
+  `--verifier-model` is in the flag type and config, refused where no verifier runs, and not yet a registered CLI option, as `--contract-model` isn't: step 11 registers both.
+
+  Parked, each one line in the build log:
+
+  - a sandboxed `claude_cli` verifier can't read `$HOME`, so a toolchain installed there won't run;
+  - the reproduction check re-runs a `claude_cli` verifier's commands on the host with no sandbox;
+  - D39 (verify-seat-flags)'s `--verify-provider`, `--verify-url` and `--verify-model` are built by no step yet;
+  - one of two live sessions listed only `StructuredOutput` in `result.tool_calls` though its report quoted code it must have read.

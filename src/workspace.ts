@@ -16,6 +16,7 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { command_env } from './engine.js';
 import { sign_config } from './trust.js';
 import { check_error, config_error } from './types.js';
@@ -142,6 +143,23 @@ export function linked_modules_pathspec(root: string): string[] {
  * prior state under the same never-destroy naming. */
 export function backup_stamp(date: Date = new Date()): string {
   return date.toISOString().replace(/[:.]/g, '-');
+}
+
+/** Write `text` to `path` by rename: into a temporary name beside it, then
+ * renamed over it, so a reader sees the old file or the new one and never a
+ * half-written one (D14 (atomic-verdict-writes) in
+ * `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/`).
+ * The temporary name sits in the same directory, so the rename never crosses
+ * a filesystem. A write that fails leaves no temporary file behind. */
+export function write_atomic(path: string, text: string): void {
+  const temp = join(dirname(path), `.${basename(path)}.${String(process.pid)}.${randomBytes(4).toString('hex')}.tmp`);
+  try {
+    writeFileSync(temp, text);
+    renameSync(temp, path);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
 }
 
 /** Fresh-run initialization: rotate a stale state directory aside (a prior
