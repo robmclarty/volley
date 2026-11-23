@@ -1,4 +1,4 @@
-Researched 2026-11-22 · pnpm-lock.yaml c9f3780 · fascicle 0.17.7, checkride 0.14.0
+Researched 2026-11-23 · pnpm-lock.yaml 30dfabe · fascicle 0.19.2, checkride 0.25.0
 
 # Research: volley v4
 
@@ -32,6 +32,18 @@ not break" below comes from reading changelogs and source, not from a gate run. 
 - Harbor's README confirms Terminal-Bench 2.0 runs locally in Docker with `harbor run --dataset terminal-bench@2.0 --agent claude-code`. It does not document a custom-agent interface.
   - source: https://github.com/harbor-framework/harbor
   - changes: step 18 opens by reading `harbor run --help` and Harbor's agent docs, and records what it finds before any adapter code
+- fascicle 0.19.2 (installed and pinned; step 2 landed 0.19.1) adds `allow_local_binding` to the `claude_code` sandbox: on macOS the sandbox otherwise stops every command from binding a port, so a `claude_cli` verifier can't start the product's server and talk to it. A command that binds can reach every other port on localhost too; outbound hosts stay held to `network_allowlist`. Linux and WSL2 need nothing.
+  - source: `node_modules/fascicle/CHANGELOG.md:3-9`
+  - changes: an Open question, Q37 (verifier-local-binding). D40 (sandbox-probe-first) checked that localhost is reachable, not that a command may bind there, and stage 0's builds are all CLIs, so nothing has failed on it yet
+- fascicle 0.19.2 turns tool-call salvage on by default for `ollama` and `lmstudio` (`tool_call_repair_attempts` 3): a call written into a local model's text that names a tool and validates now runs the tool instead of ending the loop.
+  - source: `node_modules/fascicle/CHANGELOG.md:11-13`
+  - changes: nothing in the plan; stage 1's local-builder numbers are on salvage-on, so a finding from before 0.19.2 (the v3 local-builder results) is not a like-for-like baseline, which step 21's finding should say
+- checkride's python pack (0.15 and later) runs ruff (`lint`), mypy or basedpyright (`types`) and pytest (`test`) from the project's own environment when `uv.lock` lists them, each detected by its own config or its `pyproject.toml` table, with `detected_by` naming what it found; a pytest run that collects no tests exits 5 and fails the check.
+  - source: `node_modules/checkride/CHANGELOG.md:2399-2416, 1760`
+  - changes: step 43 (D49 (fair-gate)) builds a task's gate from `detected_by`, so only the tools the repo itself configures run; a gate that narrows pytest to a subset must not select zero tests, or the developers' fix fails it
+- checkride builds as a standalone binary (`pnpm build:sea`) that gates a Go, Rust or Python repo with no Node installed.
+  - source: `node_modules/checkride/CHANGELOG.md:466-476`
+  - changes: step 43 can put that one binary in a SWE-rebench task's image instead of a Node toolchain, which keeps the image's own environment as the task's authors built it
 
 ## Codebase
 

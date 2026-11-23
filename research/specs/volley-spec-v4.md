@@ -41,7 +41,7 @@ Each requirement in this spec traces to one of these.
 
 | # | Finding | Evidence |
 |---|---|---|
-| E1 | A verifier that runs the software beats one that reads it | Anthropic's evaluator drives the app with Playwright [I1]. OpenAI: repo access plus execution gives "a stronger reviewer, catching more critical issues and raising fewer false alarms" [I4]. Factory has a black-box user-testing validator [I8]. Cognition names "running the app, clicking through flows" as its gap [I7]. On DevAI, agreement with humans rose from 65.0% to 90.4% as the judge gained tools to gather evidence [A9]. volley: the prober, a reviewer with a shell, got V1's leak repaired in 5 of 5 counted fixes; the read-only critics never did. |
+| E1 | A verifier that runs the software beats one that reads it | Anthropic's evaluator drives the app with Playwright [I1]. OpenAI: repo access plus execution gives "a stronger reviewer, catching more critical issues and raising fewer false alarms" [I4]. Factory has a black-box user-testing validator [I8]. Cognition names "running the app, clicking through flows" as its gap [I7]. On DevAI, agreement with humans rose from 65.0% to 90.4% as the judge gained tools to gather evidence [A9]. volley: the prober, a reviewer with a shell, got V1's leak repaired in 5 of 5 counted fixes; the read-only critics never did. AgentRun, by its own account: a read-only shell took its cheap reviewer from wrong 70% of the time to 7% [I11]. |
 | E2 | A reviewer's "no" is unreliable until it is executable | LLM reviewers rejected correct code 26% to 88% of the time, more when asked to explain and fix. Believing a rejection only when its proposed fix changed behaviour on tests cut that from 54.8% to 16.3% on HumanEval [A5]. Best precision on SWR-Bench was 16.9% [A10]. Greptile: 79% of review comments were nits, and an LLM's severity rating of its own output was "nearly random" [I10]. |
 | E3 | Acceptance is fixed as checkable items before the build | Sprint contracts, 27 criteria for one sprint, each with a hard threshold [I1]. Factory's validation contract, written before features "so the plan can't bias it" [I8]. get-shit-done's `must_haves`, spec-kit's requirement ids, BMAD's Given/When/Then [O1]. DevAI's 365 requirements over 55 tasks [A9]. |
 | E4 | Tests come from a separate context, are seen to fail, and are locked | An independent test writer raised test accuracy from 61.0% to 87.8% on HumanEval [A3]. Tests written after seeing code encode the code [A14]. A prompt rule got tests-first in 4 of 10 features; a hook got 9 of 10 [P4]. Agents edit tests or special-case them: GPT-5 cheated on 76% of one impossible variant; read-only tests stop edits but not special-casing; hidden tests stop nearly all of it [A7]. |
@@ -120,6 +120,11 @@ and tries each contract item. [E1]
 - **It may add findings beyond the contract,** on the same terms: a reproducing command, or
   nothing.
 - **Nothing it writes survives.** The copy is thrown away. Only the harness writes to the run.
+- **A known limit: a process can outlive its command.** A command's process group is killed when
+  it exits or runs past its time, so a backgrounded server goes with it. A process that starts a
+  session of its own (`setsid`) does not: probed on 2026-11-23, one outlived `run_in_copy`. In the
+  sandbox it ends with the run's container. Outside it, on the all-Claude path, nothing stops it.
+  The cost cap counts model spend only, never what such a process uses.
 
 ### 5. Review
 
@@ -283,6 +288,9 @@ Each range ends at a stop for Rob.
 - Property-based test generation.
 - Ensembles, best-of-N builders, lanes and `volley optimize`.
 - Any measure of maintainability.
+- Workflows learned from repeated runs, as AgentRun compiles them [I11]. They make a repeated
+  task cheaper, which isn't volley's problem, and AgentRun accepts one when it agrees with the
+  agent's own past answers, so it can keep the agent's mistakes.
 
 ## Open questions
 
@@ -330,6 +338,10 @@ Tags: A academic, I industry, O open-source code, P practitioner, M methodology.
 - **[I9]** StrongDM software factory. https://factory.strongdm.ai/ and
   https://simonwillison.net/2026/Feb/7/software-factory/
 - **[I10]** Greptile, Make LLMs shut up. https://greptile.com/blog/make-llms-shut-up
+- **[I11]** AgentRun, code-review case study and README, read on 2026-11-23. Vendor-reported, on
+  its own repo, graded by a Claude model.
+  https://github.com/Parcha-ai/agentrun/blob/main/docs/case-studies/code-review.md and
+  https://news.ycombinator.com/item?id=50471650
 - **[O1]** Source read on 2026-11-22: obra/superpowers, bmad-code-org/BMAD-METHOD,
   anthropics/claude-plugins-official, openai/codex, gsd-build/get-shit-done, github/spec-kit,
   gastownhall/gastown.

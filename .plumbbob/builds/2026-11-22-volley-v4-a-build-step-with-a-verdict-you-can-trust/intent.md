@@ -167,6 +167,12 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 - **D45 (no-answer-leaks)**: every benchmark adapter hands over a seed with one commit, no remotes and no reflog, and the runner's container reaches only the model endpoints the stage names; a source whose tasks can't run without open network runs with it open and the finding marks its numbers as exposed, *because* agents on repo benchmarks copy the real fix from git history and pull-request data (arXiv 2611.22299, Table II); settles Q29 (answer-leaks)
 - **D46 (first-green-hidden)**: each time the gate goes green the run records how many hidden tests passed of how many ran, the summary and `--json` show the first of those counts, and the analysis prints the first-green hidden pass rate per arm, *because* the visible tests are all green by then, so a low hidden count is the sign of code shaped to the tests it saw; settles Q30 (hidden-gap)
 - **D47 (failure-source)**: each confirmed failure records which part raised it (a hidden test, the verifier on a contract item, a verifier finding beyond the contract, or a review lead) and whether it was gone at the end, the analysis prints fixed failures by source over arm-three runs, and a part with no credit after stage 2 gets its own arm in stage 3, *because* three arms can't say which part earned a win and an arm per part needs far more than 540 task-runs; settles Q31 (part-credit)
+- **D48 (real-repo-bank)**: stage 0 gains a real-repo half: about 50 SWE-rebench tasks, each with the developers' fix as known-good and up to three agent patches from the published OpenHands trajectories, labelled by the task's hidden tests, an agent patch known-good only when the full developer suite passes too, *because* reckon and volley's own tasks are Claude-made and Claude-graded and their mutants are not the mistakes agents make; settles Q32 (real-repo-bank)
+- **D49 (fair-gate)**: a benchmark repo's gate is checkride's language pack running the repo's own pinned tools and existing tests, with no `struct`, `dead` or `dupes` and none of the task's hidden tests, and a config is accepted only when the seed and the developers' fix are both green under it, else the task is dropped with the reason, *because* a gate the project never passed turns its own fix red and measures the gate, as the macOS TMPDIR did on V1; settles Q33 (fair-gate)
+- **D50 (gate-share)**: on stage 1's development split, arm two runs once on the bare repo tests and once on the calibrated gate, and the finding reports the difference, *because* part of a result on a foreign repo may be checkride's richer output rather than the verifier; settles Q34 (gate-share)
+- **D51 (miss-split)**: a stage 0 finding splits each known-bad miss into contract coverage and the verifier's accuracy on covered items, by mapping the build's failing holdout cases to contract items with no model call, *because* a contract that never asked and a verifier that judged wrongly need different fixes, and no seat sees the holdout this way; settles Q35 (miss-split)
+- **D52 (stage0-trim)**: stage 0's sonnet arm finishes the V2 bank and the 51 mutants, the rest of the V1 bank and the haiku arm are held by this ruling, and haiku runs on the real-repo bank instead, *because* the V1 misses read as a coverage limit after 64 pairs and the real-repo bank is the better use of the meter; narrows D35 (stage0-budget); settles Q36 (stage0-remainder)
+- **D53 (verifier-lan-only)**: on macOS a `claude_cli` verifier's sandbox sets `allow_local_binding`, so its commands may start the product's server and reach localhost, and its `network_allowlist` holds the hosts of the run's own seat URLs (the mac mini's Ollama) plus any named with `--verifier-allow-host`, each refused unless it is a LAN address (a private or link-local IP, or a `.local` name), and no other host, *because* a verifier must run a web product to try it and Rob's model server is on his LAN, while the internet stays out of reach; amends D28 (verifier-claude-sandbox)'s no-network rule; settles Q37 (verifier-local-binding)
 
 ## Constraints
 
@@ -235,7 +241,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - like: `../gauntlet/driver/lib/vt_replay.mjs`
     - proof: `cd ../gauntlet/driver && node --test test/s0_subjects.test.mjs` passes; a bank entry, a replay subject and a mutant patch each become a build directory with its seed revision, its goal and a known-good or known-bad label taken from the holdout score on record, the known-good set includes the calibration builds of D34 (calibration-known-good), and an entry whose patch won't apply is listed as held
     - model: opus (three banks, each stored differently)
-13. [ ] feat(driver): stage 0 run and report over `volley verify`
+13. [x] feat(driver): stage 0 run and report over `volley verify`
     - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
     - gauntlet: `driver/lib/s0_run.mjs`, `driver/lib/s0_report.mjs`, `driver/cli.mjs`, `driver/support/stub_volley.mjs`, `driver/test/s0_run.test.mjs`, `driver/README.md`
     - like: `../gauntlet/driver/lib/vt_replay.mjs`
@@ -243,7 +249,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - model: opus (resumable process control)
 14. [ ] docs(research): stage 0's calibration result and label sheet
     - seam: `research/v4-stage0-finding.md`, `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - proof: `node ../gauntlet/driver/cli.mjs s0 report --check` passes; over the run Rob launched (D36 (rob-launches-long-runs)), every stage 0 pair has a result or a recorded hold, and the finding states per arm the known-good count, the confirmed-fail rate on known-bad builds, the rate on known-good builds, the cost per verify pass, 30 transcripts sorted into failure kinds, and where the 40-row label sheet is
+    - proof: `node ../gauntlet/driver/cli.mjs s0 report --check` passes; over the run Rob launched (D36 (rob-launches-long-runs)), every stage 0 pair has a result or a recorded hold, and the finding states per arm the known-good count, the confirmed-fail rate on known-bad builds, the rate on known-good builds, the cost per verify pass, 30 transcripts sorted into failure kinds, and where the 40-row label sheet is, and splits each known-bad miss into contract coverage and covered-item accuracy per arm (D51 (miss-split))
     - model: opus (reading 30 transcripts into failure kinds)
 15. [ ] feat(driver): the experiment plan, arms by tasks by runs
     - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
@@ -376,8 +382,37 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `README.md`, `CHANGELOG.md`, `package.json`
     - proof: `pnpm check` passes; the README's opening says what volley is after keyframes' new Intent, How it works covers the six parts, the four statuses and `volley verify`, each of the three callers has its section, the limits are stated, and the CHANGELOG says what changed and why; the version is left for D24 (version-at-last-stop)
     - model: opus (truthful docs, limits included)
+43. [ ] feat(driver): a calibrated checkride gate for a benchmark task
+    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - gauntlet: `driver/lib/bench_gate.mjs`, `driver/test/bench_gate.test.mjs`, `driver/README.md`
+    - like: `../gauntlet/driver/lib/s0_subjects.mjs`
+    - proof: `cd ../gauntlet/driver && node --test test/bench_gate.test.mjs` passes; for a task, a `checkride.config.json` is written from checkride's language pack, the repo's own pinned tools and its existing test command, with no `struct`, `dead` or `dupes` and none of the task's hidden tests, accepted only when the seed and the developers' fix are both green under it apart from the hidden tests, and a task whose config fails is listed as dropped with the reason (D49 (fair-gate))
+    - model: opus (a gate that must not decide the result)
+44. [ ] feat(driver): stage 0's real-repo subjects from SWE-rebench
+    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - gauntlet: `driver/lib/s0_rebench.mjs`, `driver/stage0.config.json`, `driver/test/s0_rebench.test.mjs`, `driver/README.md`
+    - like: `../gauntlet/driver/lib/s0_subjects.mjs`
+    - proof: `cd ../gauntlet/driver && node --test test/s0_rebench.test.mjs` passes; on a stub dataset, a task's developers' fix and its agent patches from the published trajectories become stage 0 subjects with a one-commit seed (D45 (no-answer-leaks)), the issue as the goal and step 43's calibrated gate, each known-bad when a hidden test fails, known-good when every hidden test and the full developer suite pass, and held otherwise (D48 (real-repo-bank)); a fixed seed draws the tasks, and nothing of the hidden tests is in a subject's directory (keyframes C12)
+    - model: opus (real repos, real labels, no answer in reach)
+45. [ ] docs(research): stage 0's real-repo result
+    - seam: `research/v4-stage0-finding.md`, `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - proof: `node ../gauntlet/driver/cli.mjs s0 report --check` passes; over the real-repo run Rob launched (D36 (rob-launches-long-runs)), every pair has a result or a recorded hold, and the finding adds per arm the known-good count, the confirmed-fail rate on known-bad and on known-good builds, contract coverage and covered-item accuracy (D51 (miss-split)), and where its own 40-row label sheet is
+    - model: opus (reading real-repo transcripts into failure kinds)
+46. [ ] feat(driver): stage 0 pairs held by a ruling
+    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
+    - gauntlet: `driver/lib/s0_run.mjs`, `driver/lib/s0_report.mjs`, `driver/stage0.config.json`, `driver/test/s0_run.test.mjs`
+    - like: `../gauntlet/driver/lib/s0_run.mjs`
+    - proof: `cd ../gauntlet/driver && node --test test/s0_run.test.mjs` passes; a config `holds` list, by arm and bank with the ruling's reason, marks pairs as held: `s0 run` skips them, the report counts them as holds and `--check` accepts them, and the shipped config holds the haiku arm and the rest of the V1 bank under D52 (stage0-trim)
+    - model: sonnet (a filter and a count)
+47. [ ] feat(verifier): localhost and named LAN hosts under the macOS sandbox
+    - seam: `src/engine.ts`, `src/verifier/run.ts`, `src/config.ts`, `src/cli.ts`, `src/types.ts`, `src/preflight.ts`, `README.md`, `test/unit/config.test.ts`, `test/integration/verifier_seat.test.ts`
+    - like: `test/integration/verifier_seat.test.ts`
+    - proof: `pnpm exec vitest run test/integration/verifier_seat.test.ts test/unit/config.test.ts` passes; on macOS a `claude_cli` verifier's sandbox sets `allow_local_binding` and on Linux it doesn't, its `network_allowlist` holds the seat URLs' hosts and each `--verifier-allow-host`, a host that is not a LAN address is refused by name with exit 5, a run's builder call is unchanged (C2 (baseline-holds)), the live probe of D40 (sandbox-probe-first) adds a command that binds a port and reaches it, and the README names what the setting opens (D53 (verifier-lan-only))
+    - model: opus (the verifier's confinement, widened on purpose)
 
 ## Build order
+
+46, 14, 15, 16, 17, 18, 19, 43, 44, 47, 20, 21, 45, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42
 
 ## Build ranges
 
@@ -391,7 +426,7 @@ Drive it as nine runs. The spec's five ranges are cut where a call falls inside 
 3. `/plumbbob:build 14`, **stop:** at step 14's pause, label the 40 stage 0 results real or not, then apply the stop rule: if confirmed failures aren't mostly real, or known-bad builds mostly pass, or known-good builds draw confirmed failures, stop and rethink before ranges 6 to 9
    - model: opus
    - note: these builds are Claude-made and Claude-graded, so the result shows only that the mechanism runs
-4. `/plumbbob:build 15-20`, **stop:** launch stage 1 on the mac mini, two or three nights with a local builder and no Claude spend
+4. `/plumbbob:build 15-19,43-44,47,20`, **stop:** launch stage 1 on the mac mini, two or three nights with a local builder and no Claude spend, and the real-repo stage 0 run (D48 (real-repo-bank))
    - model: opus
    - note: the spec's range 2, all in the gauntlet. Before each night check `ollama ps` for another tenant's lease, and keep qwen3.6 out of any seat that returns a schema
 5. `/plumbbob:build 21`, **stop:** at step 21's pause, pick the task source from stage 1's table: the one where a single builder lands between 30% and 70% with the lowest wall-clock; if none does, change the builder model before the source
@@ -408,6 +443,12 @@ Drive it as nine runs. The spec's five ranges are cut where a call falls inside 
 9. `/plumbbob:build 38-42`, **stop:** review the three inputs and the ledger on one real run each, then rule on the version (D24 (version-at-last-stop)), the merge and the release
    - model: opus
    - note: the spec's range 5. Stage 4 starts here and has no end date
+10. `/plumbbob:build 46-46`, **stop:** relaunch stage 0's sonnet arm on the V2 bank and the 51 mutants under D52 (stage0-trim) and let it finish; it spends the subscription, so it is Rob's to start
+   - model: sonnet
+   - note: added 2026-11-23 at range 2's stop; it runs before range 3
+11. `/plumbbob:build 45`, **stop:** at step 45's pause, label its 40 real-repo results real or not, then apply range 3's stop rule to the real-repo builds before ranges 6 to 9
+   - model: opus
+   - note: added 2026-11-23 at range 2's stop; it runs after range 5
 
 ## Open questions
 
@@ -511,6 +552,24 @@ Q29 to Q31 came out of reading arXiv 2611.22299 in full on 2026-11-22 (`/plumbbo
 - **Q31 (part-credit)**: If the full run wins, which part earned it?, *resolved:* 2026-11-22, no new arm: each confirmed failure records the part that raised it, and a part with no credit gets an arm in stage 3; settled as D47 (failure-source)
   - *plain:* Stage 2's three arms can show the full run beats a retry, and can't show whether the tests, the verifier or the review did it, so a part that adds only cost would stay. An arm per part would need far more than 540 task-runs to show a gap.
   - *lean:* No new arm: each confirmed failure records which part raised it (a hidden test, the verifier on a contract item, a verifier finding beyond the contract, or a review lead) and whether it was gone at the end. Step 10's evidence files carry the source, steps 25 and 29 set it, and step 20 prints fixed failures by source over arm-three runs. A part with no credit after stage 2 gets its own arm in stage 3.
+- **Q32 (real-repo-bank)**: Does stage 0 get a real-repo half from SWE-rebench before range 6?, *resolved:* 2026-11-23, yes: about 50 SWE-rebench tasks, the developers' fix and up to three published agent patches each, labelled by the hidden tests, as steps 43 to 45 and a bare range 10 before range 6; settled as D48 (real-repo-bank)
+  - *plain:* Every stage 0 build so far is Claude-made and Claude-graded on reckon and volley's own tasks, so it shows only that the mechanism runs, and the reckon mutants are one-line injections, not the mistakes agents make. SWE-rebench tasks carry maintainers' hidden tests, pre-built images, and published agent trajectories whose final patches are real known-good and known-bad builds.
+  - *lean:* Yes: about 50 SWE-rebench tasks, each with the developers' fix as known-good and up to three agent patches from the published OpenHands trajectories, labelled by the task's hidden tests, with an agent patch counted known-good only when the full developer suite also passes. New steps 43 to 45, built in range 4 beside step 19's adapter and tabulated at a bare range 10 before range 6.
+- **Q33 (fair-gate)**: How is a foreign repo given a checkride gate that stays fair?, *resolved:* 2026-11-23, checkride's language pack on the repo's own tools and existing tests, no struct, dead or dupes, accepted only when the seed and the developers' fix are green under it; step 43; settled as D49 (fair-gate)
+  - *plain:* volley works through checkride, so a benchmark repo needs one, but a gate the project never passed turns the developers' own fix red and measures the gate, as the macOS TMPDIR did for V1. The task's hidden tests are its holdout and must never be in the gate.
+  - *lean:* checkride's language pack running only the repo's own pinned tools and its existing test suite, no `struct`, `dead` or `dupes`, and the task's hidden tests left out. A generated config is accepted only when the seed and the developers' fix are both green under it apart from the hidden tests; a task whose config fails is dropped with the reason. This is new step 43, which step 19's SWE-rebench adapter uses.
+- **Q34 (gate-share)**: Does stage 1 measure how much of a result is the checkride gate?, *resolved:* 2026-11-23, no new arm: arm two on the development split runs once on the bare tests and once on the calibrated gate, and the stage 1 finding reports the difference; settled as D50 (gate-share)
+  - *plain:* If volley does well on foreign repos, part of that may be checkride's richer gate output rather than the verifier, and nothing in the plan separates the two.
+  - *lean:* No new arm: on the development split only, arm two runs once on the bare repo tests and once on the calibrated checkride gate, and the stage 1 finding reports the difference beside the pick table.
+- **Q35 (miss-split)**: Does stage 0's finding split each miss into coverage and accuracy?, *resolved:* 2026-11-23, yes: step 14 maps each known-bad build's failing holdout cases to the contract items, with no model call, and reports coverage and covered-item accuracy per arm; settled as D51 (miss-split)
+  - *plain:* A known-bad build that passes can mean the contract never asked about its defect, or that the verifier judged an item wrongly, and these need different fixes. On V1 most misses look like the first: its holdout tests flag interactions (`--git`, `--worktree`, `--fail-on-gate-edit`) the goal states only as one rule.
+  - *lean:* Yes: step 14 maps each known-bad build's failing holdout cases to the contract items that cover them, with no model call, and reports coverage and verifier accuracy on covered items as two numbers per arm. No seat sees the holdout for this, so keyframes C12 holds.
+- **Q36 (stage0-remainder)**: Does stage 0's reckon and V1 run finish as D35 planned it?, *resolved:* 2026-11-23, finish the V2 bank and the 51 mutants on sonnet, hold the rest of the V1 bank and the haiku arm by this ruling, and run haiku on the real-repo bank; settled as D52 (stage0-trim)
+  - *plain:* After 64 of 168 sonnet pairs, known-good builds draw no confirmed failure and the V1 bank draws almost none, which reads as a contract-coverage limit, not a verifier one. The rest is about 104 sonnet pairs and the haiku arm's 60.
+  - *lean:* Finish the V2 bank (30) and the 51 mutants on sonnet, skip the rest of the V1 bank and the haiku arm, and record both as held by this ruling; haiku runs on the real-repo bank instead, if Q32 holds. This narrows D35 (stage0-budget), so it needs Rob's word.
+- **Q37 (verifier-local-binding)**: Should a `claude_cli` verifier's sandbox let commands bind localhost?, *resolved:* 2026-11-23, yes, on macOS only, and its commands may reach named hosts on Rob's LAN (the mac mini's Ollama) and nowhere else; settled as D53 (verifier-lan-only)
+  - *plain:* On macOS, fascicle's `claude_code` sandbox stops every command from binding a port, so a `claude_cli` verifier can't start a web product to try it, and fascicle 0.19.2 adds `allow_local_binding` for exactly that. Turning it on also lets the verifier's commands reach every other port on localhost, such as a local Ollama, while outbound hosts stay held. Stage 0's builds are all CLIs, so nothing has needed it; SWE-rebench's real repos may.
+  - *lean:* Yes, on macOS only, as a new step in range 4 before the real-repo stage 0 run: the verifier's sandbox sets `allow_local_binding`, the D40 probe adds "a command can bind and reach a port", and the README names what the setting opens.
 
 ## Verdicts
 

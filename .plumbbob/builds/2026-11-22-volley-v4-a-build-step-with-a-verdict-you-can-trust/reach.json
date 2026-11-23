@@ -1,5 +1,5 @@
 {
-  "atis": "0.0.0",
+  "atis": "0.2.0",
   "steps": {
     "1": {
       "schema_version": 1,
@@ -7175,6 +7175,19 @@
       "muted": [
         "import: atis reads no imports from .json files, so package.json has no import reach",
         "import: atis reads no imports from .md files, so 2 named files have no import reach"
+      ]
+    },
+    "46": {
+      "schema_version": 1,
+      "kind": "atis.reach",
+      "head": "dfbd4cafeacf21a85789bfa7499ab4b034674354",
+      "paths": [
+        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
+      ],
+      "new": [],
+      "reach": [],
+      "muted": [
+        "import: atis reads no imports from .md files, so .plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md has no import reach"
       ]
     }
   }

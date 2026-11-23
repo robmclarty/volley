@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 13 — feat(driver): stage 0 run and report over `volley verify`
+**Current step:** 46 — feat(driver): stage 0 pairs held by a ruling
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -35,7 +35,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 10. feat(verdict): the harness tally and the evidence archive
 - ☑ 11. feat(cli): `volley verify`, the contract and verifier on a build
 - ☑ 12. feat(driver): stage 0 subjects from the banks
-- ☐ 13. feat(driver): stage 0 run and report over `volley verify`
+- ☑ 13. feat(driver): stage 0 run and report over `volley verify`
 - ☐ 14. docs(research): stage 0's calibration result and label sheet
 - ☐ 15. feat(driver): the experiment plan, arms by tasks by runs
 - ☐ 16. feat(driver): arms one and two, a single builder and a retry
@@ -65,6 +65,11 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☐ 40. feat(acp): the full run from Zed, the verdict as the turn's summary
 - ☐ 41. feat(ledger): the real-use ledger and `volley ledger mark`
 - ☐ 42. docs(readme): v4 in the README and the CHANGELOG
+- ☐ 43. feat(driver): a calibrated checkride gate for a benchmark task
+- ☐ 44. feat(driver): stage 0's real-repo subjects from SWE-rebench
+- ☐ 45. docs(research): stage 0's real-repo result
+- ☐ 46. feat(driver): stage 0 pairs held by a ruling
+- ☐ 47. feat(verifier): localhost and named LAN hosts under the macOS sandbox
 
 ## Park list
 
@@ -565,3 +570,70 @@ folder, so it rides the branch into the PR.)*
 
 - 2026-11-23 — step 11 checkpointed · cc7749c7c — feat(cli): `volley verify`, the contract and verifier on a build (1 drift, 12m)
 - 2026-11-23 — step 12 checkpointed · c844d11ed — feat(driver): stage 0 subjects from the banks (18m)
+- 2026-11-23 — step 13 checkpointed · dfbd4cafe — feat(driver): stage 0 run and report over `volley verify` (11m)
+- 2026-11-23 — range 2 of 11's stop recorded — launch stage 0 from the gauntlet under D35 (stage0-budget) and let it finish; the run spends the subscription and takes about a day, so it is Rob's to start
+
+  **Summary**: Range 2 built stage 0 end to end: the two dependency bumps, `--critic none`, the shared throwaway build copy, the contract seat, the verifier seat with the harness's reproduction check, the tally and its archive, and `volley verify`, which runs the contract seat once over a checkout of `--baseline` and the verifier once over the build, with no builder. In the gauntlet, `s0 subjects` turns the banks into 168 build directories (16 known-good, 152 known-bad, none held at source), and `s0 run` and `s0 report` run and tally D35's 288 pairs. Every proof passed, and the volley gate and the driver's 343 tests are green. Two things need doing before the launch. First, `s0 run` runs `node dist/cli.js`, and volley's check doesn't rebuild `dist/`, so run `pnpm build` in volley first. Second, the `local` arm is refused until it names a command that runs volley inside its sandbox container (keyframes C2), so for now the run takes `--arms sonnet,haiku`.
+
+  1. Step 11 landed a hair off: one test file outside its seam
+  2. `volley verify` requires `--baseline` unless `--contract` is given
+  3. Each task's contract is drafted once and reused
+  4. The subjects overlap a little, and the report states its counts
+
+  **Readout**:
+
+  ```text
+  steps        12 of 12 landed
+               - 2 50cdea2 · 3 81b932e · 4 cdfa33c · 5 819482c · 6 3d13ad2
+               - 7 377d811 · 8 08233f9 · 9 1bcbc94 · 10 76403d0 · 11 cc7749c
+               - 12 c844d11 · 13 dfbd4ca
+  check        green: 1 of 1 checks, 12 landings
+  proof        met
+  decisions    9 of 9 honored
+  constraints  8 of 8 honored
+  seam         strayed: 16 paths outside 5 steps' seams
+               - step 5: checkride.config.json and 3 others
+               - step 7: keyframes.md and 4 others
+               - step 8: keyframes.md
+               - step 9: keyframes.md and 4 others
+               - step 11: test/unit/exit_codes.test.ts
+  diff         +7236 -388 across 54 files
+               - README.md +60 -3
+               - checkride.config.json +1 -1
+               - keyframes.md +12 -6
+               - package.json +6 -4
+               - pnpm-lock.yaml +35 -21
+               - pnpm-workspace.yaml +4 -3
+               - src/acp_progress.ts +2 -0
+               - and 47 more
+  spent        12h 4m · green first run at every landing · 6 drift warnings · 1 plan edit
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Launch stage 0 on sonnet and haiku now, and run the local arm once it has a contained command. Building the subjects first exports the seeds and installs the V1 and V2 builds offline, and every command below is resumable:
+
+  ```sh
+  pnpm build
+  node ../gauntlet/driver/cli.mjs s0 subjects
+  node ../gauntlet/driver/cli.mjs s0 run --arms sonnet,haiku
+  node ../gauntlet/driver/cli.mjs s0 report
+  ```
+
+  No park is open, so nothing needs settling. Range 3 starts once `s0 report --check` passes.
+
+  **1.** Step 11 landed a hair off: one test file outside its seam
+
+  The proof names `test/unit/exit_codes.test.ts` but the seam doesn't, so the checkpoint flagged it as a stray. It holds the new cases: a contract seat or verifier failure exits 6, and a failed tally exits 2. The step also touched `src/preflight.ts`, `src/summary.ts`, `src/claude_cli_permissions.ts` and `src/acp_progress.ts`, all inside its computed reach. They now treat any mode but `run` as having no builder, so a run is unchanged (C2 (baseline-holds); the baseline and local-builder tests stayed green).
+
+  **2.** `volley verify` requires `--baseline` unless `--contract` is given
+
+  `volley critique` defaults its baseline to HEAD. A verify can't do that safely: on a committed build, HEAD is the build, and the contract seat would then read the implementation, which D5 (contract-from-baseline) forbids. So a verify with neither flag is refused with exit 5. `--allow-unsandboxed-builder` stays accepted because it is the opt-out that holds a verifier off `claude_cli`. `--critic` and `--criteria` are refused by name, since a verify judges by its contract. `--json` prints the run summary with the verdict as its `verify` block, and nothing else goes to stdout (keyframes C5).
+
+  **3.** Each task's contract is drafted once and reused
+
+  `s0 run` drafts a task's contract on that task's first sonnet pair, keeps it as `contracts/<task>.md`, and passes it to every later pair of the task with `--contract`. That way all builds of one task are judged against the same items. A haiku or local pair waits until its task has a contract. Pairs run one at a time under the 900-second cap. A failed pair is retried once on a later launch and then held. A STOP file ends the run between pairs; `s0 stop` writes one, and so do the rate-limit guard and three errors in a row.
+
+  **4.** The subjects overlap a little, and the report states its counts
+
+  Twelve of the replay subjects are mutants that the mutant bank also holds. Some of the four good replay subjects may be the same builds as calibration iterations. Every subject is still tried, and the report gives each rate beside the count it comes from (D34 (calibration-known-good)). The label sheet is blind: each row shows its subject's neutral id, the verdict and the evidence path, and the label and bank go to `label-key.json`. The gauntlet commits are 5016840 (step 12) and 2bb267a (step 13), recorded in `gauntlet-commits.md`.
