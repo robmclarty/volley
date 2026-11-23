@@ -95,7 +95,7 @@
     "@types/node": "24.19.2",
     "@types/turndown": "5.0.6",
     "ai-sdk-ollama": "4.3.0",
-    "checkride": "0.14.0",
+    "checkride": "0.25.0",
     "fallow": "3.33.1",
     "oxlint": "1.88.0",
     "oxlint-tsgolint": "7.0.2004",

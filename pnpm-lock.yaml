@@ -61,8 +61,8 @@ importers:
         specifier: 4.3.0
         version: 4.3.0(ai@7.0.140(zod@4.4.3))(zod@4.4.3)
       checkride:
-        specifier: 0.14.0
-        version: 0.14.0
+        specifier: 0.25.0
+        version: 0.25.0
       fallow:
         specifier: 3.33.1
         version: 3.33.1
@@ -1046,10 +1046,21 @@ packages:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
     engines: {node: '>=18'}
 
-  checkride@0.14.0:
-    resolution: {integrity: sha512-Vd9Nx1zJMFUUicHZ0DFfXtPfP0TSHUQYVwr6YYNt+L6e4ha0rMGoO2IV26rzlRVZlZhEHi1GYFjNi0xgExtQsw==}
+  checkride@0.25.0:
+    resolution: {integrity: sha512-wE0cHg13lKtI7zMoZgWOQXrUnlYZHSGzVExnlwuoWbOYj4OtuDfQVL29t0AKtOR5RIpwPbvlDB8rev6Xk7p43g==}
     engines: {node: '>=22.18.0', pnpm: '>=9.0.0'}
     hasBin: true
+    peerDependencies:
+      ajv: ^8.0.0
+      jsonc-parser: ^3.0.0
+      yaml: ^2.0.0
+    peerDependenciesMeta:
+      ajv:
+        optional: true
+      jsonc-parser:
+        optional: true
+      yaml:
+        optional: true
 
   css-select@7.0.0:
     resolution: {integrity: sha512-snmjEVXy+1LnwXdxhYvTMj1d9tOh4HxkA1YmoayVBeeyR2C14Pum7fcxJIm4SswYspVy866eYNwlH6xC3/VH5g==}
@@ -2092,7 +2103,7 @@ snapshots:
 
   chai@6.3.0: {}
 
-  checkride@0.14.0: {}
+  checkride@0.25.0: {}
 
   css-select@7.0.0:
     dependencies:

@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 2 — chore(deps): fascicle 0.19.1
+**Current step:** 3 — chore(deps): checkride 0.25.0
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -24,7 +24,7 @@ line above. Only ONE step is in flight; a step is done only after a checkpoint:
 check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 
 - ☑ 1. docs(keyframes): v4 intent and constraints, for approval
-- ☐ 2. chore(deps): fascicle 0.19.1
+- ☑ 2. chore(deps): fascicle 0.19.1
 - ☐ 3. chore(deps): checkride 0.25.0
 - ☐ 4. feat(loop): `--critic none`, a builder gated by the check alone
 - ☐ 5. refactor(workspace): one throwaway build copy for every seat
@@ -72,7 +72,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 > go straight back to the step. Acting the instant an idea arrives is the disease.
 > Capture is one line (`/plumbbob:park` composes it). Harvest happens only at the boundary.
 
-- [ ] after v4 stage 1: try a gated outer loop that proposes small harness edits (arXiv 2611.22299) and accepts one only if the stage-1 driver shows no regression on a disjoint validation pool
+- [x] after v4 stage 1: try a gated outer loop that proposes small harness edits (arXiv 2611.22299) and accepts one only if the stage-1 driver shows no regression on a disjoint validation pool
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -90,7 +90,8 @@ from sprawling across branches.
 
 Harvest results this boundary:
 
-- (none yet)
+- 2026-11-23, at the step 2 boundary: 1 parked idea, classified.
+- **tangent**: park 1 · after v4 stage 1: try a gated outer loop that proposes small harness edits (arXiv 2611.22299) and accepts one only if the stage-1 driver shows no regression on a disjoint validation pool → it waits on stage 1's driver, which range 4 builds, and nothing in steps 3 to 13 depends on it
 
 ## Log
 
@@ -166,3 +167,37 @@ folder, so it rides the branch into the PR.)*
   Today's `--tester` writes a failing test into the build root, so C1 (only-the-builder-changes-the-build) names it as the exception until it is retired; step 34 should drop that sentence.
 
   **3.** P4 is P4 (no-model-preference); old slugs stay in research/
+
+- 2026-11-23 — step 2 checkpointed · 50cdea2cc — chore(deps): fascicle 0.19.1 (1 plan edit, 6m)
+
+  **Summary**: fascicle is on 0.19.1 (exact pin, lockfile updated) and the full gate is green with no change under `src/`. At Rob's direction the proof lines for steps 2 and 3 in `intent.md` now grep `'fascicle[ @]0\.19\.1'` and `'checkride[ @]0\.25\.0'`, since pnpm 11 prints `name@version`; step 2's proof now passes.
+
+  1. The bump moved one line and the lockfile, and the gate stayed green
+  2. The proof lines were fixed in intent.md at Rob's direction
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm ls fascicle --depth 0 | grep -qE 'fasc…` · exit 0 · 0.4s
+  decisions    1 of 1 honored
+  constraints  8 of 8 honored
+  plumb        seam 2 · reach 0 · out 0
+  plan         edited during the step: intent.md +2 -2
+  diff         +10 -7 across 2 files
+               - package.json +1 -1
+               - pnpm-lock.yaml +9 -6
+  spent        6 min · 2 turns · 44s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (plan edited)
+
+  **Recommendation**: Approve to land step 2. The proof passes and the gate is green; step 3 will run on the fixed proof line.
+
+  **1.** The bump moved one line and the lockfile, and the gate stayed green
+
+  `pnpm add fascicle@0.19.1 --save-exact` changed `package.json` from 0.17.7 to 0.19.1 and updated `pnpm-lock.yaml`. `plumbbob check` passed 8 of 10 slots (docs and spell are disabled in `checkride.config.json`). `git diff -- src/` is empty, so D1 (upgrade-first) holds.
+
+  **2.** The proof lines were fixed in intent.md at Rob's direction
+
+  pnpm 11.1.2 prints `└── fascicle@0.19.1`, which the old `grep -q 'fascicle 0.19.1'` never matched. Both step 2's and step 3's proofs now use `grep -qE` with `[ @]`, which accepts either form. `plumbbob export` still refuses on 21 findings about future steps' seam paths that don't exist yet (for example step 39's `src/contract/run.ts`); that refusal predates this edit and `check` stays green.

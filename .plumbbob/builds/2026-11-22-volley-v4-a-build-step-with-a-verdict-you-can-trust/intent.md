@@ -185,7 +185,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
    - seam: `keyframes.md`
    - proof: `pnpm exec keyframes check --strict` passes; the Intent, P4, C1, C2, C4 and C12 read as the table above says and every held-by still resolves
    - model: opus (wording Rob will hold the project to)
-2. [ ] chore(deps): fascicle 0.19.1
+2. [x] chore(deps): fascicle 0.19.1
    - seam: `package.json`, `pnpm-lock.yaml`
    - proof: `pnpm ls fascicle --depth 0 | grep -qE 'fascicle[ @]0\.19\.1'` passes; the bump landed behind a green gate with no change under `src/`
    - model: sonnet (a version bump behind the gate)
