@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 1 — docs(keyframes): v4 intent and constraints, for approval
+**Current step:** 2 — chore(deps): fascicle 0.19.1
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -23,7 +23,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 line above. Only ONE step is in flight; a step is done only after a checkpoint:
 check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 
-- ☐ 1. docs(keyframes): v4 intent and constraints, for approval
+- ☑ 1. docs(keyframes): v4 intent and constraints, for approval
 - ☐ 2. chore(deps): fascicle 0.19.1
 - ☐ 3. chore(deps): checkride 0.25.0
 - ☐ 4. feat(loop): `--critic none`, a builder gated by the check alone
@@ -71,6 +71,8 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 > Mid-step, every new problem / idea / "ooh what if" lands HERE, untouched, and you
 > go straight back to the step. Acting the instant an idea arrives is the disease.
 > Capture is one line (`/plumbbob:park` composes it). Harvest happens only at the boundary.
+
+- [ ] after v4 stage 1: try a gated outer loop that proposes small harness edits (arXiv 2611.22299) and accepts one only if the stage-1 driver shows no regression on a disjoint validation pool
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -128,3 +130,39 @@ folder, so it rides the branch into the PR.)*
   (repeat-restarts) reorders the spec's stop rules. Each is recorded with its reason, and the spec
   file itself is unchanged. If the spec should say the same, that is an edit to
   `research/specs/volley-spec-v4.md` outside this plan.
+
+- 2026-11-23 — step 1 checkpointed · 64b0f549b — docs(keyframes): v4 intent and constraints, for approval (1 plan edit, 83m)
+
+  **Summary**: keyframes.md now reads as the plan's table says, with one change Rob approved at the pause: the run's hidden tests fold into C12 (hidden-holdout) instead of a new C13, because keyframes caps a plan at 12 constraints. `keyframes check --strict` passes with no findings, 1976 of 2000 words.
+
+  1. C13 folded into C12, and the plan's citations follow it
+  2. C1 carries a carve-out for today's `--tester`
+  3. P4 is P4 (no-model-preference); old slugs stay in research/
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec keyframes check --strict` · exit 0 · 0.8s
+  decisions    2 of 2 honored
+  constraints  8 of 8 honored
+  plumb        seam 1 · reach 0 · out 0
+  plan         edited during the step: intent.md +5 -6
+  diff         +33 -24 across 1 file
+               - keyframes.md +33 -24
+  spent        83 min · 3 turns · 43s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (plan edited)
+
+  **Recommendation**: Land it and run range 2. The wording is approved and the strict check is green.
+
+  **1.** C13 folded into C12, and the plan's citations follow it
+
+  C12 (hidden-holdout) now also says a run's own hidden tests gate the verdict and the builder learns only which item failed, with `review` added to its held-by. In intent.md the table row, the plan's C4 (nothing-hidden-leaks), step 1's proof, range 1's stop and step 25's proof (which now moves C12's `review` held-by to its test) name C12. The spec's appendix copy keeps the original C13 wording.
+
+  **2.** C1 carries a carve-out for today's `--tester`
+
+  Today's `--tester` writes a failing test into the build root, so C1 (only-the-builder-changes-the-build) names it as the exception until it is retired; step 34 should drop that sentence.
+
+  **3.** P4 is P4 (no-model-preference); old slugs stay in research/

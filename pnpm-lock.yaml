@@ -21,8 +21,8 @@ importers:
         specifier: 7.1.0
         version: 7.1.0
       fascicle:
-        specifier: 0.17.7
-        version: 0.17.7(@agentclientprotocol/sdk@1.8.0(zod@4.4.3))(ai-sdk-ollama@4.3.0(ai@7.0.140(zod@4.4.3))(zod@4.4.3))(ai@7.0.140(zod@4.4.3))(zod@4.4.3)
+        specifier: 0.19.1
+        version: 0.19.1(@agentclientprotocol/sdk@1.8.0(zod@4.4.3))(ai-sdk-ollama@4.3.0(ai@7.0.140(zod@4.4.3))(zod@4.4.3))(ai@7.0.140(zod@4.4.3))(zod@4.4.3)
       ipaddr.js:
         specifier: 2.5.0
         version: 2.5.0
@@ -1152,12 +1152,13 @@ packages:
     engines: {node: '>=22'}
     hasBin: true
 
-  fascicle@0.17.7:
-    resolution: {integrity: sha512-VjGh85TU0Ey1Q2dMD/jSIc9ksrlyGsnHuHSWkD+sFEKY9CzFrUU5cpZfByr6ZqlbUCzOPCzZ5nOq1cHWE3f0DA==}
+  fascicle@0.19.1:
+    resolution: {integrity: sha512-5nJ5BoC8Sv9vp9OVd0R0GY3NLqXcdsoemokG4xZcOp1hCQx+h3tsvin/ghxxB3NmvglP3cDgkD5IX9sEOHlnUA==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     peerDependencies:
-      '@agentclientprotocol/sdk': ^1.8.0
+      '@a2a-js/sdk': ^1.3.0
+      '@agentclientprotocol/sdk': ^1.8.0 || ^2.0.0
       '@ai-sdk/amazon-bedrock': ^5.0.0
       '@ai-sdk/anthropic': ^4.0.0
       '@ai-sdk/google': ^4.0.0
@@ -1172,6 +1173,8 @@ packages:
       ai-sdk-ollama: ^4.0.0
       zod: ^4.2.0
     peerDependenciesMeta:
+      '@a2a-js/sdk':
+        optional: true
       '@agentclientprotocol/sdk':
         optional: true
       '@ai-sdk/amazon-bedrock':
@@ -2211,7 +2214,7 @@ snapshots:
       '@fallow-cli/win32-x64-msvc': 3.33.1
       fallow-type-aware: 3.33.1
 
-  fascicle@0.17.7(@agentclientprotocol/sdk@1.8.0(zod@4.4.3))(ai-sdk-ollama@4.3.0(ai@7.0.140(zod@4.4.3))(zod@4.4.3))(ai@7.0.140(zod@4.4.3))(zod@4.4.3):
+  fascicle@0.19.1(@agentclientprotocol/sdk@1.8.0(zod@4.4.3))(ai-sdk-ollama@4.3.0(ai@7.0.140(zod@4.4.3))(zod@4.4.3))(ai@7.0.140(zod@4.4.3))(zod@4.4.3):
     optionalDependencies:
       '@agentclientprotocol/sdk': 1.8.0(zod@4.4.3)
       ai: 7.0.140(zod@4.4.3)

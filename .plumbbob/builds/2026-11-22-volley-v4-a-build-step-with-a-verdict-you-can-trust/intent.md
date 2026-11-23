@@ -164,6 +164,9 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 - **D42 (host-builder-sandboxed)**: under `--verify always` a `claude_cli` builder runs in the `claude_code` sandbox with the state root unreadable, provided the spike at range 6's stop shows it holds, and the baseline arm's call is untouched, *because* that builder has `Read(/**)` and an open shell on the host; settles Q26 (hidden-on-host), and a failed spike reopens it
 - **D43 (keep-sha-record)**: D16 (cross-repo-record) stands, and reverting a gauntlet step also takes a `git revert` of its recorded SHA in the gauntlet, which the step's summary says, *because* `plumbbob revert` resets this repo alone; settles Q27 (gauntlet-landing)
 - **D44 (share-rounds-down)**: the hidden share rounds down, with at least one test hidden once three or more are accepted, chosen by a seed recorded in the archive, *because* the choice must be repeatable on a resume; settles Q28 (share-rounding)
+- **D45 (no-answer-leaks)**: every benchmark adapter hands over a seed with one commit, no remotes and no reflog, and the runner's container reaches only the model endpoints the stage names; a source whose tasks can't run without open network runs with it open and the finding marks its numbers as exposed, *because* agents on repo benchmarks copy the real fix from git history and pull-request data (arXiv 2611.22299, Table II); settles Q29 (answer-leaks)
+- **D46 (first-green-hidden)**: each time the gate goes green the run records how many hidden tests passed of how many ran, the summary and `--json` show the first of those counts, and the analysis prints the first-green hidden pass rate per arm, *because* the visible tests are all green by then, so a low hidden count is the sign of code shaped to the tests it saw; settles Q30 (hidden-gap)
+- **D47 (failure-source)**: each confirmed failure records which part raised it (a hidden test, the verifier on a contract item, a verifier finding beyond the contract, or a review lead) and whether it was gone at the end, the analysis prints fixed failures by source over arm-three runs, and a part with no credit after stage 2 gets its own arm in stage 3, *because* three arms can't say which part earned a win and an arm per part needs far more than 540 task-runs; settles Q31 (part-credit)
 
 ## Constraints
 
@@ -178,17 +181,17 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 
 ## Steps
 
-1. [ ] docs(keyframes): v4 intent and constraints, for approval
+1. [x] docs(keyframes): v4 intent and constraints, for approval
    - seam: `keyframes.md`
    - proof: `pnpm exec keyframes check --strict` passes; the Intent, P4, C1, C2, C4 and C12 read as the table above says and every held-by still resolves
    - model: opus (wording Rob will hold the project to)
 2. [ ] chore(deps): fascicle 0.19.1
    - seam: `package.json`, `pnpm-lock.yaml`
-   - proof: `pnpm ls fascicle --depth 0 | grep -q 'fascicle 0.19.1'` passes; the bump landed behind a green gate with no change under `src/`
+   - proof: `pnpm ls fascicle --depth 0 | grep -qE 'fascicle[ @]0\.19\.1'` passes; the bump landed behind a green gate with no change under `src/`
    - model: sonnet (a version bump behind the gate)
 3. [ ] chore(deps): checkride 0.25.0
    - seam: `package.json`, `pnpm-lock.yaml`, `checkride.config.json`
-   - proof: `pnpm ls checkride --depth 0 | grep -q 'checkride 0.25.0'` passes; the gate ran green on 0.25.0 and the step's summary says whether `links` now skips `test/fixtures`
+   - proof: `pnpm ls checkride --depth 0 | grep -qE 'checkride[ @]0\.25\.0'` passes; the gate ran green on 0.25.0 and the step's summary says whether `links` now skips `test/fixtures`
    - model: sonnet (a version bump behind the gate)
 4. [ ] feat(loop): `--critic none`, a builder gated by the check alone
    - seam: `src/config.ts`, `src/cli.ts`, `src/flow.ts`, `src/phases.ts`, `src/loop_state.ts`, `src/types.ts`, `README.md`, `test/integration/baseline_arm.test.ts`
@@ -219,7 +222,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
    - model: fable (a new seat with a shell: its prompt and its confinement)
 10. [ ] feat(verdict): the harness tally and the evidence archive
     - seam: `src/verdict.ts`, `src/iteration.ts`, `src/workspace.ts`, `src/types.ts`, `keyframes.md`, `test/unit/verdict.test.ts`
-    - proof: `pnpm exec vitest run test/unit/verdict.test.ts` passes; item results plus the gate tally to `satisfied`, `satisfied_unverified` or `failed` with no model call, and the run folder holds `contract.md`, `verdict.json` and one evidence file per item, each written by rename
+    - proof: `pnpm exec vitest run test/unit/verdict.test.ts` passes; item results plus the gate tally to `satisfied`, `satisfied_unverified` or `failed` with no model call, and the run folder holds `contract.md`, `verdict.json` and one evidence file per item, each written by rename, and each confirmed failure's evidence names the part that raised it and whether it was gone at the end (D47 (failure-source))
     - model: sonnet (pure functions and file writes)
 11. [ ] feat(cli): `volley verify`, the contract and verifier on a build
     - seam: `src/cli.ts`, `src/config.ts`, `src/orchestrator.ts`, `src/flow.ts`, `src/types.ts`, `src/exit_codes.ts`, `src/index.ts`, `src/render/renderer.ts`, `README.md`, `test/integration/verify.test.ts`, `test/integration/verify_cli.test.ts`
@@ -258,24 +261,24 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
     - gauntlet: `driver/lib/xr_run.mjs`, `driver/lib/xr_container.mjs`, `driver/cli.mjs`, `driver/support/stub_docker.mjs`, `driver/test/xr_run.test.mjs`, `driver/README.md`
     - like: `../gauntlet/driver/lib/vt_replay.mjs`, `../gauntlet/driver/lib/vt_run.mjs`
-    - proof: `cd ../gauntlet/driver && node --test test/xr_run.test.mjs` passes; on stubs, each task-run starts its own container and removes it, runs go one at a time, a relaunch skips finished task-runs and retries an errored one at most twice, a wall cap kills and records a run, and a STOP file or a reached cap ends the stage between runs
+    - proof: `cd ../gauntlet/driver && node --test test/xr_run.test.mjs` passes; on stubs, each task-run starts its own container and removes it, runs go one at a time, a relaunch skips finished task-runs and retries an errored one at most twice, a wall cap kills and records a run, a STOP file or a reached cap ends the stage between runs, and the container is started with a network that reaches only the model endpoints the stage config names unless the source is marked as needing open network (D45 (no-answer-leaks))
     - model: opus (containers and unattended process control)
 18. [ ] feat(driver): the Terminal-Bench 2 adapter through Harbor
     - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
     - gauntlet: `driver/lib/bench.mjs`, `driver/lib/bench_tb2.mjs`, `driver/support/stub_harbor.mjs`, `driver/test/bench_tb2.test.mjs`, `driver/README.md`
-    - proof: `cd ../gauntlet/driver && node --test test/bench_tb2.test.mjs` passes; an adapter lists tasks, gives a task's goal and seed workspace, and grades a finished workspace with the task's own tests to pass or fail; the README records what `harbor run --help` and Harbor's agent docs say about running an agent that is not built in, read before any adapter code
+    - proof: `cd ../gauntlet/driver && node --test test/bench_tb2.test.mjs` passes; an adapter lists tasks, gives a task's goal and seed workspace, the seed holding one commit, no remotes and no reflog (D45 (no-answer-leaks)), and grades a finished workspace with the task's own tests to pass or fail; the README records what `harbor run --help` and Harbor's agent docs say about running an agent that is not built in, read before any adapter code
     - model: opus (an interface nobody has confirmed yet)
 19. [ ] feat(driver): SWE-rebench and NL2Repo-Bench adapters
     - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
     - gauntlet: `driver/lib/bench_swe_rebench.mjs`, `driver/lib/bench_nl2repo.mjs`, `driver/test/bench_sources.test.mjs`, `driver/README.md`
     - like: `../gauntlet/driver/lib/bench_tb2.mjs`
-    - proof: `cd ../gauntlet/driver && node --test test/bench_sources.test.mjs` passes; each source either meets the adapter interface on a stub or is recorded in the README as not runnable with the reason (no run-your-own-agent path, a licence, image size), which counts as that source's stage 1 result
+    - proof: `cd ../gauntlet/driver && node --test test/bench_sources.test.mjs` passes; each source either meets the adapter interface on a stub, one-commit seed included (D45 (no-answer-leaks)), or is recorded in the README as not runnable with the reason (no run-your-own-agent path, a licence, image size), which counts as that source's stage 1 result
     - model: opus (two unknown harnesses)
 20. [ ] feat(driver): paired analysis with a bootstrap interval
     - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
     - gauntlet: `driver/lib/xr_analyze.mjs`, `driver/cli.mjs`, `driver/test/xr_analyze.test.mjs`
     - like: `../gauntlet/driver/lib/analyze.mjs`
-    - proof: `cd ../gauntlet/driver && node --test test/xr_analyze.test.mjs` passes; per-task means and the difference between two arms come with a seeded bootstrap 95% interval over tasks, an interval spanning zero prints "inconclusive", the false-pass rate is satisfied verdicts the grader fails over all satisfied verdicts, cost per task prints beside both, and fewer than 50 task pairs prints no decision line
+    - proof: `cd ../gauntlet/driver && node --test test/xr_analyze.test.mjs` passes; per-task means and the difference between two arms come with a seeded bootstrap 95% interval over tasks, an interval spanning zero prints "inconclusive", the false-pass rate is satisfied verdicts the grader fails over all satisfied verdicts, cost per task prints beside both, the first-green hidden pass rate prints per arm where a result carries it (D46 (first-green-hidden)), fixed failures print by source over arm-three results (D47 (failure-source)), and fewer than 50 task pairs prints no decision line
     - model: opus (statistics that have to be right)
 21. [ ] docs(research): stage 1's trial of three sources and the pick table
     - seam: `research/v4-stage1-finding.md`, `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
@@ -298,7 +301,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 25. [ ] feat(tester): the hidden share, run at verdict time
     - seam: `src/hidden_tests.ts`, `src/phases.ts`, `src/flow.ts`, `src/config.ts`, `src/cli.ts`, `src/builder.ts`, `src/types.ts`, `keyframes.md`, `README.md`, `test/integration/hidden_tests.test.ts`
     - like: `test/integration/holdout.test.ts`
-    - proof: `pnpm exec vitest run test/integration/hidden_tests.test.ts test/integration/holdout.test.ts` passes and moves keyframes C12 (hidden-holdout)'s `review` held-by to this test; a third of accepted tests (`--hidden-share`, rounded as D44 (share-rounds-down) says) never enter the workspace, they run in a copy after the gate is green, a failing one puts only its item's id and text in the next builder's prompt, no call across the run holds a hidden test's path, body or output, under the sandbox they are kept as D30 (second-user-shell) says, and a `claude_cli` builder is held as D42 (host-builder-sandboxed) says
+    - proof: `pnpm exec vitest run test/integration/hidden_tests.test.ts test/integration/holdout.test.ts` passes and moves keyframes C12 (hidden-holdout)'s `review` held-by to this test; a third of accepted tests (`--hidden-share`, rounded as D44 (share-rounds-down) says) never enter the workspace, they run in a copy after the gate is green, a failing one puts only its item's id and text in the next builder's prompt, no call across the run holds a hidden test's path, body or output, the archive records at each green gate how many hidden tests passed of how many ran (D46 (first-green-hidden)), a failure a hidden test raised is marked with that source (D47 (failure-source)), under the sandbox they are kept as D30 (second-user-shell) says, and a `claude_cli` builder is held as D42 (host-builder-sandboxed) says
     - model: opus (a leak here voids every later number)
 26. [ ] feat(builder): flag a test that conflicts with the goal
     - seam: `src/builder.ts`, `src/phases.ts`, `src/loop_state.ts`, `src/types.ts`, `test/integration/test_conflict.test.ts`
@@ -316,7 +319,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - model: opus (a prompt that has to stay quiet)
 29. [ ] feat(verifier): leads go to the verifier, the rest to a ledger
     - seam: `src/ledger.ts`, `src/verifier/prompt.ts`, `src/phases.ts`, `src/flow.ts`, `src/iteration.ts`, `src/summary.ts`, `test/integration/leads.test.ts`
-    - proof: `pnpm exec vitest run test/integration/leads.test.ts` passes; the verifier's next pass is handed the open leads, a lead it turns into a reproduced `fail` blocks like any other, every other lead is written to the run's ledger and the summary, and a run whose only findings are ledger entries ends satisfied
+    - proof: `pnpm exec vitest run test/integration/leads.test.ts` passes; the verifier's next pass is handed the open leads, a lead it turns into a reproduced `fail` blocks like any other and is marked as raised by a review lead (D47 (failure-source)), every other lead is written to the run's ledger and the summary, and a run whose only findings are ledger entries ends satisfied
     - model: opus (the policy that keeps review from sending work back)
 30. [ ] feat(loop): narrow rounds, a regression re-run with no model call
     - seam: `src/phases.ts`, `src/flow.ts`, `src/verifier/prompt.ts`, `src/verifier/reproduce.ts`, `src/loop_state.ts`, `test/integration/narrow_rounds.test.ts`
@@ -332,7 +335,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - model: opus (the exit table under keyframes C6)
 33. [ ] feat(render): the verdict in the summary, `--json` and on stderr
     - seam: `src/summary.ts`, `src/render/format.ts`, `src/render/renderer.ts`, `src/types.ts`, `test/unit/summary.test.ts`, `test/unit/renderer.test.ts`
-    - proof: `pnpm exec vitest run test/unit/summary.test.ts test/unit/renderer.test.ts` passes; the summary lists every item with its result, the command and what it showed, the items that could not be checked, the refuted findings and the ledger, `--json` carries the same, and stderr ends on one line per item
+    - proof: `pnpm exec vitest run test/unit/summary.test.ts test/unit/renderer.test.ts` passes; the summary lists every item with its result, the command and what it showed, the items that could not be checked, the refuted findings, the ledger and the hidden tests passed of those run at the first green gate (D46 (first-green-hidden)), `--json` carries the same, and stderr ends on one line per item
     - model: sonnet (formatting from a settled shape)
 34. [ ] refactor(cli): retire `--tester` and `--critic-prefilter`
     - seam: `src/cli.ts`, `src/config.ts`, `src/flow.ts`, `src/phases.ts`, `src/loop_state.ts`, `src/critic/run.ts`, `src/claude_cli_permissions.ts`, `keyframes.md`, `README.md`, `CHANGELOG.md`, `test/integration/tester_seat.test.ts`, `test/integration/critic_prefilter.test.ts`
@@ -341,7 +344,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 35. [ ] feat(driver): arm three, the full run
     - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
     - gauntlet: `driver/lib/xr_arms.mjs`, `driver/support/stub_volley.mjs`, `driver/test/xr_arms.test.mjs`
-    - proof: `cd ../gauntlet/driver && node --test test/xr_arms.test.mjs` passes; arm three is `volley run --verify always` with the seat models the config names and the same limits as arms one and two, and its result file records the verdict status beside the grader's pass or fail
+    - proof: `cd ../gauntlet/driver && node --test test/xr_arms.test.mjs` passes; arm three is `volley run --verify always` with the seat models the config names and the same limits as arms one and two, and its result file records the verdict status beside the grader's pass or fail, with the first-green hidden count (D46 (first-green-hidden)) and each confirmed failure's source (D47 (failure-source))
     - model: sonnet (argv construction on a stub)
 36. [ ] feat(driver): a hard dollar cap for a stage
     - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
@@ -496,6 +499,18 @@ Q17 to Q28 came out of the refine pass of 2026-11-22, and Rob took each lean one
   - *lean:* Yes, keep D16, since one plan across both repos was the ask. Reverting such a step also takes a `git revert` of the recorded SHA in the gauntlet, and the step's summary says so.
 - **Q28 (share-rounding)**: How many tests are hidden when a third isn't a whole number?, *resolved:* 2026-11-22, round down, with at least one hidden once three or more are accepted, chosen by a recorded seed; settled as D44 (share-rounds-down)
   - *lean:* Round down, with at least one hidden once three or more are accepted, chosen by a seed recorded in the archive.
+
+Q29 to Q31 came out of reading arXiv 2611.22299 in full on 2026-11-22 (`/plumbbob:refine`), and Rob took each lean one by one.
+
+- **Q29 (answer-leaks)**: What keeps a benchmark task's answer out of the builder's reach?, *resolved:* 2026-11-22, one-commit seeds with no remotes or reflog, and a container that reaches only the stage's model endpoints; settled as D45 (no-answer-leaks)
+  - *plain:* On repo benchmarks, agents read `git log`, reflogs and pull-request data to copy the real fix, which would make every stage 1 and 2 pass rate too high in all three arms. Nothing in steps 17 to 19 strips git history or limits the network today.
+  - *lean:* Every adapter hands over a seed with one commit, no remotes and no reflog, and the runner's container reaches only the model endpoints the stage names. Step 18's adapter interface and step 19's adapters prove the first on a stub, and step 17's runner proves the second. A source whose tasks can't run without open network runs with it open, and the finding marks that source's numbers as exposed.
+- **Q30 (hidden-gap)**: Does a run report hidden test results beside visible ones?, *resolved:* 2026-11-22, yes: the hidden pass count at each green gate is recorded, shown and analysed; settled as D46 (first-green-hidden)
+  - *plain:* A build that passes the tests it saw and fails the ones it didn't is the sign of code shaped to the tests, and the hidden third gives that number on every run at no extra cost. The gate is the visible tests, so they are all green when the hidden ones run: the number that matters is how many hidden tests passed the first time the gate went green.
+  - *lean:* Yes: step 25 records, each time the gate goes green, how many hidden tests passed of how many ran. Step 33 shows the first of those counts in the summary and `--json`, step 35's result file carries it, and step 20's analysis prints the first-green hidden pass rate per arm where a result has it.
+- **Q31 (part-credit)**: If the full run wins, which part earned it?, *resolved:* 2026-11-22, no new arm: each confirmed failure records the part that raised it, and a part with no credit gets an arm in stage 3; settled as D47 (failure-source)
+  - *plain:* Stage 2's three arms can show the full run beats a retry, and can't show whether the tests, the verifier or the review did it, so a part that adds only cost would stay. An arm per part would need far more than 540 task-runs to show a gap.
+  - *lean:* No new arm: each confirmed failure records which part raised it (a hidden test, the verifier on a contract item, a verifier finding beyond the contract, or a review lead) and whether it was gone at the end. Step 10's evidence files carry the source, steps 25 and 29 set it, and step 20 prints fixed failures by source over arm-three runs. A part with no credit after stage 2 gets its own arm in stage 3.
 
 ## Verdicts
 
