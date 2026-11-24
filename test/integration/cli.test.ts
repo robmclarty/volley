@@ -268,6 +268,7 @@ describe('volley --help', () => {
       '--critic',
       '--tester',
       '--tester-model',
+      '--hidden-share',
       '--critic-prefilter',
       '--lean-seats',
       '--max-iterations',

@@ -386,6 +386,49 @@ tester. It measures, and never gates.
   (`kill -9`) stays in the temporary directory until the OS clears it. `volley
   critique`, `volley acp` and protocol mode refuse it.
 
+### Hidden tests under `--verify always`
+
+The full run (`--verify always`) keeps a share of its own red-first tests
+hidden, and unlike the holdout, they gate the run. `volley run` doesn't compose
+the full run yet, so what follows is the part already built, which the full run
+will use.
+
+- **Which.** A third of the tests the seed check accepted, unless
+  `--hidden-share <0..1>` says otherwise, rounded down, with one hidden once
+  three are accepted. A seed picks them, and `tests/hidden.json` in the run's
+  state directory records it with each hidden test's item, command and files
+  by hash, so the same seed hides the same tests again.
+- **Where.** Their files go to `tests/hidden/` in the run's state directory
+  and never into the workspace. The visible ones are placed and locked as
+  before.
+- **When.** After each build whose check passed, each hidden test runs alone
+  in a copy of the build root with its files written in, the check's
+  environment and no model call. The copies sit under the state root
+  (`.hidden-runs/`), not the temporary directory, and are removed after. Exit 0
+  passes. A failed one holds the run as a red check would.
+- **What the builder hears.** Only the failed items, each by its id and text,
+  in a `HIDDEN TESTS FAILED` section of the next prompt: never a hidden test's
+  path, body or output.
+- **What's recorded.** Each iteration's `summary.json` carries `hidden`
+  (`passed`, `total`, the failed items and each test's outcome) wherever the
+  hidden tests ran, and `failures`, each confirmed failure with the part that
+  raised it (`hidden_test`) and whether it was gone by then. Their output is
+  `iterations/NNN/hidden.json`.
+- **The builder's confinement.** A `claude_cli` builder under the full run runs
+  in Claude Code's own sandbox, with the state root in its `deny_read_paths`
+  and no network for its shell, so neither its shell nor its file tools can
+  read the hidden tests. Its call passes no `--settings` of its own, since the
+  sandbox's carries the same blocks. A `pnpm install` from a registry, or a
+  toolchain under `$HOME`, won't run in that shell.
+- **Refused for now (exit 5).** Inside the container, and with a builder off
+  `claude_cli` on the host, the full run is refused: neither shell is held away
+  from the state root yet. So is a run whose state root is inside the
+  workspace, or `--hidden-share` without `--verify always`.
+- **Limits.** The hidden tests run the builder's code with the reach the check
+  has, outside any sandbox, as the holdout does. Code written to copy what it
+  finds there to a place the next session reads would carry a hidden test to
+  the builder.
+
 ### The flow
 
 Under the hood the loop is one [fascicle](https://www.npmjs.com/package/fascicle)
@@ -395,8 +438,9 @@ branch that skips verification once the builder alone crosses the cost cap, the
 tester's baseline check, the [critic prefilter](#the-critic-prefilter) and the
 branch that skips the critic after it, the critic's retry-then-tool-less
 fallback on every provider but `claude_cli`, the
-[hidden holdout](#the-hidden-holdout) that scores each build, and the guard that
-decides when the loop stops.
+[hidden holdout](#the-hidden-holdout) that scores each build, the
+[hidden tests](#hidden-tests-under---verify-always) that run after a green gate,
+and the guard that decides when the loop stops.
 
 <!-- flow diagram: pnpm diagram -->
 ```text
@@ -436,11 +480,14 @@ volley                                            loop: one round per iteration,
 │  │                    │  └─ critic_tools        model call with read-only workspace tools
 │  │                    └─ pipe                   mark the verdict degraded
 │  │                       └─ critic_toolless     model call judging from the check output and a file list
+│  ├─ hide                                        branch: did this iteration build to a green gate, with hidden tests kept?
+│  │  ├─ then  hidden                             run the hidden tests in copies of the build root; a seat hears only a failed item
+│  │  └─ else  no_hidden                          no hidden test due this iteration
 │  ├─ score                                       branch: did this iteration build, with --holdout set?
 │  │  ├─ then  holdout                            run the hidden holdout in a copy of the build root and archive its output; no seat sees either
 │  │  └─ else  no_holdout                         nothing to score this iteration
 │  └─ record                                      archive the iteration and rewrite the run summary
-└─ guard  gate                                    stop on approval over a green check, the cost cap, a gate edit, or a green check before any build
+└─ guard  gate                                    stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, or a green check before any build
 ```
 
 `pnpm diagram` prints the same tree from a checkout. A test holds this copy and

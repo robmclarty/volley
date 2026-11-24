@@ -25,6 +25,11 @@
  * build. It is the plain single-builder arm keyframes C4 keeps for the
  * experiment.
  *
+ * Under `--verify always`, an iteration whose gate went green runs `hide`:
+ * the hidden share of the red-first tests, each in a copy of the build.
+ * A failed one holds the run back as a red check would, and the next
+ * builder hears only its item's id and text.
+ *
  * With `--holdout`, every iteration that built then runs `score`: the harness
  * runs the hidden holdout over the build, whatever the check and the critic
  * said, and `record` archives its score. No seat sees it, and the guard never
@@ -88,11 +93,14 @@
  *   │  │                    │  └─ critic_tools        model call with read-only workspace tools
  *   │  │                    └─ pipe                   mark the verdict degraded
  *   │  │                       └─ critic_toolless     model call judging from the check output and a file list
+ *   │  ├─ hide                                        branch: did this iteration build to a green gate, with hidden tests kept?
+ *   │  │  ├─ then  hidden                             run the hidden tests in copies of the build root; a seat hears only a failed item
+ *   │  │  └─ else  no_hidden                          no hidden test due this iteration
  *   │  ├─ score                                       branch: did this iteration build, with --holdout set?
  *   │  │  ├─ then  holdout                            run the hidden holdout in a copy of the build root and archive its output; no seat sees either
  *   │  │  └─ else  no_holdout                         nothing to score this iteration
  *   │  └─ record                                      archive the iteration and rewrite the run summary
- *   └─ guard  gate                                    stop on approval over a green check, the cost cap, a gate edit, or a green check before any build
+ *   └─ guard  gate                                    stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, or a green check before any build
  */
 import { branch, fallback, loop, pipe, retry, sequence, step } from 'fascicle';
 import type { Engine, GenerateResult, RunContext, Step } from 'fascicle';
@@ -119,6 +127,7 @@ import type { CriticDeps, CriticStep } from './critic/run.js';
 import {
   critic_off,
   gate,
+  hidden_due,
   initial_state,
   prefilter_due,
   prefilter_rejected,
@@ -132,6 +141,7 @@ import {
   build_phase,
   check_phase,
   critique_phase,
+  hidden_phase,
   holdout_phase,
   measure_phase,
   prefilter_phase,
@@ -351,6 +361,23 @@ function score_step(deps: PhaseDeps): Step<LoopState, LoopState> {
   });
 }
 
+/** The hidden tests (`--verify always`): after an iteration whose gate went
+ * green, the harness runs the hidden share of its red-first tests in copies
+ * of the build, and the guard reads them. Every other iteration, and every
+ * run without hidden tests, passes straight through. */
+function hidden_step(deps: PhaseDeps): Step<LoopState, LoopState> {
+  return branch({
+    name: 'hide',
+    description: 'did this iteration build to a green gate, with hidden tests kept?',
+    when: (s: LoopState) => hidden_due(s),
+    // oxlint-disable-next-line unicorn/no-thenable
+    then: step('hidden', (s: LoopState, ctx) => hidden_phase(deps, s, ctx), {
+      description: 'run the hidden tests in copies of the build root; a seat hears only a failed item',
+    }),
+    otherwise: step('no_hidden', (s: LoopState) => s, { description: 'no hidden test due this iteration' }),
+  });
+}
+
 /** Whether the test phase ended the run before its build: the check passed on
  * the tester's test, or the tester crossed the cost cap. */
 function test_ended_run(config: ResolvedConfig, s: LoopState): boolean {
@@ -410,7 +437,7 @@ export function build_flow(
 
   // A resume reruns the test phase only when iteration 1 hadn't finished.
   const test = test_step(deps, resume_from !== null);
-  const iteration: Step<LoopState, LoopState> = sequence([test, work, score_step(deps), record], {
+  const iteration: Step<LoopState, LoopState> = sequence([test, work, hidden_step(deps), score_step(deps), record], {
     name: 'iteration',
   });
 
@@ -420,7 +447,8 @@ export function build_flow(
     init: (input) => input.resume_from ?? initial_state(),
     body: iteration,
     guard: step('gate', (s: LoopState) => gate(config, s), {
-      description: "stop on approval over a green check, the cost cap, a gate edit, or a green check before any build",
+      description:
+        'stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, or a green check before any build',
     }),
     finish: (s, { converged }) => ({ value: s, converged }),
     max_rounds: remaining_iterations(config, resume_from),

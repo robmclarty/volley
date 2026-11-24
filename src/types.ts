@@ -228,6 +228,10 @@ export type VolleyConfig = {
   /** `--verify`: `always` for the full run, `never` (the default) for
    * today's. */
   verify?: VerifySetting;
+  /** `--hidden-share`: the share of the accepted red-first tests kept out of
+   * the workspace and run only after a green gate, from 0 to 1. A third
+   * unless set; only with `--verify always`. */
+  hidden_share?: number;
   /** `--contract-model`: the contract seat's model, where one runs. */
   contract_model?: string;
   /** `--verifier-model`: the verifier's model, where one runs. */
@@ -344,6 +348,11 @@ export type ResolvedConfig = {
    * the seed. Absent on every other run, as `contract_model` is, so that a
    * run without it resolves to the config it always did. */
   verify?: 'always';
+  /** The share of the accepted red-first tests kept hidden on the full run
+   * (`--hidden-share`), rounded down with at least one hidden once three are
+   * accepted (D44 (share-rounds-down)). Absent on every other run, and on a
+   * full run that leaves it at a third. */
+  hidden_share?: number;
   /** The contract seat's model (`--contract-model`); absent, the seat takes
    * the critic's. It is absent rather than null so that a run with no
    * contract seat resolves to the config it always did. */
@@ -670,6 +679,48 @@ export type LoopState = {
    * Empty in an iteration that touched none, and on every run without
    * red-first tests. */
   restored_tests: RestoredTest[];
+  /** This iteration's hidden tests, run after its gate went green, or null:
+   * no hidden test, a gate that wasn't green, or an iteration that didn't
+   * build. Of it, a seat learns only the failed items' ids and text. */
+  hidden: HiddenRun | null;
+  /** The run's confirmed failures across its rounds, each with the part that
+   * raised it and whether it was gone at the end (D47 (failure-source)).
+   * Folded each round its hidden tests run; empty on every other run. */
+  failures: FailureRecord[];
+};
+
+/** One red-first test kept out of the workspace: the item it is for, with
+ * the item's text (the one thing of it a builder may hear), the command
+ * that runs it, and its files as the harness holds them, by hash, under
+ * the run's state directory. No body rides in the run's state. */
+export type HiddenTest = { item: string; text: string; command: string; files: LockedFile[] };
+
+/** The hidden share of a run's red-first tests: the share asked for, the
+ * seed that chose them (so a resume chooses the same, D44
+ * (share-rounds-down)), the tests, and where their record is, as a path from
+ * the run's state directory. */
+export type HiddenShare = { share: number; seed: string; tests: HiddenTest[]; archive: string };
+
+/** How one hidden test ended over a copy of the build: passed only on exit
+ * 0; an exit, a timeout, a start that failed or files that couldn't be
+ * written there all fail it. Its output stays in the archive alone. */
+export type HiddenOutcome = {
+  item: string;
+  passed: boolean;
+  ended: 'exited' | 'timed_out' | 'not_started';
+  exit_code: number | null;
+  duration_ms: number;
+};
+
+/** One round's hidden tests: how many passed of how many ran, the items
+ * whose test failed, each test's outcome, and where the raw output is, as a
+ * path from the run's state directory. */
+export type HiddenRun = {
+  passed: number;
+  total: number;
+  failed_items: string[];
+  results: HiddenOutcome[];
+  log: string;
 };
 
 /** How one test's command ended on a copy of the seed
@@ -703,8 +754,9 @@ export type AcceptedTest = SeedCheckedTest & { seen_to_fail: boolean };
 export type RejectedTest = SeedCheckedTest & { rejected: 'nothing_new' | 'unrunnable'; reason: string };
 
 /** The red-first tests of a run under `--verify always`, as the harness
- * holds them once the seed check is done: the tester's session, the tests it
- * accepted (whose files are in the build root), the ones it rejected, the
+ * holds them once the seed check is done: the tester's session, the visible
+ * tests it accepted (whose files are in the build root), the hidden share
+ * (whose files are not), the ones it rejected, the
  * items the tester left untested, and where the record of all three is, as a
  * path from the run's state directory. */
 export type RedFirstRecord = {
@@ -713,9 +765,12 @@ export type RedFirstRecord = {
   rejected: RejectedTest[];
   untested: Array<{ item: string; reason: string }>;
   archive: string;
-  /** Every file of the accepted tests as the harness locked it before the
-   * first build: its hash, and the copy a build's edit is undone from. */
+  /** Every file of the visible accepted tests as the harness locked it
+   * before the first build: its hash, and the copy a build's edit is undone
+   * from. */
   lock: LockedFile[];
+  /** The accepted tests kept out of the workspace, run after a green gate. */
+  hidden: HiddenShare;
 };
 
 /** One file of an accepted red-first test, locked: the item its test is for,

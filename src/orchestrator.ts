@@ -35,6 +35,7 @@ import { capture_baseline, resolve_baseline } from './changes.js';
 import { detect_containment } from './containment.js';
 import { create_seat_engines, create_volley_engine, dispose_seat_engines } from './engine.js';
 import type { SeatEngines } from './engine.js';
+import { with_builder_sandbox } from './builder.js';
 import { build_critique_flow, build_flow, build_verify_flow, initial_verify_state } from './flow.js';
 import type { BuilderSeat, CriticSeat, HeldEngine, TesterSeat, VerifyState } from './flow.js';
 import type { CheckGate } from './phases.js';
@@ -201,6 +202,10 @@ async function run_loop(
           builder_url: config.builder_url,
           critic_provider: config.critic_provider,
           critic_url: config.critic_url,
+          // The full run's hidden tests sit in the state root, which its
+          // `claude_cli` builder's sandbox keeps out of reach (D42
+          // (host-builder-sandboxed)).
+          ...with_builder_sandbox(config),
         })
       : { builder: deps.engine, critic: deps.engine };
 

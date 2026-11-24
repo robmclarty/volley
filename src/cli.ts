@@ -78,6 +78,8 @@ export type CliFlags = {
   criticEffort?: string;
   tester?: string;
   testerModel?: string;
+  /** A number when cac coerced it, as it does `runId`. */
+  hiddenShare?: string | number;
   contractModel?: string;
   verifierModel?: string;
   /** Repeated, an array; once, a string. Each may hold commas. */
@@ -342,6 +344,7 @@ const CRITIQUE_REFUSED_OPTIONS = [
   '--ladder <rungs>',
   '--tester <on|off>',
   '--tester-model <model>',
+  '--hidden-share <share>',
   '--critic-prefilter <model[@effort]>',
   '--holdout <command>',
   '--builder-permission-mode <mode>',
@@ -425,6 +428,7 @@ export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
     ...(flags.criticEffort !== undefined ? { critic_effort: flags.criticEffort as EffortRung } : {}),
     ...(flags.tester !== undefined ? { tester: String(flags.tester) as TesterSetting } : {}),
     ...(flags.testerModel !== undefined ? { tester_model: String(flags.testerModel) } : {}),
+    ...(flags.hiddenShare !== undefined ? { hidden_share: Number(flags.hiddenShare) } : {}),
     ...(flags.contractModel !== undefined ? { contract_model: String(flags.contractModel) } : {}),
     ...(flags.verifierModel !== undefined ? { verifier_model: String(flags.verifierModel) } : {}),
     ...(flags.verifierAllowHost !== undefined
@@ -536,6 +540,7 @@ async function main(argv: string[]): Promise<number> {
     .option('--critic <critic>', 'reviewer | optimizer | researcher | path to prompt file | none (no critic: the check alone gates the run, and a green one ends it)')
     .option('--tester <on|off>', "Before the first build, a tester on the critic's seat writes a failing test from the criteria under the test and fixture gate paths; needs a check (default: off)")
     .option('--tester-model <model>', "The tester's model, with --tester on (default: the critic's)")
+    .option('--hidden-share <share>', "With --verify always, the share of the accepted tests, 0 to 1, kept out of the workspace and run only after a green gate, rounded down with one hidden once three are accepted (default: a third)")
     .option('--critic-prefilter <model[@effort]>', "After a green check, a cheap read-only seat on the critic's provider judges first: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides (default: off)")
     .option('--lean-seats', 'Run the read-mostly seats (critic, tester, prefilter) in a smaller Claude Code session, claude_cli only (default: off)')
     .option('--max-iterations <n>', 'Iteration cap')

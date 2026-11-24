@@ -47,6 +47,7 @@ import { config_signed } from './trust.js';
 import {
   CONFIG_SIGNATURE,
   iteration_dir,
+  keep_in_run,
   RUN_ID_PATTERN,
   run_state_dir,
   state_path,
@@ -280,17 +281,17 @@ const LOCKED_DIR = join(TESTS_DIR, 'locked');
  */
 export function lock_tests(config: ResolvedConfig, accepted: ReadonlyArray<AcceptedTest>): LockedFile[] {
   const run_dir = run_state_dir(config);
-  const locked_root = join(run_dir, LOCKED_DIR);
   const lock: LockedFile[] = [];
   for (const test of accepted) {
     for (const file of test.files) {
       const copy = join(LOCKED_DIR, `${file.path}${ARCHIVED_SUFFIX}`);
-      const destination = join(run_dir, copy);
-      if (relative(locked_root, destination).startsWith('..')) {
-        throw new Error(`the test for ${test.item} can't be locked: ${file.path} leaves the build root`);
-      }
-      mkdirSync(dirname(destination), { recursive: true });
-      write_atomic(destination, file.content);
+      keep_in_run(
+        run_dir,
+        LOCKED_DIR,
+        copy,
+        file.content,
+        `the test for ${test.item} can't be locked: ${file.path} leaves the build root`,
+      );
       lock.push({
         item: test.item,
         path: file.path,
@@ -413,6 +414,16 @@ export function archive_iteration(
     // `--holdout` or no build; its raw output is `holdout.log` beside this
     // file. The run summary's holdout trajectory reads it back. Additive.
     holdout: state.holdout,
+    // The hidden tests run after this iteration's green gate: how many
+    // passed of how many ran, the items whose test failed, and each test's
+    // outcome, or null when none ran. The first green gate's counts are the
+    // run's first-green hidden pass rate (D46 (first-green-hidden)). Their
+    // output is `hidden.json` beside this file. Additive.
+    hidden: state.hidden,
+    // The run's confirmed failures so far, each with the part that raised
+    // it and whether it was gone by this iteration (D47 (failure-source)).
+    // Additive.
+    failures: state.failures,
     iteration_cost_usd: state.iteration_cost_usd,
     iteration_total_cost_usd: state.total_cost_usd,
   });
@@ -916,9 +927,12 @@ export function load_resume_state(
     iteration_cost_usd: 0,
     halt: null,
     cost_warned: false,
-    // No resumed run has red-first tests to read back yet.
+    // No resumed run has red-first tests to read back yet, so it has no
+    // hidden ones either.
     red_first: null,
     restored_tests: [],
+    hidden: null,
+    failures: [],
   };
 
   return {

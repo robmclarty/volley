@@ -399,7 +399,7 @@ function intact(target: string, sha256: string): boolean {
  * build turned into a link or a file is removed (a link alone, never what it
  * points at), so the restore can't be steered outside the build root, and
  * whatever now sits at the file's own place goes too. */
-function clear_way(root: string, rel: string): void {
+export function clear_way(root: string, rel: string): void {
   const segments = rel.split(/[\\/]/).filter((segment) => segment.length > 0);
   let at = root;
   for (const segment of segments.slice(0, -1)) {

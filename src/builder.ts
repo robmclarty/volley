@@ -4,7 +4,7 @@
  * or a model driving volley's tools on any other provider, local or hosted.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { model_call } from 'fascicle';
 import type {
@@ -28,12 +28,13 @@ import { CHECK_REJECTED } from './check/command.js';
 import { BUILDER_ALLOWED_TOOLS, settings_args } from './claude_cli_permissions.js';
 import { builder_rungs, ignores_effort } from './config.js';
 import { accumulate } from './cost.js';
-import { seat_base_url } from './engine.js';
+import { builder_sandboxed, seat_base_url } from './engine.js';
+import type { BuilderSandboxOptions } from './engine.js';
 import { prewarm_ollama_model } from './prewarm.js';
 import { config_error, phase_error } from './types.js';
 import type { CheckResult, LadderRung, LoopState, ResolvedConfig } from './types.js';
 import type { ToolSet } from './workspace_tools.js';
-import { build_root, linked_modules_env } from './worktree.js';
+import { build_root, linked_modules, linked_modules_env } from './worktree.js';
 
 export function compose_builder_system(): string {
   return [
@@ -168,11 +169,16 @@ function builder_tool_options(
     // makes: pnpm told not to verify dependencies it would take for stale
     // there. Without that link the call is what it has always been.
     const linked = linked_modules_env(config.workspace, config.worktree);
+    // Under the full run the engine holds the builder in Claude Code's own
+    // sandbox (`builder_sandbox` in `./engine.ts`), which carries the two
+    // file-tool blocks itself, and fascicle refuses a second `--settings`
+    // beside it.
+    const settings = builder_sandboxed(config) ? [] : settings_args();
     return {
       provider_options: {
         claude_cli: {
           allowed_tools: [...BUILDER_ALLOWED_TOOLS],
-          extra_args: ['--permission-mode', config.builder_permission_mode, ...settings_args()],
+          extra_args: ['--permission-mode', config.builder_permission_mode, ...settings],
           ...(Object.keys(linked).length > 0 ? { env: linked } : {}),
         },
       },
@@ -211,6 +217,22 @@ function builder_tool_options(
   };
 }
 
+/** The sandbox a run's builder engine holds its `claude_cli` sessions in,
+ * as `create_seat_engines` takes it: on the full run, the build root as the
+ * session's working directory and the state root, where the hidden tests
+ * are, unreadable (D42 (host-builder-sandboxed)). On every other run, none,
+ * and the engine is the one it has always been. */
+export function with_builder_sandbox(config: ResolvedConfig): { builder_sandbox?: BuilderSandboxOptions } {
+  if (!builder_sandboxed(config) || config.state_dir === null) return {};
+  return {
+    builder_sandbox: {
+      build_root: resolve(build_root(config.workspace, config.worktree)),
+      state_root: config.state_dir,
+      linked_modules: linked_modules(config.workspace, config.worktree),
+    },
+  };
+}
+
 /** What the builder is told about the iteration before its own, besides the
  * critic's feedback. */
 export type PreviousRound = {
@@ -219,6 +241,9 @@ export type PreviousRound = {
   /** The step limit that iteration's builder hit before it called finish, or
    * null when it stopped on its own. */
   step_limit_hit: number | null;
+  /** The items whose hidden test failed after that iteration's green gate,
+   * each by its id and text alone; absent when none failed or none ran. */
+  hidden_failed?: Array<{ id: string; text: string }>;
 };
 
 /** The tester's test, as the builder hears of it: the files it wrote, and,
@@ -333,6 +358,25 @@ function tester_section(tester: TesterTest | null | undefined): string[] {
   return lines;
 }
 
+/** The hidden tests' section of a later iteration's prompt: the items whose
+ * hidden test failed on the last session's work, each by its id and text,
+ * and nothing else of the test, so the builder works to the item rather than
+ * to a test it can't see (keyframes C12 (hidden-holdout)). Empty when none
+ * failed. */
+function hidden_failed_section(failed: ReadonlyArray<{ id: string; text: string }> | undefined): string[] {
+  if (failed === undefined || failed.length === 0) return [];
+  return [
+    '',
+    'HIDDEN TESTS FAILED',
+    '-------------------',
+    'The check passed on the work your last session left, but tests you are not',
+    'shown failed on it, for these contract items:',
+    ...failed.map((item) => `  ${item.id}: ${item.text}`),
+    'Make the work meet each item as it is written. Those tests are not in the',
+    'workspace, and nothing more of them is given.',
+  ];
+}
+
 /** The line a later iteration's prompt carries when the last session ran out
  * of steps: it never got to verify, so this one should check first. */
 function step_limit_lines(step_limit_hit: number | null): string[] {
@@ -371,6 +415,7 @@ export function compose_builder_prompt(input: BuilderPromptInput): string {
   if (input.iteration > 1 && input.previous !== null) {
     parts.push(
       ...previous_check_section(input.previous.check),
+      ...hidden_failed_section(input.previous.hidden_failed),
       ...step_limit_lines(input.previous.step_limit_hit),
     );
   }

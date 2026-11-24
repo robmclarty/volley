@@ -3,12 +3,13 @@
  * other module receives an `Engine`-shaped value, which keeps the engine
  * mockable in tests and confines provider knowledge to one seam.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { isIP } from 'node:net';
 import { create_engine } from 'fascicle';
 import type { Engine, ProviderConfigMap, PricingTable } from 'fascicle';
 import { config_error } from './types.js';
-import type { BuilderProvider, CriticProvider } from './types.js';
+import type { BuilderProvider, CriticProvider, ResolvedConfig } from './types.js';
 
 export type { Engine } from 'fascicle';
 
@@ -204,6 +205,10 @@ export type EngineOptions = {
   critic_provider?: CriticProvider;
   /** The critic seat's own base URL (`--critic-url`), resolved the same way. */
   critic_url?: string | null;
+  /** Hold the builder's `claude_cli` sessions in Claude Code's sandbox with
+   * the state root unreadable (the full run, D42 (host-builder-sandboxed));
+   * absent, the builder's engine is the one every run has had. */
+  builder_sandbox?: BuilderSandboxOptions;
   env?: Record<string, string | undefined>;
 };
 
@@ -420,6 +425,70 @@ export function verifier_sandbox_engine(engine: Engine, options: VerifierSandbox
   return engine.with_providers({ claude_cli: verifier_claude_cli_config(options) });
 }
 
+/** Whether a run's builder sessions are held in Claude Code's sandbox: on
+ * the full run (`--verify always`), whose hidden tests sit in the state root,
+ * a run's `claude_cli` builder is (D42 (host-builder-sandboxed)). Every other
+ * run's builder call is the one it has always been (C2 (baseline-holds)). */
+export function builder_sandboxed(config: Pick<ResolvedConfig, 'mode' | 'verify' | 'builder_provider'>): boolean {
+  return config.mode === 'run' && config.verify === 'always' && config.builder_provider === 'claude_cli';
+}
+
+/** Where a sandboxed builder's sessions run, and what they may not read. */
+export type BuilderSandboxOptions = {
+  /** The build root: the session's working directory, and the only place
+   * its shell may write. */
+  build_root: string;
+  /** The run's state root, which holds the hidden tests and the copies they
+   * run in, and which neither the shell nor the file tools may read. */
+  state_root: string;
+  /** The workspace's `node_modules` when the build root links to it (a
+   * `--worktree` build), which the shell may then read, else null. */
+  linked_modules: string | null;
+  env?: Record<string, string | undefined>;
+};
+
+/** `path` and, where it differs, its real path: the sandbox matches the
+ * path a command names, and macOS's temporary directory is a link. */
+function both_spellings(path: string): string[] {
+  const absolute = resolve(path);
+  try {
+    const real = realpathSync.native(absolute);
+    return real === absolute ? [absolute] : [absolute, real];
+  } catch {
+    return [absolute];
+  }
+}
+
+/**
+ * The `claude_cli` entry a sandboxed builder's sessions run under: the
+ * builder's own entry, held in Claude Code's sandbox in the build root, with
+ * the state root in `deny_read_paths`, so neither its shell nor its file
+ * tools can reach a hidden test, its copy or its record (D42
+ * (host-builder-sandboxed), D55 (landlock-in-container)). The spike on
+ * 2026-11-24 (`spike-01-hidden-test-home.md`) showed what it holds: with the
+ * deny list, six routes on three state-root locations read nothing, on haiku
+ * and on sonnet; without it, the per-user temporary directory read every
+ * way.
+ *
+ * - No `network_allowlist`: the shell reaches no host. A `pnpm install` from
+ *   a registry fails there, as it does for the verifier.
+ * - No local binding, which a builder needs no more than the gate does.
+ * - Setting sources as the builder's own: the sandbox's policy arrives as
+ *   `--settings`, which a repo's own settings can't loosen.
+ */
+export function builder_claude_cli_config(
+  options: BuilderSandboxOptions,
+): NonNullable<ProviderConfigMap['claude_cli']> {
+  return {
+    ...claude_cli_config(options.build_root, options.env ?? process.env),
+    sandbox: {
+      kind: 'claude_code',
+      deny_read_paths: both_spellings(options.state_root),
+      ...(options.linked_modules !== null ? { additional_read_paths: [options.linked_modules] } : {}),
+    },
+  };
+}
+
 /** Per-run engine. `claude_cli` is always configured with `options.workspace`
  * (the run's build root) as its session cwd; any URL-taking provider selected
  * by the builder or critic role is wired in alongside it, at that seat's URL,
@@ -458,8 +527,9 @@ export function create_volley_engine(options: EngineOptions): Engine {
   });
 }
 
-/** The engine each seat's model calls go through. */
-export type SeatEngines = { builder: Engine; critic: Engine };
+/** The engine each seat's model calls go through, and, when neither is it,
+ * the one both were derived from, which is disposed with them. */
+export type SeatEngines = { builder: Engine; critic: Engine; base?: Engine };
 
 /** One engine per seat, shared unless it can't be. fascicle fixes one base URL
  * per provider when it builds an engine, so two seats on the same provider at
@@ -468,6 +538,22 @@ export type SeatEngines = { builder: Engine; critic: Engine };
  * overrides only the shared provider's entry. Every other pairing, including a
  * run that sets no seat URL at all, gets the one engine a run has always had. */
 export async function create_seat_engines(options: EngineOptions): Promise<SeatEngines> {
+  const shared = await shared_seat_engines(options);
+  if (options.builder_sandbox === undefined) return shared;
+  // The sandboxed builder is derived from the engine the seats would share,
+  // so the critic keeps its own entry, its URL included.
+  try {
+    const builder = shared.builder.with_providers({ claude_cli: builder_claude_cli_config(options.builder_sandbox) });
+    return shared.critic === shared.builder
+      ? { builder, critic: shared.critic }
+      : { builder, critic: shared.critic, base: shared.builder };
+  } catch (err) {
+    await dispose_seat_engines(shared);
+    throw err;
+  }
+}
+
+async function shared_seat_engines(options: EngineOptions): Promise<SeatEngines> {
   const env = options.env ?? process.env;
   const builder = create_volley_engine(options);
   const provider = options.critic_provider;
@@ -494,7 +580,6 @@ export async function create_seat_engines(options: EngineOptions): Promise<SeatE
 /** Dispose each distinct seat engine once. Both disposals start together, so
  * one that fails doesn't keep the other from running. */
 export async function dispose_seat_engines(engines: SeatEngines): Promise<void> {
-  const distinct =
-    engines.critic === engines.builder ? [engines.builder] : [engines.builder, engines.critic];
+  const distinct = [...new Set([engines.builder, engines.critic, ...(engines.base !== undefined ? [engines.base] : [])])];
   await Promise.all(distinct.map((engine) => engine.dispose()));
 }

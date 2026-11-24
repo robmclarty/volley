@@ -6,7 +6,7 @@
  * git checkpoints, the per-iteration archive, and the progress events a
  * trajectory reader follows the run by.
  */
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { aborted_error } from 'fascicle';
 import type { RunContext, StreamChunk, ToolApprovalHandler } from 'fascicle';
 import { run_builder } from './builder.js';
@@ -27,6 +27,16 @@ import { run_critic } from './critic/run.js';
 import { accumulate, cost_cap_hit } from './cost.js';
 import { command_env } from './engine.js';
 import type { CriticStep } from './critic/run.js';
+import {
+  archive_hidden_run,
+  DEFAULT_HIDDEN_SHARE,
+  failed_hidden_items,
+  hide_tests,
+  HIDDEN_RUNS_DIR,
+  new_hidden_seed,
+  run_hidden,
+  split_hidden,
+} from './hidden_tests.js';
 import { archive_holdout_log, score_build } from './holdout.js';
 import {
   archive_iteration,
@@ -42,6 +52,7 @@ import { run_red_first_tester, run_tester, tester_model } from './tester/run.js'
 import type { RedFirstDeps, TesterStep } from './tester/run.js';
 import { check_on_seed, place_tests } from './tester/seed_check.js';
 import { error_kind, phase_error } from './types.js';
+import { fold_failures } from './verdict.js';
 import type { ChangeSet, CheckResult, ContractItem, LoopState, ResolvedConfig, Verdict } from './types.js';
 import { git_checkpoint, run_state_dir, state_root_within } from './workspace.js';
 import { build_root, linked_modules, linked_modules_env } from './worktree.js';
@@ -247,18 +258,22 @@ function next_iteration(s: LoopState): LoopState {
     prefilter: null,
     holdout: null,
     restored_tests: [],
+    hidden: null,
   };
 }
 
 /** What the builder of the iteration after `s` hears about it beyond the
- * critic's feedback: its check, and whether its builder ran out of steps. Null
- * before the first iteration. A resumed run's state carries both, read back
- * from the last archived iteration. */
+ * critic's feedback: its check, whether its builder ran out of steps, and
+ * each item whose hidden test failed there, by id and text alone. Null
+ * before the first iteration. A resumed run's state carries the first two,
+ * read back from the last archived iteration. */
 function previous_round(config: ResolvedConfig, s: LoopState): PreviousRound | null {
   if (s.iteration === 0) return null;
+  const hidden_failed = failed_hidden_items(s.red_first?.hidden, s.hidden);
   return {
     check: s.check,
     step_limit_hit: s.builder?.finish_reason === 'max_steps' ? config.builder_max_steps : null,
+    ...(hidden_failed.length > 0 ? { hidden_failed } : {}),
   };
 }
 
@@ -426,7 +441,10 @@ export type RedFirstSeat = Pick<RedFirstDeps, 'engine_for'>;
  * root, which is still the seed. The harness then runs each test alone on a
  * copy of the seed, with no model call and the check's environment: one that
  * passes there on a scenario item, or can't run, is rejected and kept in the
- * run's archive with the reason, and never reaches the workspace. The
+ * run's archive with the reason, and never reaches the workspace. A share
+ * of the accepted ones (a third unless `--hidden-share` says) is kept
+ * hidden: its files go to the run's state directory and never the build
+ * root, to run only after a green gate (`hidden_phase`). The visible
  * accepted ones are written into the build root, recorded by hash as a
  * tester's files are, so a build that leaves them alone edited no gate, and
  * locked: hashed and copied into the run's state directory, so a build that
@@ -476,22 +494,30 @@ export async function red_first_phase(
   checked.rejected.forEach((test) => renderer.warn(`tester: the test for ${test.item} was rejected: ${test.reason}`));
   const guards = checked.accepted.filter((test) => !test.seen_to_fail).map((test) => test.item);
   const archive = archive_seed_check(config, { ...checked, untested: plan.untested });
+  // The hidden share is chosen from the accepted tests by a seed the record
+  // keeps, and its files go to the run's state directory, never the build
+  // root (D44 (share-rounds-down)).
+  const choice = { share: config.hidden_share ?? DEFAULT_HIDDEN_SHARE, seed: new_hidden_seed() };
+  const { visible, hidden } = split_hidden(checked.accepted, choice.share, choice.seed);
   renderer.info(
-    `tests: ${String(checked.accepted.length)} accepted, ${String(checked.rejected.length)} rejected, ` +
+    `tests: ${String(checked.accepted.length)} accepted (${String(hidden.length)} hidden), ` +
+      `${String(checked.rejected.length)} rejected, ` +
       `${String(plan.untested.length)} item(s) untested` +
       (guards.length > 0 ? `; never seen to fail, kept as a guard: ${guards.join(', ')}` : ''),
   );
 
   const before = snapshot_changes(change_options(deps, root));
+  let kept: ReturnType<typeof hide_tests>;
   try {
-    place_tests(root, checked.accepted);
+    kept = hide_tests(run_state_dir(config), hidden, items, choice);
+    place_tests(root, visible);
   } catch (err) {
     throw phase_error('tester', s.iteration, err);
   }
   const written = tester_written(change_options(deps, root), before);
   let lock: ReturnType<typeof lock_tests>;
   try {
-    lock = lock_tests(config, checked.accepted);
+    lock = lock_tests(config, visible);
   } catch (err) {
     throw phase_error('tester', s.iteration, err);
   }
@@ -503,11 +529,12 @@ export async function red_first_phase(
     tester_hashes: { ...s.tester_hashes, ...written.hashes },
     red_first: {
       tester: record,
-      accepted: checked.accepted,
+      accepted: visible,
       rejected: checked.rejected,
       untested: plan.untested,
       archive,
       lock,
+      hidden: kept,
     },
   };
 }
@@ -786,6 +813,59 @@ export async function holdout_phase(deps: PhaseDeps, s: LoopState, ctx: RunConte
   const log = archive_holdout_log(config, s.iteration, run.log);
   renderer.info(`${run.line}; output in ${log}`);
   return { ...s, holdout: run.result };
+}
+
+/** `hidden`: after a green gate, the run's hidden tests, each alone in a
+ * throwaway copy of the build root with its files written in, with the
+ * check's environment and no model call. The copies sit under the state
+ * root, which a `claude_cli` builder's sandbox can't read (D42
+ * (host-builder-sandboxed)), and are gone when each test ends. The raw
+ * output goes to the iteration's archive alone; the carry state keeps the
+ * counts and the failed items, which the guard reads, so a failed hidden
+ * test sends the work back, and of which the next builder hears only each
+ * item's id and text. Each failed item joins the run's failure record as a
+ * hidden test's (D47 (failure-source)). The operator gets one line, and no
+ * progress event is emitted. */
+export async function hidden_phase(deps: PhaseDeps, s: LoopState, ctx: RunContext): Promise<LoopState> {
+  const { config, renderer } = deps;
+  const share = s.red_first?.hidden;
+  if (share === undefined || share.tests.length === 0) return s;
+  const run_dir = run_state_dir(config);
+  let ran: Awaited<ReturnType<typeof run_hidden>>;
+  try {
+    ran = await run_hidden(share, {
+      build_root: resolve(build_root(config.workspace, config.worktree)),
+      linked_modules: linked_modules(config.workspace, config.worktree),
+      keep_out: [config.workspace, run_dir],
+      run_dir,
+      temp_root: hidden_runs_root(config),
+      env: check_env(deps),
+      abort: ctx.abort,
+    });
+  } catch (err) {
+    if (ctx.abort.aborted) throw err;
+    throw phase_error('check', s.iteration, err);
+  }
+  const hidden = archive_hidden_run(run_dir, s.iteration, ran);
+  const failures = fold_failures(
+    s.failures,
+    s.iteration,
+    hidden.failed_items.map((item) => ({ source: 'hidden_test' as const, subject: item, command: null })),
+  );
+  renderer.info(
+    `hidden tests: ${String(hidden.passed)} of ${String(hidden.total)} passed` +
+      (hidden.failed_items.length > 0 ? `; failed: ${hidden.failed_items.join(', ')}` : '') +
+      `; output in ${join(run_dir, hidden.log)}`,
+  );
+  return { ...s, hidden, failures };
+}
+
+/** Where the hidden runs' copies go: under the state root, beside the
+ * runs, so the builder's sandbox keeps them out of reach with it. A run that
+ * keeps its state in the workspace (`state_dir: null`) is refused the full
+ * run before it starts, so this is never inside the build. */
+function hidden_runs_root(config: ResolvedConfig): string {
+  return join(config.state_dir ?? run_state_dir(config), HIDDEN_RUNS_DIR);
 }
 
 /** `record`: archive the iteration and rewrite the run summary, so the on-disk

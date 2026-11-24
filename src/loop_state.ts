@@ -44,6 +44,8 @@ export function initial_state(): LoopState {
     cost_warned: false,
     red_first: null,
     restored_tests: [],
+    hidden: null,
+    failures: [],
   };
 }
 
@@ -96,8 +98,25 @@ export function critic_off(config: ResolvedConfig): boolean {
  * approved, or, with no critic, a check that ran and passed. A check that
  * never ran gates nothing, so it never accepts a run without a critic. */
 function accepted(config: ResolvedConfig, state: LoopState): boolean {
+  if (!hidden_held(state)) return false;
   if (critic_off(config)) return state.check?.ran === true && state.check.ok;
   return state.check?.ok === true && state.verdict === 'approved';
+}
+
+/** Whether this iteration's hidden tests are due: the run has some, its
+ * gate ran green, and the iteration built. A gate that wasn't green has
+ * nothing for them to judge, and the builder hears its check first. */
+export function hidden_due(s: LoopState): boolean {
+  return (s.red_first?.hidden.tests.length ?? 0) > 0 && s.builder !== null && s.check?.ran === true && s.check.ok;
+}
+
+/** Whether the hidden tests let this iteration's work stand: a run with none
+ * has nothing to hold, and one with some needs every one of them run this
+ * iteration and passed, since they gate the verdict (keyframes C12
+ * (hidden-holdout)). */
+function hidden_held(s: LoopState): boolean {
+  if ((s.red_first?.hidden.tests.length ?? 0) === 0) return true;
+  return s.hidden !== null && s.hidden.total > 0 && s.hidden.passed === s.hidden.total;
 }
 
 /** Whether the tester opens the iteration after `s`: it's on, and this is the

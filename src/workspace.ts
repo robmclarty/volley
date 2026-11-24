@@ -151,6 +151,17 @@ export function backup_stamp(date: Date = new Date()): string {
  * `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/`).
  * The temporary name sits in the same directory, so the rename never crosses
  * a filesystem. A write that fails leaves no temporary file behind. */
+/** Keep `content` at `copy`, a path from `run_dir` under its `folder`, by
+ * rename (D14 (atomic-verdict-writes)), its folders made as needed. A path
+ * that would land outside `folder` throws `refusal`: the harness can't hold
+ * the file there, so it can't be trusted to stay as written. */
+export function keep_in_run(run_dir: string, folder: string, copy: string, content: string, refusal: string): void {
+  const destination = join(run_dir, copy);
+  if (relative(join(run_dir, folder), destination).startsWith('..')) throw new Error(refusal);
+  mkdirSync(dirname(destination), { recursive: true });
+  write_atomic(destination, content);
+}
+
 export function write_atomic(path: string, text: string): void {
   const temp = join(dirname(path), `.${basename(path)}.${String(process.pid)}.${randomBytes(4).toString('hex')}.tmp`);
   try {

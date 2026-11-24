@@ -14,7 +14,7 @@ import { allowlist_host, is_lan_host, openrouter_api_key, SEAT_URL_PROVIDERS, ta
 import { resolve_holdout } from './holdout.js';
 import { writable_gate_patterns } from './tester/tools.js';
 import { config_error } from './types.js';
-import { default_state_root, RUN_ID_PATTERN } from './workspace.js';
+import { default_state_root, path_inside, RUN_ID_PATTERN } from './workspace.js';
 import type {
   CheckRunnerKind,
   RunMode,
@@ -236,6 +236,7 @@ const CRITIQUE_REFUSED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
   ['tester', '--tester'],
   ['tester_model', '--tester-model'],
   ['verify', '--verify'],
+  ['hidden_share', '--hidden-share'],
   ['critic_prefilter', '--critic-prefilter'],
   ['holdout', '--holdout'],
   ['builder_permission_mode', '--builder-permission-mode'],
@@ -533,6 +534,61 @@ function resolve_verify(value: unknown): boolean {
     );
   }
   throw config_error(`--verify (verify) takes always or never; got: ${JSON.stringify(value)}`);
+}
+
+/** `--hidden-share` (`hidden_share`): the share of the accepted red-first
+ * tests kept hidden, a number from 0 to 1, on the full run alone. Unset, it
+ * is left absent, and the run hides a third (D19 (hidden-third)). */
+function resolve_hidden_share(value: unknown, full_run: boolean): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!full_run) {
+    throw config_error('--hidden-share (hidden_share) applies only with --verify always, which keeps tests hidden');
+  }
+  const share = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  if (typeof share !== 'number' || !Number.isFinite(share) || share < 0 || share > 1) {
+    throw config_error(
+      `--hidden-share (hidden_share) takes a number from 0 to 1, such as 0.33 for a third; got: ${typeof value === 'number' ? String(value) : JSON.stringify(value)}`,
+    );
+  }
+  return share;
+}
+
+/**
+ * Refuse a full run whose hidden tests would have no place its builder can't
+ * read, before any spend (D55 (landlock-in-container)). Until the builder's
+ * shell runs under Landlock in the container (step 48), only a `claude_cli`
+ * builder on the host is held away from them, by Claude Code's own sandbox
+ * with the state root denied (D42 (host-builder-sandboxed)); a builder in the
+ * container, or off `claude_cli` on the host, shares a user and a filesystem
+ * with them. And the state root must be its own place, outside the
+ * workspace, where the builder works.
+ */
+function refuse_unheld_hidden_tests(
+  builder_provider: BuilderProvider,
+  contained: boolean,
+  state_dir: string | null,
+  workspace: string,
+): void {
+  if (contained) {
+    throw config_error(
+      "--verify always isn't available inside the container yet: its hidden tests need a place the " +
+        "builder's shell can't read, and the container's shell can read the state root. Run it on the " +
+        'host with a claude_cli builder, or without --verify always',
+    );
+  }
+  if (builder_provider !== 'claude_cli') {
+    throw config_error(
+      `--verify always isn't available with a ${builder_provider} builder on the host yet: only a ` +
+        "claude_cli builder's shell is held away from its hidden tests (in Claude Code's sandbox). " +
+        'Pass --builder-provider claude_cli, or run without --verify always',
+    );
+  }
+  if (state_dir === null || path_inside(workspace, state_dir)) {
+    throw config_error(
+      '--verify always keeps its hidden tests in the state root, so it needs one outside the workspace: ' +
+        'pass --state-dir a directory elsewhere, or leave it unset for the XDG state root',
+    );
+  }
 }
 
 /** The tester's model where a tester runs, `--tester on` or the full run's
@@ -1144,6 +1200,8 @@ export function resolve_config(
   const run_id = resolve_run_id(options.run_id);
   // A legacy `.volley/` lives in the workspace, already checked writable.
   if (state_dir !== null) validate_run_state_dir(join(state_dir, run_id), contained);
+  if (full_run) refuse_unheld_hidden_tests(builder_provider, contained, state_dir, workspace);
+  const hidden_share = resolve_hidden_share(raw.hidden_share, full_run);
   // A critique refused it above, with the builder's settings.
   // The holdout runs with volley's own environment, as the check does.
   const holdout = resolve_holdout(raw.holdout, {
@@ -1181,6 +1239,7 @@ export function resolve_config(
     tester,
     tester_model,
     ...(full_run ? { verify: 'always' as const } : {}),
+    ...(hidden_share !== undefined ? { hidden_share } : {}),
     ...(contract_model !== undefined ? { contract_model } : {}),
     ...(verifier_model !== undefined ? { verifier_model } : {}),
     ...(verifier_allow_hosts !== undefined ? { verifier_allow_hosts } : {}),
