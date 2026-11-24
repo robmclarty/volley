@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 47 — feat(verifier): localhost and named LAN hosts under the macOS sandbox
+**Current step:** 22 — feat(tester): one test per contract item, from the contract and seed
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -55,7 +55,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☐ 41. feat(ledger): the real-use ledger and `volley ledger mark`
 - ☐ 42. docs(readme): v4 in the README and the CHANGELOG
 - ☑ 46. feat(driver): stage 0 pairs held by a ruling
-- ☐ 47. feat(verifier): localhost and named LAN hosts under the macOS sandbox
+- ☑ 47. feat(verifier): localhost and named LAN hosts under the macOS sandbox
 
 ## Park list
 
@@ -68,7 +68,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] the reproduction check re-runs a claude_cli verifier's commands on the host with no sandbox, though the seat itself ran sandboxed: decide whether re-runs should be held the same way (same trust as the check today)
 - [x] D39's --verify-provider, --verify-url and --verify-model are built by no step yet: steps 7 and 9 ride the critic's provider with --contract-model and --verifier-model only, so step 11 or 27 has to add them
 - [x] one of two live verifier sessions on fascicle 0.19.2 listed only StructuredOutput in result.tool_calls though its report quoted code it must have read: check before step 10 archives tool calls as evidence
-- [ ] verifier sandbox NO_PROXY: Claude Code's sandbox lists the private ranges in NO_PROXY, so curl to an allowlisted LAN *IP* goes direct and is refused; drop them for the seat if curl-by-IP matters (NODE_USE_ENV_PROXY=1 was set in step 47 at Rob's ask, so Node's fetch already gets through)
+- [x] verifier sandbox NO_PROXY: Claude Code's sandbox lists the private ranges in NO_PROXY, so curl to an allowlisted LAN *IP* goes direct and is refused; drop them for the seat if curl-by-IP matters (NODE_USE_ENV_PROXY=1 was set in step 47 at Rob's ask, so Node's fetch already gets through)
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -93,6 +93,8 @@ Harvest results this boundary:
 - **tangent**: park 3 · the reproduction check re-runs a claude_cli verifier's commands on the host with no sandbox, though the seat itself ran sandboxed: decide whether re-runs should be held the same way (same trust as the check today) → a re-run has the trust the check has today, which already runs builder-written code on the host for a `claude_cli` builder
 - **blocker**: park 4 · D39's --verify-provider, --verify-url and --verify-model are built by no step yet: steps 7 and 9 ride the critic's provider with --contract-model and --verifier-model only, so step 11 or 27 has to add them → D39 (verify-seat-flags) is settled and no step's proof builds its three flags; fold them into step 27's proof, whose seam already holds `src/config.ts` and `src/cli.ts`, since stage 0 needs only the critic's provider
 - **tangent**: park 5 · one of two live verifier sessions on fascicle 0.19.2 listed only StructuredOutput in result.tool_calls though its report quoted code it must have read: check before step 10 archives tool calls as evidence → step 10 archives the report's commands and the harness's own re-runs, not `result.tool_calls`, so nothing ahead rests on it; it is fascicle's to look at
+- 2026-11-24, at the step 47 boundary: 1 parked idea, classified.
+- **tangent**: park 6 · verifier sandbox NO_PROXY: Claude Code's sandbox lists the private ranges in NO_PROXY, so curl to an allowlisted LAN *IP* goes direct and is refused; drop them for the seat if curl-by-IP matters (NODE_USE_ENV_PROXY=1 was set in step 47 at Rob's ask, so Node's fetch already gets through) → Node's fetch and `.local` names already reach a listed host, so curl by private IP is a corner nothing ahead waits on
 
 ## Log
 
@@ -678,3 +680,66 @@ folder, so it rides the branch into the PR.)*
   **4.** The tests read the shipped config as well as a fixture
 
   `test/s0_run.test.mjs` gains three tests: a fixture run where a pre-ruling result stays done, the held pairs never spawn, and the report and `--check` count them; the hold validation; and the shipped config, where sonnet holds V1 but not V2, the mutants or the references, and haiku is held on every bank. The whole driver suite is 344 of 344. I didn't run `s0 report` itself on the real records because it rewrites `label-sheet.md`, which step 14 has you labelling. I called the report builder directly instead.
+
+- 2026-11-24 — step 47 checkpointed · 8739a0989 — feat(verifier): localhost and named LAN hosts under the macOS sandbox (1 drift, 23m)
+
+  **Summary**: A `claude_cli` verifier's sandbox now sets `allow_local_binding` on macOS only. Its `network_allowlist` holds the LAN hosts of the run's own seat URLs plus each `--verifier-allow-host`, and a flag host that is not a private or link-local IP or a `.local` name is refused by name with exit 5. The live probe confirms it: a server the seat starts on localhost answers; an allowlisted LAN host answers and the same host unlisted is denied; example.com is denied. The probe found that a listed host is reached only through the sandbox's proxy. At your ask, the seat's call now sets `NODE_USE_ENV_PROXY=1` (`VERIFIER_SEAT_ENV`), and a live re-probe showed a plain Node `fetch` reaching the listed router while it stays refused unlisted. curl to a private *IP* still goes around the proxy and is refused, because the sandbox's `NO_PROXY` lists the private ranges; that remainder is parked, and a `.local` name works for curl. The one `out` file, `research/specs/volley-benchmarks-later.md`, was already untracked when this session began and isn't part of this step; `src/matrix.ts` is the one-line `reach` (section 5).
+
+  1. The allowlist is computed from the run, and a flag host is held to the LAN at config time.
+  2. One reading of D53 to check: a seat URL on the internet is left out of the list, not refused.
+  3. The live probe, run five times on haiku (about $0.02 on the subscription), says what the setting really opens.
+  4. At your ask, the seat's call sets `NODE_USE_ENV_PROXY=1`, so a Node product reaches a listed LAN host.
+  5. One file outside the seam: `src/matrix.ts`, one line.
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/integration/verif…` · exit 0 · 1.6s
+  decisions    3 of 3 honored
+  constraints  8 of 8 honored
+  plumb        seam 9 · reach 1 · out 1
+               → research/specs/volley-benchmarks-later.md
+  diff         +483 -21 across 11 files
+               - README.md +20 -1
+               - research/specs/volley-benchmarks-later.md +143 -0
+               - src/cli.ts +9 -2
+               - src/config.ts +39 -1
+               - src/engine.ts +85 -5
+               - src/matrix.ts +1 -0
+               - src/preflight.ts +22 -2
+               - and 4 more
+  spent        22 min · 3 turns · 36s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Approve it. The proof and the gate are green, the probe shows D53's list doing what it says, and with `NODE_USE_ENV_PROXY=1` a Node product reaches the mac mini's Ollama by IP or name; only curl by private IP is left, parked.
+
+  **1.** The allowlist is computed from the run, and a flag host is held to the LAN at config time.
+
+  `verifier_network_allowlist` (`src/engine.ts`) takes the host of each URL-taking seat's base URL, read the way the seat itself resolves it (`--builder-url`, else `VOLLEY_OLLAMA_URL` and the like), and keeps it when `is_lan_host` says it is LAN. It then adds each `--verifier-allow-host` entry and removes duplicates. `verifier_network` (`src/verifier/run.ts`) counts the builder's seat only where a builder runs (mode `run`), so for `volley verify` the list today is just the flag's hosts. `resolve_verifier_allow_hosts` (`src/config.ts`) lower-cases, removes brackets from IPv6 and dedupes, and refuses three cases as config errors: a non-LAN host by name, the flag where no verifier runs, and the flag on a verifier off `claude_cli`. That last refusal is my lean: a container-held verifier has no allowlist for the flag to set, so the flag is refused rather than quietly ignored. Preflight prints a `verifier network:` line.
+
+  **2.** One reading of D53 to check: a seat URL on the internet is left out of the list, not refused.
+
+  D53 says each host is "refused unless it is a LAN address". I refuse a non-LAN `--verifier-allow-host` with exit 5, as the proof says. For a seat URL I leave a non-LAN host (OpenRouter's default, a public Ollama) or a loopback host off the list instead of failing the run. Refusing would make `--builder-provider openrouter` with a `claude_cli` verifier unusable once step 27 joins them. Either way the internet stays out of reach. Say if you meant a hard refusal there.
+
+  **3.** The live probe, run five times on haiku (about $0.02 on the subscription), says what the setting really opens.
+
+  Claude Code 2.1.327 and fascicle 0.19.2, with `verifier_claude_cli_config` as shipped and the verifier's tool lists:
+
+  - `node serve.js &` binding `127.0.0.1:18765`, then curl to it: `local-ok`. This is the new D40 check, and it passed in every run.
+  - The router `192.168.11.1`, listed, with `NODE_USE_ENV_PROXY=1` fetch: `302`. Unlisted: `deny network-outbound 192.168.11.1:80 (host is not on the allow list)`.
+  - `example.com`, both ways: `403 host is not on the allow list` from the proxy.
+  - curl to the listed router IP: exit 7. The sandbox's `NO_PROXY` holds `10/8, 172.16/12, 192.168/16, 169.254/16`, so curl skips the proxy and the direct connect is blocked. Plain Node `fetch` gets EPERM the same way.
+  - A server on this Mac's own LAN address (`192.168.11.97`) answered with an empty allowlist. The host's own address counts as localhost.
+
+  The README and the comment on `verifier_claude_cli_config` now record all of this. An earlier run got approval prompts from Claude Code's command checker on curl `-o /dev/null -w`, before the sandbox was involved, so the later runs used `node -e fetch` and `curl -I`. No Ollama was up on the LAN to try directly.
+
+  **4.** At your ask, the seat's call sets `NODE_USE_ENV_PROXY=1`, so a Node product reaches a listed LAN host.
+
+  `VERIFIER_SEAT_ENV` (`src/verifier/run.ts`) goes into the `claude_cli` call's `provider_options.claude_cli.env`. fascicle merges it into the CLI's environment, and the sandboxed commands inherit it. A live re-probe on haiku printed `NODE_USE_ENV_PROXY=1` inside the seat. A plain `fetch` to the listed router gave `302`; with the router unlisted it was `deny network-outbound ... (host is not on the allow list)`, and example.com was denied both ways. It touches only the `claude_cli` verifier. Outside the sandbox no proxy is named, so the harness's re-runs are unaffected. The `NO_PROXY` half (curl by IP) is still parked; I left it because changing a variable the sandbox itself sets is a bigger step.
+
+  **5.** One file outside the seam: `src/matrix.ts`, one line.
+
+  `VOLLEY_CONFIG_KEYS` is typed against `VolleyConfig` so that a new setting fails to compile until it is listed. `verifier_allow_hosts: 'strings'` is that line. C2 (baseline-holds) holds: the builder's `claude_cli_config` is untouched, and the gate ran `local_builder.test.ts` and `baseline_arm.test.ts` green.

@@ -13,6 +13,10 @@
  * A path that reaches through a symbolic link is refused too: `contain()` is
  * lexical, so `test/` linked to `src/` would otherwise let a write the
  * patterns allow land in the source.
+ *
+ * The red-first tester of `--verify always` holds the same tools in a
+ * throwaway copy of the seed, and may write new files only
+ * (`red_first_tools`).
  */
 import { lstatSync, realpathSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -117,6 +121,41 @@ export function tester_refusal(
     return err instanceof Error ? err.message : String(err);
   }
   return refusal_message(workspace, gate_paths, abs, path);
+}
+
+/** Why a red-first tester may not write `path` in its copy of the seed, as
+ * the message its writers refuse with, or null when it may. It is held as
+ * today's tester is, and to new files besides: a path the seed already has is
+ * the seed's, since a test of its own file can be kept out of the builder's
+ * workspace and a change to a seed file can't. */
+export function red_first_refusal(
+  copy_root: string,
+  seed_root: string,
+  gate_paths: ReadonlyArray<string>,
+  path: string,
+): string | null {
+  const refusal = tester_refusal(copy_root, gate_paths, path);
+  if (refusal !== null) return refusal;
+  const rel = relative(resolve(copy_root), contain(copy_root, path));
+  if (!lexists(join(seed_root, rel))) return null;
+  return `the tester can't write ${path}: the seed already has that file. Write each test in a new file of its own.`;
+}
+
+/** The red-first tester's tool set, rooted at its copy of the seed: the read
+ * trio, then `write_file` and `edit_file` held to new files under the test
+ * and fixture gate paths (`red_first_refusal`). */
+export function red_first_tools(
+  copy_root: string,
+  seed_root: string,
+  gate_paths: ReadonlyArray<string>,
+): Tool[] {
+  return [
+    ...read_only_tools(copy_root),
+    ...write_tools(copy_root, (_abs, path) => {
+      const refusal = red_first_refusal(copy_root, seed_root, gate_paths, path);
+      if (refusal !== null) throw new Error(refusal);
+    }),
+  ];
 }
 
 /** The tester's tool set: the read trio, then `write_file` and `edit_file`

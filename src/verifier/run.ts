@@ -43,6 +43,7 @@ import { with_build_copy } from '../build_copy.js';
 import type { CopyOptions } from '../build_copy.js';
 import { VERIFIER_ALLOWED_TOOLS, VERIFIER_DISALLOWED_TOOLS } from '../claude_cli_permissions.js';
 import { refuse_uncontained_verifier, unguarded_builder } from '../config.js';
+import { named_item_id } from '../contract/index.js';
 import { command_env, seat_base_url, verifier_network_allowlist, verifier_sandbox_engine } from '../engine.js';
 import type { VerifierNetworkInput, VerifierSandboxOptions } from '../engine.js';
 import { prewarm_ollama_model } from '../prewarm.js';
@@ -224,13 +225,6 @@ function present(value: string | null | undefined): string | null {
   return trimmed === '' ? null : trimmed;
 }
 
-/** The item id a result names, whatever is written around it (`s1`,
- * `S1 (balance-prints-total)`), or null when it names none. */
-function item_id(raw: string): string | null {
-  const match = /^\W*([SC])\s*([1-9][0-9]*)\b/i.exec(raw);
-  return match === null ? null : `${(match[1] ?? '').toUpperCase()}${match[2] ?? ''}`;
-}
-
 /** A slug from what the seat wrote: lower-cased, anything but a letter or a
  * digit turned to a hyphen. */
 function slug_of(raw: string): string {
@@ -314,7 +308,7 @@ export function settle_report(items: readonly ContractItem[], reported: ReportOu
   const known: ReadonlySet<string> = new Set(items.map((item) => item.id));
   const by_item = new Map<string, ItemResult>();
   for (const [index, result] of reported.results.entries()) {
-    const id = item_id(result.item);
+    const id = named_item_id(result.item);
     if (id === null || !known.has(id)) {
       notes.push({
         subject: `results[${String(index)}]`,

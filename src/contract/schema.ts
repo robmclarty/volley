@@ -54,6 +54,15 @@ export const contract_item_schema = z
     path: ['kind'],
   });
 
+/** The item id a seat's entry names, whatever is written around it (`s1`,
+ * `S1 (balance-prints-total)`), or null when it names none. A seat that
+ * reports per item writes ids loosely, and each one that does is read the
+ * same way. */
+export function named_item_id(raw: string): string | null {
+  const match = /^\W*([SC])\s*([1-9][0-9]*)\b/i.exec(raw);
+  return match === null ? null : `${(match[1] ?? '').toUpperCase()}${match[2] ?? ''}`;
+}
+
 /** An item line: `- **S1 (slug)**: text`. */
 const ITEM_LINE = /^- \*\*([SC][0-9]+) \(([^)]*)\)\*\*:(?: (.*))?$/;
 

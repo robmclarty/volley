@@ -235,6 +235,7 @@ const CRITIQUE_REFUSED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
   ['ladder', '--ladder'],
   ['tester', '--tester'],
   ['tester_model', '--tester-model'],
+  ['verify', '--verify'],
   ['critic_prefilter', '--critic-prefilter'],
   ['holdout', '--holdout'],
   ['builder_permission_mode', '--builder-permission-mode'],
@@ -518,9 +519,26 @@ function resolve_tester(value: unknown, env: Record<string, string | undefined>)
   throw config_error(`--tester (tester) / VOLLEY_TESTER takes on or off; got: ${JSON.stringify(given)}`);
 }
 
-/** The tester's model with the tester on: `--tester-model` (`tester_model`),
- * else `VOLLEY_TESTER_MODEL`, else the critic's. With it off, null, and a
- * model named by flag or config is refused rather than ignored; the variable,
+/** `--verify` (`verify`): `always` is the full run, and `never` or unset is
+ * today's (D29 (verify-opt-in)). `auto` is refused until something says what
+ * it should key on (D23 (auto-unset)). */
+function resolve_verify(value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  const setting = typeof value === 'string' ? value.trim() : value;
+  if (setting === 'always' || setting === 'never') return setting === 'always';
+  if (setting === 'auto') {
+    throw config_error(
+      '--verify auto (verify) is not available yet: nothing says which runs it should verify. ' +
+        'Pass always for the full run, or never for the run without it',
+    );
+  }
+  throw config_error(`--verify (verify) takes always or never; got: ${JSON.stringify(value)}`);
+}
+
+/** The tester's model where a tester runs, `--tester on` or the full run's
+ * red-first one: `--tester-model` (`tester_model`), else
+ * `VOLLEY_TESTER_MODEL`, else the critic's. With neither, null, and a model
+ * named by flag or config is refused rather than ignored; the variable,
  * which may be set for every run, is left unread. */
 function resolve_tester_model(
   tester: boolean,
@@ -531,7 +549,7 @@ function resolve_tester_model(
   const named = typeof value === 'string' ? value.trim() : value;
   if (!tester) {
     if (named === undefined || named === null || named === '') return null;
-    throw config_error('--tester-model (tester_model) applies only with --tester on');
+    throw config_error('--tester-model (tester_model) applies only with --tester on or --verify always');
   }
   if (named !== undefined && named !== null && named !== '') {
     if (typeof named !== 'string') {
@@ -645,8 +663,11 @@ function refuse_unready_tester(
   gate_paths: ReadonlyArray<string>,
   critic_provider: CriticProvider,
   guarded: boolean,
+  red_first = false,
 ): void {
-  if (check_resolved === 'none') {
+  // A red-first test carries its own command, which the harness runs (D12
+  // (tests-carry-commands)), so it needs no check to go red.
+  if (!red_first && check_resolved === 'none') {
     throw config_error(
       '--tester on needs a check for its test to fail: set --check to a command, or to auto ' +
         'in a workspace with checkride, rather than none',
@@ -654,12 +675,13 @@ function refuse_unready_tester(
   }
   if (writable_gate_patterns(gate_paths).length === 0) {
     throw config_error(
-      '--tester on needs a test or fixture gate pattern to write under; gate_paths names none',
+      `${red_first ? '--verify always' : '--tester on'} needs a test or fixture gate pattern ` +
+        'to write under; gate_paths names none',
     );
   }
   if (critic_provider !== 'claude_cli' && !guarded) {
     throw config_error(
-      `a tester on '${critic_provider}' writes tests the check then runs, so it is contained as a ` +
+      `a tester on '${critic_provider}' writes tests the ${red_first ? 'harness' : 'check'} then runs, so it is contained as a ` +
         `builder is: launch volley inside its sandbox container (VOLLEY_CONTAINED=1), or pass ` +
         `--allow-unsandboxed-builder (VOLLEY_ALLOW_UNSANDBOXED_BUILDER=1). A claude_cli builder ` +
         `stays on the host, so with one, the opt-out is the only way.`,
@@ -1075,17 +1097,29 @@ export function resolve_config(
   const check = raw.check ?? DEFAULT_CHECK;
   const check_resolved = resolve_check_runner(check, workspace);
   const tester = resolve_tester(raw.tester, builder_env);
-  if (tester) {
+  // A critique or a verify refused it above, with the builder's settings.
+  const full_run = resolve_verify(raw.verify);
+  if (tester && full_run) {
+    throw config_error(
+      "--tester on can't be set with --verify always: the full run has a tester of its own, which " +
+        'writes a test per contract item. Drop --tester',
+    );
+  }
+  if (tester || full_run) {
     refuse_unready_tester(
       check_resolved,
       gate_paths,
       critic_provider,
-      options.uncontained_builder === 'ask' || !unguarded_builder(raw, builder_env),
+      // Under acp a person approves each of today's tester's edits. A
+      // red-first tester writes in a copy and the harness runs its tests,
+      // with no one asked, so only containment or the opt-out holds it.
+      (!full_run && options.uncontained_builder === 'ask') || !unguarded_builder(raw, builder_env),
+      full_run,
     );
   }
   const lean_seats = resolve_lean_seats(raw.lean_seats, critic_provider);
   const critic_model = raw.critic_model ?? DEFAULT_CRITIC_MODEL;
-  const tester_model = resolve_tester_model(tester, raw.tester_model, builder_env, critic_model);
+  const tester_model = resolve_tester_model(tester || full_run, raw.tester_model, builder_env, critic_model);
   // Only `volley verify` seats a contract writer and a verifier so far.
   const contract_model = resolve_contract_model(raw.contract_model, verify);
   const verifier_model = resolve_verifier_model(raw.verifier_model, verify);
@@ -1146,6 +1180,7 @@ export function resolve_config(
     critic_effort,
     tester,
     tester_model,
+    ...(full_run ? { verify: 'always' as const } : {}),
     ...(contract_model !== undefined ? { contract_model } : {}),
     ...(verifier_model !== undefined ? { verifier_model } : {}),
     ...(verifier_allow_hosts !== undefined ? { verifier_allow_hosts } : {}),

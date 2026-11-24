@@ -328,7 +328,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - like: `../gauntlet/driver/lib/s0_run.mjs`
     - proof: `cd ../gauntlet/driver && node --test test/s0_run.test.mjs` passes; a config `holds` list, by arm and bank with the ruling's reason, marks pairs as held: `s0 run` skips them, the report counts them as holds and `--check` accepts them, and the shipped config holds the haiku arm and the rest of the V1 bank under D52 (stage0-trim)
     - model: sonnet (a filter and a count)
-47. [ ] feat(verifier): localhost and named LAN hosts under the macOS sandbox
+47. [x] feat(verifier): localhost and named LAN hosts under the macOS sandbox
     - seam: `src/engine.ts`, `src/verifier/run.ts`, `src/config.ts`, `src/cli.ts`, `src/types.ts`, `src/preflight.ts`, `README.md`, `test/unit/config.test.ts`, `test/integration/verifier_seat.test.ts`
     - like: `test/integration/verifier_seat.test.ts`
     - proof: `pnpm exec vitest run test/integration/verifier_seat.test.ts test/unit/config.test.ts` passes; on macOS a `claude_cli` verifier's sandbox sets `allow_local_binding` and on Linux it doesn't, its `network_allowlist` holds the seat URLs' hosts and each `--verifier-allow-host`, a host that is not a LAN address is refused by name with exit 5, a run's builder call is unchanged (C2 (baseline-holds)), the live probe of D40 (sandbox-probe-first) adds a command that binds a port and reaches it, and the README names what the setting opens (D53 (verifier-lan-only))

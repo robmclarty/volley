@@ -9,6 +9,7 @@ export {
   CONTRACT_CAP,
   contract_item_schema,
   make_contract,
+  named_item_id,
   parse_items,
   print_items,
 } from './schema.js';

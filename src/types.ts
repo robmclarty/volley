@@ -110,6 +110,12 @@ export type TesterProof = 'newly_red' | 'baseline_red';
 
 export type CriticPreset = 'reviewer' | 'optimizer' | 'researcher';
 
+/** `--verify`: whether a run is the full one, with a contract, red-first
+ * tests, a verifier and the harness's tally (`always`), or today's (`never`,
+ * the default: D29 (verify-opt-in) in
+ * `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/`). */
+export type VerifySetting = 'always' | 'never';
+
 /** `--tester`: whether a tester writes a failing test from the criteria
  * before the first build. */
 export type TesterSetting = 'on' | 'off';
@@ -219,6 +225,9 @@ export type VolleyConfig = {
   critic_effort?: EffortRung;
   tester?: TesterSetting;
   tester_model?: string;
+  /** `--verify`: `always` for the full run, `never` (the default) for
+   * today's. */
+  verify?: VerifySetting;
   /** `--contract-model`: the contract seat's model, where one runs. */
   contract_model?: string;
   /** `--verifier-model`: the verifier's model, where one runs. */
@@ -328,8 +337,13 @@ export type ResolvedConfig = {
    * by default. It takes the critic's provider, URL and effort. */
   tester: boolean;
   /** The tester's model: `--tester-model`, else the critic's. Null with the
-   * tester off. */
+   * tester off and no full run. */
   tester_model: string | null;
+  /** `always` on the full run (`--verify always`), whose tester is the
+   * red-first one: a test per contract item, written in a throwaway copy of
+   * the seed. Absent on every other run, as `contract_model` is, so that a
+   * run without it resolves to the config it always did. */
+  verify?: 'always';
   /** The contract seat's model (`--contract-model`); absent, the seat takes
    * the critic's. It is absent rather than null so that a run with no
    * contract seat resolves to the config it always did. */
