@@ -65,7 +65,7 @@ import {
 } from './claude_cli_permissions.js';
 import { builder_rungs, ignores_effort, ladder_rung_text } from './config.js';
 import { detect_containment } from './containment.js';
-import { critic_off } from './loop_state.js';
+import { critic_off, full_run } from './loop_state.js';
 import { contract_model } from './contract/run.js';
 import { critic_canary, critic_seat_model } from './critic/run.js';
 import type { CriticSeatKind } from './critic/run.js';
@@ -130,9 +130,11 @@ function seat_endpoints(
   const builder = takes_seat_url(config.builder_provider)
     ? seat_base_url(config.builder_provider, config.builder_url, env)
     : null;
-  // Under `--critic none` the critic's seat is never called, so nothing of it is probed.
+  // Under `--critic none` the critic's seat is never called, so nothing of it
+  // is probed, unless the full run seats its contract writer, tester and
+  // verifier there.
   const critic =
-    !critic_off(config) && takes_seat_url(config.critic_provider)
+    (!critic_off(config) || full_run(config)) && takes_seat_url(config.critic_provider)
       ? seat_base_url(config.critic_provider, config.critic_url, env)
       : null;
   // The prefilter and the tester sit on the critic's server.
@@ -456,6 +458,12 @@ function report_tester(
   renderer: Renderer,
   env: Record<string, string | undefined>,
 ): void {
+  if (full_run(config)) {
+    // The full run's tester writes one test per contract item in a copy of
+    // the seed, and the harness places what it accepts.
+    renderer.info(seat_line('tester', tester_model(config), config.critic_provider, config.critic_url, env));
+    return;
+  }
   if (!config.tester) {
     if (config.mode === 'run') renderer.info('tester: off');
     return;
@@ -599,7 +607,7 @@ export async function preflight(
     );
     renderer.info(`sandbox image: ${config.sandbox_image}`);
   }
-  if (config.mode === 'verify') {
+  if (config.mode === 'verify' || full_run(config)) {
     renderer.info(
       seat_line('contract', contract_model(config), config.critic_provider, config.critic_url, env),
     );
@@ -626,7 +634,7 @@ export async function preflight(
   report_worktree_fate(config, renderer);
   report_gate_posture(config, renderer);
   report_claude_cli(config, renderer, env, probes.claude_version ?? claude_version);
-  if (config.mode === 'verify') {
+  if (config.mode === 'verify' || full_run(config)) {
     const refusal = verifier_sandbox_refusal(config.critic_provider, env, {
       ...probes.sandbox,
       ...(probes.claude_version !== undefined ? { claude_version: probes.claude_version } : {}),

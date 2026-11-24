@@ -241,6 +241,14 @@ export function write_resolved_config(
     // Kept so a resumed run keeps scoring. The state directory is outside the
     // workspace whenever a holdout is set, so no seat reads it here.
     ...(config.holdout !== null ? { holdout: config.holdout } : {}),
+    // Recorded only on the full run, so every other run writes the record it
+    // did before, and a resumed full run resumes as one, with its seats'
+    // models and its hidden share.
+    ...(config.verify === 'always' ? { verify: config.verify } : {}),
+    ...(config.hidden_share !== undefined ? { hidden_share: config.hidden_share } : {}),
+    ...(config.contract_model !== undefined ? { contract_model: config.contract_model } : {}),
+    ...(config.verifier_model !== undefined ? { verifier_model: config.verifier_model } : {}),
+    ...(config.verifier_allow_hosts !== undefined ? { verifier_allow_hosts: config.verifier_allow_hosts } : {}),
     builder_permission_mode: config.builder_permission_mode,
     critic_preset: config.critic_preset,
     critic_prompt_path: config.critic_prompt_path,

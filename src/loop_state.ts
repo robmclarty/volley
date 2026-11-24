@@ -47,6 +47,13 @@ export function initial_state(): LoopState {
     hidden: null,
     failures: [],
     test_conflict: null,
+    contract: null,
+    contract_record: null,
+    contract_cost_usd: 0,
+    verifier: null,
+    verifier_cost_usd: 0,
+    verification: null,
+    refuted: [],
   };
 }
 
@@ -95,13 +102,40 @@ export function critic_off(config: ResolvedConfig): boolean {
   return config.critic_preset === 'none';
 }
 
+/** Whether the run is the full run (`--verify always`): the contract, the
+ * red-first tests, and a verifier after each green gate, with no critic
+ * (D39 (verify-seat-flags)). */
+export function full_run(config: ResolvedConfig): boolean {
+  return config.verify === 'always';
+}
+
+/** What the guard reads beside the config: whether the flow verifies each
+ * green build, so that acceptance waits on the harness's tally (D8
+ * (harness-tallies)). Off for a flow built with no verifier, which every run
+ * but the full one is. */
+export type GateOptions = { verifies?: boolean };
+
 /** Whether this iteration's work is accepted: a green check the critic
  * approved, or, with no critic, a check that ran and passed. A check that
- * never ran gates nothing, so it never accepts a run without a critic. */
-function accepted(config: ResolvedConfig, state: LoopState): boolean {
+ * never ran gates nothing, so it never accepts a run without a critic. Where
+ * the flow verifies, a green check also needs the harness's tally of the
+ * verifier's report to be anything but `failed`: no seat's word ends the
+ * run, only what the harness reproduced. */
+function accepted(config: ResolvedConfig, state: LoopState, options: GateOptions): boolean {
   if (!hidden_held(state)) return false;
-  if (critic_off(config)) return state.check?.ran === true && state.check.ok;
+  if (critic_off(config)) {
+    const green = state.check?.ran === true && state.check.ok;
+    if (options.verifies !== true) return green;
+    return green && state.verification !== null && state.verification.verdict.status !== 'failed';
+  }
   return state.check?.ok === true && state.verdict === 'approved';
+}
+
+/** Whether this iteration's verifier is due: the build ran to a green gate,
+ * and every hidden test it had passed. A red gate or a failed hidden test
+ * already sends the work back, so nothing is spent verifying it. */
+export function verify_due(s: LoopState): boolean {
+  return s.builder !== null && s.check?.ran === true && s.check.ok && hidden_held(s) && s.test_conflict === null;
 }
 
 /** Whether this iteration's hidden tests are due: the run has some, its
@@ -197,10 +231,11 @@ function gate_edit_halt(config: ResolvedConfig, state: LoopState): boolean {
 export function gate(
   config: ResolvedConfig,
   state: LoopState,
+  options: GateOptions = {},
 ): { stop: boolean; state: LoopState } {
   const conflict = state.test_conflict !== null;
   const gate_edit = gate_edit_halt(config, state);
-  const success = accepted(config, state) && !gate_edit && !conflict;
+  const success = accepted(config, state, options) && !gate_edit && !conflict;
   const cap = cost_cap_hit(config, state);
   const passed_early = tester_passed_early(state);
   const halt = conflict

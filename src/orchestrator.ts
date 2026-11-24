@@ -36,11 +36,11 @@ import { detect_containment } from './containment.js';
 import { create_seat_engines, create_volley_engine, dispose_seat_engines } from './engine.js';
 import type { SeatEngines } from './engine.js';
 import { with_builder_sandbox } from './builder.js';
-import { build_critique_flow, build_flow, build_verify_flow, initial_verify_state } from './flow.js';
+import { build_critique_flow, build_flow, build_full_flow, build_verify_flow, initial_verify_state } from './flow.js';
 import type { BuilderSeat, CriticSeat, HeldEngine, TesterSeat, VerifyState } from './flow.js';
 import type { CheckGate } from './phases.js';
 import { run_result_from_state } from './iteration.js';
-import { initial_state, status_of } from './loop_state.js';
+import { full_run, initial_state, status_of } from './loop_state.js';
 import { verifier_sandbox_refusal } from './preflight.js';
 import { write_run_summary } from './summary.js';
 import { trust_key_path } from './trust.js';
@@ -88,6 +88,15 @@ export type OrchestratorDeps = {
   check?: CheckGate;
   abort?: AbortSignal;
   install_signal_handlers?: boolean;
+  /** volley's own environment, which a full run's verifier guard and its
+   * commands read; `process.env` unless a test says. */
+  env?: Record<string, string | undefined>;
+  /** Derives a full run's `claude_cli` verifier's sandboxed engine; volley's
+   * own unless a test stands in for it. */
+  sandbox_engine?: (engine: Engine, options: VerifierSandboxOptions) => Engine;
+  /** What a full run's `claude_cli` verifier's sandbox is judged by; the
+   * machine's own unless a test says. */
+  sandbox_probes?: SandboxProbes;
 };
 
 export async function run_volley(
@@ -96,6 +105,13 @@ export async function run_volley(
   resume_from: LoopState | null = null,
 ): Promise<RunResult> {
   const { renderer } = deps;
+  // A full run's verifier runs the build's code with a shell, so a
+  // `claude_cli` one that can't be sandboxed here is refused before any
+  // state is written or any seat spends (D28 (verifier-claude-sandbox)).
+  if (full_run(config)) {
+    const refusal = verifier_sandbox_refusal(config.critic_provider, deps.env ?? process.env, deps.sandbox_probes);
+    if (refusal !== null) throw config_error(`the claude_cli verifier can't be held here: ${refusal}`);
+  }
 
   if (resume_from === null) {
     initialize_run_state(config);
@@ -214,17 +230,43 @@ async function run_loop(
     critic: { ...deps.seats?.critic, engine: engines.critic },
     tester: { ...deps.seats?.tester, engine: engines.critic },
   };
-  const flow = build_flow(
-    {
-      seats,
-      config,
-      renderer,
-      bash_executor,
-      baseline,
-      ...(deps.check !== undefined ? { check: deps.check } : {}),
-    },
-    resume_from,
-  );
+  const flow_deps = {
+    seats,
+    config,
+    renderer,
+    bash_executor,
+    baseline,
+    ...(deps.check !== undefined ? { check: deps.check } : {}),
+  };
+  const flow = full_run(config)
+    ? build_full_flow(
+        {
+          ...flow_deps,
+          seats: {
+            ...seats,
+            // The verifier rides the seats' engine, the critic's, and derives
+            // its sandboxed one from it for each session.
+            verifier: {
+              engine: engines.critic,
+              ...(deps.env !== undefined ? { env: deps.env } : {}),
+              ...(deps.sandbox_engine !== undefined ? { sandbox_engine: deps.sandbox_engine } : {}),
+            },
+          },
+          seed_engine: (seed_root: string): HeldEngine => {
+            // A `claude_cli` seat reads in its engine's session directory, so
+            // the contract seat and the tester each get one on their copy.
+            if (deps.engine !== undefined) return { engine: deps.engine, dispose: async () => {} };
+            const engine = create_volley_engine({
+              workspace: seed_root,
+              critic_provider: config.critic_provider,
+              critic_url: config.critic_url,
+            });
+            return { engine, dispose: () => engine.dispose() };
+          },
+        },
+        resume_from,
+      )
+    : build_flow(flow_deps, resume_from);
 
   try {
     const { value, converged } = await execute_flow(config, deps, flow, { resume_from });

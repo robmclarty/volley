@@ -11,7 +11,8 @@ import { join, relative, resolve } from 'node:path';
 import { aborted_error } from 'fascicle';
 import type { RunContext, StreamChunk, ToolApprovalHandler } from 'fascicle';
 import { run_builder, TEST_CONFLICT_FILE } from './builder.js';
-import type { BuilderLadder, PreviousRound } from './builder.js';
+import type { BuilderLadder, ConfirmedFailure, PreviousRound } from './builder.js';
+import { with_build_copy } from './build_copy.js';
 import {
   collect_changes,
   collect_patch,
@@ -40,12 +41,17 @@ import {
 } from './hidden_tests.js';
 import { archive_holdout_log, score_build } from './holdout.js';
 import {
+  archive_contract,
   archive_iteration,
+  archive_red_first,
+  archive_refuted,
   archive_seed_check,
   archive_tester_files,
   lock_tests,
   run_result_from_state,
 } from './iteration.js';
+import { contract_model, make_contract_step, run_contract } from './contract/run.js';
+import type { ContractDeps } from './contract/run.js';
 import { climb_reason, critic_off, rung_for_build, tester_opened, tester_proof_of } from './loop_state.js';
 import type { Renderer } from './render/renderer.js';
 import { write_run_summary } from './summary.js';
@@ -53,8 +59,21 @@ import { run_red_first_tester, run_tester, tester_model } from './tester/run.js'
 import type { RedFirstDeps, TesterStep } from './tester/run.js';
 import { check_on_seed, place_tests } from './tester/seed_check.js';
 import { error_kind, phase_error } from './types.js';
-import { fold_failures } from './verdict.js';
-import type { ChangeSet, CheckResult, ContractItem, LoopState, ResolvedConfig, TestConflict, Verdict } from './types.js';
+import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
+import type { CheckedReport } from './verdict.js';
+import { reproduce_report } from './verifier/index.js';
+import { run_verifier, verifier_model } from './verifier/run.js';
+import type { VerifierDeps } from './verifier/run.js';
+import type {
+  ChangeSet,
+  CheckResult,
+  Contract,
+  ContractItem,
+  LoopState,
+  ResolvedConfig,
+  TestConflict,
+  Verdict,
+} from './types.js';
 import { git_checkpoint, iteration_dir, run_state_dir, state_root_within } from './workspace.js';
 import { build_root, linked_modules, linked_modules_env } from './worktree.js';
 
@@ -261,6 +280,8 @@ function next_iteration(s: LoopState): LoopState {
     restored_tests: [],
     hidden: null,
     test_conflict: null,
+    verifier: null,
+    verification: null,
   };
 }
 
@@ -272,11 +293,50 @@ function next_iteration(s: LoopState): LoopState {
 function previous_round(config: ResolvedConfig, s: LoopState): PreviousRound | null {
   if (s.iteration === 0) return null;
   const hidden_failed = failed_hidden_items(s.red_first?.hidden, s.hidden);
+  const confirmed = confirmed_failures(s.contract, s.verification?.report ?? null);
   return {
     check: s.check,
     step_limit_hit: s.builder?.finish_reason === 'max_steps' ? config.builder_max_steps : null,
     ...(hidden_failed.length > 0 ? { hidden_failed } : {}),
+    ...(confirmed.length > 0 ? { confirmed } : {}),
   };
+}
+
+/** The tail of what a confirmed failure's command printed in the harness's
+ * last run of it, or nothing when no run of it exited. */
+function confirmed_output(check: CheckedReport['results'][number]['check']): string {
+  if (!('attempts' in check)) return '';
+  const last = check.attempts.at(-1);
+  return last?.kind === 'exited' ? last.output : '';
+}
+
+/** Each failure the harness confirmed in a verification, as the next builder
+ * hears of it: an item's id and text, or a finding's slug and text, with the
+ * command, what the verifier saw, and what the command printed. A result or
+ * finding the harness didn't confirm is left out: a seat's claim alone sends
+ * nothing back (D8 (harness-tallies)). */
+function confirmed_failures(contract: Contract | null, report: CheckedReport | null): ConfirmedFailure[] {
+  if (report === null) return [];
+  const text = new Map((contract?.items ?? []).map((item) => [item.id, item.text]));
+  const items = report.results
+    .filter((result) => result.status === 'fail' && result.command !== undefined)
+    .map((result) => ({
+      subject: result.item,
+      text: text.get(result.item) ?? '',
+      command: result.command ?? '',
+      saw: result.saw,
+      output: confirmed_output(result.check),
+    }));
+  const findings = report.findings
+    .filter((finding) => finding.check.outcome === 'confirmed')
+    .map((finding) => ({
+      subject: finding.slug,
+      text: finding.text,
+      command: finding.command,
+      saw: finding.saw,
+      output: confirmed_output(finding.check),
+    }));
+  return [...items, ...findings];
 }
 
 /** What changed in the build root since the baseline, reported as it's
@@ -523,21 +583,177 @@ export async function red_first_phase(
   } catch (err) {
     throw phase_error('tester', s.iteration, err);
   }
+  const red_first = {
+    tester: record,
+    accepted: visible,
+    rejected: checked.rejected,
+    untested: plan.untested,
+    archive,
+    lock,
+    hidden: kept,
+  };
+  // Last, once the tests are placed and locked, so a resume that finds it
+  // finds them all, and runs no tester again.
+  archive_red_first(config, red_first);
   return {
     ...folded,
     // An iteration's field, and this session opened none: left as it was, so
     // the first build opens round 1 itself.
     tester: s.tester,
     tester_hashes: { ...s.tester_hashes, ...written.hashes },
-    red_first: {
-      tester: record,
-      accepted: visible,
-      rejected: checked.rejected,
-      untested: plan.untested,
-      archive,
-      lock,
-      hidden: kept,
+    red_first,
+  };
+}
+
+/** How a seat that reads a copy gets its engine: one built on the copy, since
+ * a `claude_cli` seat works in its engine's session directory, and how to let
+ * it go. */
+export type SeatEngineFor = RedFirstDeps['engine_for'];
+
+/** What the full run's contract seat reads as the goal: the prompt, and the
+ * acceptance criteria when the caller gave any. */
+function contract_goal(config: ResolvedConfig): string {
+  return config.criteria.length === 0 ? config.prompt : `${config.prompt}\n\nAcceptance criteria:\n${config.criteria}`;
+}
+
+/** `contract`: under `--verify always`, before the tests and the first
+ * build, the contract seat reads the goal and a throwaway copy of the build
+ * root, which is still the seed, and drafts the items the build is judged
+ * against (part 1). It sees no implementation, since none exists yet, and
+ * nothing it does reaches the build (keyframes C1
+ * (only-the-builder-changes-the-build)). The contract is written to the
+ * run's state directory by rename, where a resume reads it back, and opens
+ * no iteration: the session's spend joins the run's totals, apart from the
+ * other seats'. */
+export async function contract_run_phase(
+  deps: PhaseDeps,
+  engine_for: SeatEngineFor,
+  s: LoopState,
+  ctx: RunContext,
+): Promise<LoopState> {
+  const { config, renderer } = deps;
+  const n = s.iteration;
+  renderer.phase_start(n, 'contract');
+  const copied = await with_build_copy(
+    {
+      build_root: resolve(build_root(config.workspace, config.worktree)),
+      linked_modules: linked_modules(config.workspace, config.worktree),
+      keep_out: [config.workspace, run_state_dir(config)],
+      prefix: 'volley-contract-',
     },
+    async (copy) => {
+      const held = engine_for(copy.root);
+      try {
+        const seat_deps: ContractDeps = {
+          engine: held.engine,
+          config,
+          seed_root: copy.root,
+          on_chunk: renderer.critic_chunk,
+        };
+        return await run_contract(
+          make_contract_step(seat_deps),
+          seat_deps,
+          { goal: contract_goal(config), caller: [] },
+          ctx,
+        );
+      } catch (err) {
+        throw phase_error('contract', n, err);
+      } finally {
+        await held.dispose();
+      }
+    },
+  );
+  if (!copied.ok) throw phase_error('contract', n, new Error(`the seed's copy was refused: ${copied.reason}`));
+  const drafted = copied.value;
+  if (!drafted.ok) throw phase_error('contract', n, new Error(drafted.reason));
+  const { contract, left_out, result } = drafted.value;
+  archive_contract(config, contract);
+  const next = { ...s, contract };
+  const folded = result === null ? next : accumulate(next, 'contract', result, contract_model(config));
+  renderer.phase_end(n, 'contract', true);
+  renderer.cost_line(n, 'contract', folded.contract_record?.cost_usd ?? null, folded.total_cost_usd);
+  renderer.info(contract_line(contract, left_out.length));
+  return folded;
+}
+
+/** The operator's line on a drafted contract: its items, and how many drafts
+ * were left out of it. */
+export function contract_line(contract: Contract, left_out: number): string {
+  return (
+    `contract: ${String(contract.items.length)} item(s), ${contract.items.map((item) => item.id).join(', ')}` +
+    (left_out > 0 ? `; ${String(left_out)} drafted item(s) left out` : '')
+  );
+}
+
+/** The verifier seat of a run: the engine its session goes through, the
+ * environment its guard and commands read, and how a `claude_cli` seat's
+ * sandboxed engine is derived, as `run_verifier` takes them. */
+export type VerifierRoundSeat = Pick<VerifierDeps, 'engine' | 'env' | 'sandbox_engine'>;
+
+/** `verifier`: under `--verify always`, after a green gate whose hidden
+ * tests all passed, one fresh verifier session in a throwaway copy of the
+ * build root tries each contract item (part 4). The harness then re-runs
+ * every command it recorded in clean copies, with no model call, skipping
+ * any it refuted in an earlier round (D27 (exit-code-reproduction), D33
+ * (pass-reproduced)), and tallies the round (D8 (harness-tallies)): a
+ * confirmed `fail` sends the work back, with its command and what it showed,
+ * and nothing the seat says ends the run. The tally, the contract and each
+ * item's evidence are archived in the run's state directory, the refuted
+ * commands beside them, each by rename. */
+export async function verifier_round_phase(
+  deps: PhaseDeps,
+  seat: VerifierRoundSeat,
+  s: LoopState,
+  ctx: RunContext,
+): Promise<LoopState> {
+  const { config, renderer } = deps;
+  const n = s.iteration;
+  const contract = s.contract;
+  if (contract === null) throw phase_error('verifier', n, new Error('there is no contract to verify against'));
+  renderer.phase_start(n, 'verifier');
+  const run_dir = run_state_dir(config);
+  const copy = {
+    build_root: resolve(build_root(config.workspace, config.worktree)),
+    linked_modules: linked_modules(config.workspace, config.worktree),
+    keep_out: [config.workspace, run_dir],
+  };
+  let ran: Awaited<ReturnType<typeof run_verifier>>;
+  try {
+    ran = await run_verifier(
+      { ...copy, ...seat, config, on_chunk: renderer.critic_chunk },
+      { goal: config.prompt, items: contract.items },
+      ctx,
+    );
+  } catch (err) {
+    throw phase_error('verifier', n, err);
+  }
+  if (!ran.ok) throw phase_error('verifier', n, new Error(ran.reason));
+  ran.value.notes.forEach((note) => renderer.warn(`verifier: ${note.subject} ${note.reason}`));
+  const folded = accumulate(s, 'verifier', ran.value.result, verifier_model(config));
+  const report = await reproduce_report(ran.value.report, {
+    ...copy,
+    env: check_env(deps),
+    abort: ctx.abort,
+    refuted: s.refuted,
+  });
+  const verdict = tally_verdict({
+    contract,
+    report,
+    gate_green: true,
+    hidden: s.hidden === null ? null : { passed: s.hidden.passed, total: s.hidden.total, failed_items: s.hidden.failed_items },
+    round: n,
+    history: s.failures,
+  });
+  const files = archive_verdict(run_dir, contract, report, verdict);
+  archive_refuted(config, report.refuted);
+  renderer.phase_end(n, 'verifier', verdict.status !== 'failed', verdict.status);
+  renderer.cost_line(n, 'verifier', folded.verifier?.cost_usd ?? null, folded.total_cost_usd);
+  renderer.info(`verdict: ${verdict.status}${verdict.reasons.length > 0 ? ` (${verdict.reasons.join('; ')})` : ''}`);
+  return {
+    ...folded,
+    verification: { report, verdict, files },
+    refuted: report.refuted,
+    failures: verdict.failures,
   };
 }
 

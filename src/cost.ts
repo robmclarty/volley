@@ -141,7 +141,7 @@ export function step_records(result: GenerateResult<unknown>): BuilderStepRecord
  * builder's record also carries its session's turns. */
 export function accumulate(
   state: LoopState,
-  role: 'builder' | 'critic' | 'tester' | 'prefilter',
+  role: 'builder' | 'critic' | 'tester' | 'prefilter' | 'contract' | 'verifier',
   result: GenerateResult<unknown>,
   model: string,
   duration_ms?: number,
@@ -149,9 +149,12 @@ export function accumulate(
   const record = phase_record(result, model, duration_ms);
   const steps = role === 'builder' ? step_records(result) : undefined;
   const cost = record.cost_usd ?? 0;
+  // The contract seat's record sits beside the contract it drafted, which
+  // holds the `contract` field.
+  const key = role === 'contract' ? 'contract_record' : role;
   return {
     ...state,
-    [role]: steps !== undefined ? { ...record, steps } : record,
+    [key]: steps !== undefined ? { ...record, steps } : record,
     total_usage: add_usage(state.total_usage, result.usage),
     total_cost_usd: state.total_cost_usd + cost,
     iteration_cost_usd: state.iteration_cost_usd + cost,
@@ -159,6 +162,8 @@ export function accumulate(
     critic_cost_usd: state.critic_cost_usd + (role === 'critic' ? cost : 0),
     tester_cost_usd: state.tester_cost_usd + (role === 'tester' ? cost : 0),
     prefilter_cost_usd: state.prefilter_cost_usd + (role === 'prefilter' ? cost : 0),
+    contract_cost_usd: state.contract_cost_usd + (role === 'contract' ? cost : 0),
+    verifier_cost_usd: state.verifier_cost_usd + (role === 'verifier' ? cost : 0),
     cost_warned: state.cost_warned || record.cost_usd === null,
   };
 }

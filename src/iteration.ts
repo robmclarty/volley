@@ -20,6 +20,7 @@ import type { RunPatch } from './changes.js';
 import { read_failing_artifacts } from './check/checkride.js';
 import type { CheckrideSummary, CheckrideSummaryCheck } from './check/checkride.js';
 import { EFFORT_RUNGS, ladder_rung_text } from './config.js';
+import { print_items } from './contract/index.js';
 import { EMPTY_USAGE } from './cost.js';
 import { shown } from './render/format.js';
 import { config_error } from './types.js';
@@ -30,16 +31,19 @@ import type {
   CheckArtifact,
   CheckResult,
   ClimbReason,
+  Contract,
   CriticProvider,
   EffortRung,
   LockedFile,
   LoopState,
   PhaseRecord,
+  RedFirstRecord,
   RejectedTest,
   ResolvedConfig,
   RunResult,
   RunStatus,
   Verdict,
+  Verification,
   VolleyConfig,
 } from './types.js';
 import { detect_containment } from './containment.js';
@@ -305,6 +309,73 @@ export function lock_tests(config: ResolvedConfig, accepted: ReadonlyArray<Accep
   return lock;
 }
 
+/** The full run's contract as its seat drafted it, as a path from the run's
+ * state directory: what a resume reads back, so the contract seat runs once
+ * a run. `contract.md` beside it is the same items in keyframes form, for a
+ * person. */
+const CONTRACT_FILE = 'contract.json';
+
+/** The full run's red-first tests as the harness holds them after the seed
+ * check (visible, hidden by hash, rejected and untested), as a path from the
+ * run's state directory, which a resume reads back so the tester runs once
+ * a run. */
+const RED_FIRST_FILE = join(TESTS_DIR, 'red_first.json');
+
+/** The commands the harness refuted across the full run's rounds, as a path
+ * from the run's state directory, which a resume reads back so a refuted
+ * command never runs again. */
+const REFUTED_FILE = 'refuted.json';
+
+/** Write the full run's contract, by rename (D14 (atomic-verdict-writes)):
+ * `contract.json`, which a resume reads, and `contract.md`, its items in
+ * keyframes form. */
+export function archive_contract(config: ResolvedConfig, contract: Contract): void {
+  const run_dir = run_state_dir(config);
+  mkdirSync(run_dir, { recursive: true });
+  write_atomic(join(run_dir, CONTRACT_FILE), `${JSON.stringify(contract, null, 2)}\n`);
+  write_atomic(join(run_dir, 'contract.md'), `# Contract\n\n${print_items(contract.items)}`);
+}
+
+/** Write the full run's red-first record, by rename, once its tests are
+ * placed and locked. It holds no hidden test's body, only the paths and
+ * hashes of the harness's own copies, as the run's state does. */
+export function archive_red_first(config: ResolvedConfig, record: RedFirstRecord): void {
+  const run_dir = run_state_dir(config);
+  mkdirSync(join(run_dir, TESTS_DIR), { recursive: true });
+  write_atomic(join(run_dir, RED_FIRST_FILE), `${JSON.stringify(record, null, 2)}\n`);
+}
+
+/** Write the run's refuted commands, by rename, after each verification. */
+export function archive_refuted(config: ResolvedConfig, refuted: LoopState['refuted']): void {
+  write_atomic(state_path(config, REFUTED_FILE), `${JSON.stringify({ refuted }, null, 2)}\n`);
+}
+
+/** What a resumed full run reads back from its state directory: the
+ * contract, the red-first tests, the refuted commands, and from the last
+ * completed iteration its failure record, its hidden run and its
+ * verification, which the next builder hears of. Each is what the run had
+ * before it stopped, or none when it hadn't got that far. */
+function archived_full_run(
+  run: StateLocation,
+  completed: number,
+): Pick<LoopState, 'contract' | 'red_first' | 'refuted' | 'failures' | 'hidden' | 'verification'> {
+  const contract = read_json(state_path(run, CONTRACT_FILE)) as Contract | null;
+  const red_first = read_json(state_path(run, RED_FIRST_FILE)) as RedFirstRecord | null;
+  const refuted = (read_json(state_path(run, REFUTED_FILE)) as { refuted?: unknown } | null)?.refuted;
+  const recorded =
+    completed === 0
+      ? null
+      : (read_json(join(iteration_dir(run, completed), 'summary.json')) as Record<string, unknown> | null);
+  return {
+    contract: contract !== null && Array.isArray(contract.items) ? contract : null,
+    red_first: red_first !== null && Array.isArray(red_first.accepted) ? red_first : null,
+    refuted: Array.isArray(refuted) ? (refuted as LoopState['refuted']) : [],
+    failures: Array.isArray(recorded?.['failures']) ? (recorded['failures'] as LoopState['failures']) : [],
+    hidden: (recorded?.['hidden'] ?? null) as LoopState['hidden'],
+    verification: (recorded?.['verification'] ?? null) as Verification | null,
+  };
+}
+
 /** Archive one completed iteration: verdict files, check artifacts, the
  * build root's patch against the run's baseline (`changes.patch`, when the
  * build root is a git repository), and the per-iteration summary. */
@@ -429,6 +500,14 @@ export function archive_iteration(
     // file it wrote, lifted out to this folder (D13 (conflict-by-file)).
     // Null on every iteration that flagged none. Additive.
     test_conflict: state.test_conflict,
+    // The full run's verifier session and its verification: the report
+    // after the harness's re-runs, the tally, and where the archive put
+    // them. Null when no verifier ran this iteration, and absent on every
+    // other run. A resumed run reads the verification back, for its next
+    // builder. Additive.
+    ...(config.verify === 'always'
+      ? { verifier: phase_summary(state.verifier), verification: state.verification }
+      : {}),
     iteration_cost_usd: state.iteration_cost_usd,
     iteration_total_cost_usd: state.total_cost_usd,
   });
@@ -461,6 +540,33 @@ export function run_result_from_state(
     salvaged_branch: null,
     run_state_dir: run_state_dir(config),
     mode: config.mode,
+    ...(config.verify === 'always' ? full_run_result(state) : {}),
+  };
+}
+
+/** What a full run's summary adds: each new seat's spend, and the last
+ * round's tally once a verifier has run, as `volley verify` reports its
+ * own. */
+function full_run_result(state: LoopState): Pick<RunResult, 'contract_cost_usd' | 'verifier_cost_usd' | 'verify'> {
+  const last = state.verification;
+  return {
+    contract_cost_usd: state.contract_cost_usd,
+    verifier_cost_usd: state.verifier_cost_usd,
+    ...(last !== null && state.contract !== null
+      ? {
+          verify: {
+            status: last.verdict.status,
+            contract_source: 'drafted' as const,
+            items: last.verdict.items,
+            counts: last.verdict.counts,
+            unverified: last.verdict.unverified,
+            reasons: last.verdict.reasons,
+            contract_cost_usd: state.contract_cost_usd,
+            verifier_cost_usd: state.verifier_cost_usd,
+            files: last.files,
+          },
+        }
+      : {}),
   };
 }
 
@@ -824,6 +930,7 @@ export function load_resume_state(
   const feedback_path = state_path(run, 'feedback.md');
   const feedback = existsSync(feedback_path) ? readFileSync(feedback_path, 'utf8') : null;
 
+  const full = recorded['verify'] === 'always';
   const raw_config: VolleyConfig = {
     prompt: String(recorded['prompt']),
     workspace: String(recorded['workspace']),
@@ -868,8 +975,18 @@ export function load_resume_state(
     // whatever VOLLEY_TESTER says now: a resume interrupted in iteration 1 runs
     // the tester again only if the run had one.
     tester: recorded['tester'] === true ? 'on' : 'off',
-    ...(recorded['tester'] === true && typeof recorded['tester_model'] === 'string'
+    ...((recorded['tester'] === true || full) && typeof recorded['tester_model'] === 'string'
       ? { tester_model: recorded['tester_model'] }
+      : {}),
+    // A full run resumes as one, with the seats' models it recorded; its
+    // seats' provider and URL are the critic's fields it recorded (D39
+    // (verify-seat-flags)).
+    ...(full ? { verify: 'always' as const } : {}),
+    ...(full && typeof recorded['hidden_share'] === 'number' ? { hidden_share: recorded['hidden_share'] } : {}),
+    ...(full && typeof recorded['contract_model'] === 'string' ? { contract_model: recorded['contract_model'] } : {}),
+    ...(full && typeof recorded['verifier_model'] === 'string' ? { verifier_model: recorded['verifier_model'] } : {}),
+    ...(full && Array.isArray(recorded['verifier_allow_hosts'])
+      ? { verifier_allow_hosts: recorded['verifier_allow_hosts'] as string[] }
       : {}),
     // A resumed run keeps the prefilter it recorded, as `--critic-prefilter`
     // takes it, and resolving it checks the model and effort again.
@@ -932,13 +1049,20 @@ export function load_resume_state(
     iteration_cost_usd: 0,
     halt: null,
     cost_warned: false,
-    // No resumed run has red-first tests to read back yet, so it has no
-    // hidden ones either.
-    red_first: null,
     restored_tests: [],
-    hidden: null,
-    failures: [],
     test_conflict: null,
+    contract_record: null,
+    // An older volley's summary has none, and every run but the full one
+    // spends nothing here.
+    contract_cost_usd: summary?.contract_cost_usd ?? 0,
+    verifier: null,
+    verifier_cost_usd: summary?.verifier_cost_usd ?? 0,
+    // A full run keeps its contract, its red-first tests and its refuted
+    // commands, so no seat that wrote them runs again, and a refuted command
+    // never runs again. Every other run has none of them.
+    ...(full
+      ? archived_full_run(run, completed)
+      : { contract: null, red_first: null, refuted: [], failures: [], hidden: null, verification: null }),
   };
 
   return {

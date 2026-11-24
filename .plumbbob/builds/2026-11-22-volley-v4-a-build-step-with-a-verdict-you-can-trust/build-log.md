@@ -40,7 +40,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 23. feat(tester): the seed check rejects a test that passes or can't run
 - ☑ 24. feat(tester): lock accepted tests and undo a builder's edit
 - ☑ 25. feat(tester): the hidden share, run at verdict time
-- ☐ 26. feat(builder): flag a test that conflicts with the goal
+- ☑ 26. feat(builder): flag a test that conflicts with the goal
 - ☐ 27. feat(loop): the full run under `--verify always`
 - ☐ 28. feat(review): the read-only review seat, findings as leads
 - ☐ 29. feat(verifier): leads go to the verifier, the rest to a ledger
@@ -982,3 +982,55 @@ folder, so it rides the branch into the PR.)*
   **5.** Outside the seam, and one limit parked
 
   Outside the seam, all in the computed reach: `src/changes.ts` (`clear_way` exported), `src/workspace.ts` (`keep_in_run`, pulled out so the lock and the hidden share don't duplicate code), `src/iteration.ts`, `src/loop_state.ts`, `src/matrix.ts` and `src/orchestrator.ts`. One file is in neither the seam nor the reach: `test/integration/cli.test.ts`, whose help-order list now includes `--hidden-share`. Because the CLI has no `--verify` flag until step 27, `--hidden-share` works only next to a config file's `verify: always`. I parked one leak path: hidden tests run the builder's code on the host with no sandbox, as the check and the holdout do. Build code written to copy what it finds into the workspace would carry a hidden test to the next session. The README states this as a limit. The `keyframes.md` word count is 2046 of 2000, up from 2029, and that warning was already there before this step.
+
+- 2026-11-24 — step 26 checkpointed · 8fe626187 — feat(builder): flag a test that conflicts with the goal
+- 2026-11-24 — range 7 of 8's stop recorded — run red-first tests on one real task and read what was rejected, locked and hidden, before the full run is built on it
+
+  **Summary**: Range 7 finished the red-first tests' guard rails. Step 25 keeps a hidden share of the accepted tests (a third by default) out of the workspace. They run in copies under the state root after each green gate, and the next builder hears only which item failed. Step 26 lets the builder flag a test that conflicts with the goal by writing `VOLLEY_TEST_CONFLICT.md`. The harness lifts the file into the archive and stops the run as `needs_person`, naming the item. One caveat for the stop: nothing in the CLI reaches the red-first step until step 27 composes the full run. So reading rejected, locked and hidden tests on a real task today needs a small driver script.
+
+  1. Step 26 brought in `needs_person` and exit 9 ahead of step 32
+  2. A flagged build skips its check and critic
+  3. The file is lifted before the change is measured
+  4. Step 25 held the hidden share away from every seat
+
+  **Readout**:
+
+  ```text
+  steps        2 of 2 landed
+               - 25 ad9c38d · 26 8fe6261
+  check        green: 1 of 1 checks, 2 landings
+  proof        met
+  decisions    7 of 7 honored
+  constraints  8 of 8 honored
+  seam         held: 2 of 2 steps, no strays
+  diff         +513 -42 across 9 files
+               - README.md +3 -2
+               - src/builder.ts +42 -9
+               - src/exit_codes.ts +5 -0
+               - src/flow.ts +5 -5
+               - src/iteration.ts +6 -0
+               - src/loop_state.ts +20 -12
+               - src/phases.ts +72 -13
+               - and 2 more
+  spent        8 min · green first run at every landing · 1 drift warning
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Let me write a scratch driver that runs the contract seat and the red-first step on reckon with a real seat, then read its `tests/` archive with you: rejected, locked and hidden. That is the review this stop reserved, and no CLI path reaches the red-first step until step 27. If you'd rather read it on the full run instead, say so, and the review moves to range 8's stop, which already runs `volley run --verify always` on a real task.
+
+  **1.** Step 26 brought in `needs_person` and exit 9 ahead of step 32
+
+  D13 (conflict-by-file) ends a flagged run as needs a person, and D31 (status-exit-codes) gives that status exit 9. A halt needs a status, so step 26 added `needs_person` to `RunStatus` and `EXIT_NEEDS_PERSON = 9` to `src/exit_codes.ts`, with a row in the README's exit table. Step 32 still builds the other three statuses and the tally. Its proof still holds, and its `needs_person` now has a first cause already in place. The render side (summary line, ACP ending) falls back to the generic wording until step 33.
+
+  **2.** A flagged build skips its check and critic
+
+  The flow's post-build `verify` branch now takes a conflict as well as the cost cap. A flagged build spends nothing more: its check is recorded as skipped, never as a pass. The guard puts `test_conflict` ahead of success, since that build's work went unchecked. The branch and guard lines changed in the flow diagram, in `src/flow.ts` and in the README, which `flow_diagram.test.ts` pins.
+
+  **3.** The file is lifted before the change is measured
+
+  The harness reads the note and removes it from the build root before `measure_changes`, so it is no part of the work or its patch. It archives the note as `iterations/NNN/VOLLEY_TEST_CONFLICT.md`. The item it records is the first id in the note that the run has a test for, visible or hidden. A note naming none still halts, with `item: null`. A link in the file's place is removed unread, so a builder can't use the harness to copy a file it can't read into the archive. With `--verify` off, nothing is lifted, and the builder's system prompt is byte-for-byte today's for both `claude_cli` and local builders. The test pins both prompts' full text.
+
+  **4.** Step 25 held the hidden share away from every seat
+
+  Hidden tests run alone in copies under the state root's `.hidden-runs/`. Raw output goes only to `iterations/NNN/hidden.json`. Each green gate records `hidden { passed, total, failed_items }` (D46 (first-green-hidden)), and failures are marked `hidden_test` (D47 (failure-source)). A `claude_cli` builder under `--verify always` runs in Claude Code's sandbox with the state root denied (D42 (host-builder-sandboxed)). Inside the container, `--verify always` is refused with exit 5 until step 48 (D55 (landlock-in-container)).

@@ -49,6 +49,7 @@ import type {
   ResolvedConfig,
   RunResult,
   TesterSetting,
+  VerifySetting,
   VolleyConfig,
 } from './types.js';
 import { default_state_root, state_path } from './workspace.js';
@@ -78,6 +79,10 @@ export type CliFlags = {
   criticEffort?: string;
   tester?: string;
   testerModel?: string;
+  verify?: string;
+  verifyProvider?: string;
+  verifyUrl?: string;
+  verifyModel?: string;
   /** A number when cac coerced it, as it does `runId`. */
   hiddenShare?: string | number;
   contractModel?: string;
@@ -344,6 +349,10 @@ const CRITIQUE_REFUSED_OPTIONS = [
   '--ladder <rungs>',
   '--tester <on|off>',
   '--tester-model <model>',
+  '--verify <mode>',
+  '--verify-provider <name>',
+  '--verify-url <url>',
+  '--verify-model <model>',
   '--hidden-share <share>',
   '--critic-prefilter <model[@effort]>',
   '--holdout <command>',
@@ -428,6 +437,10 @@ export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
     ...(flags.criticEffort !== undefined ? { critic_effort: flags.criticEffort as EffortRung } : {}),
     ...(flags.tester !== undefined ? { tester: String(flags.tester) as TesterSetting } : {}),
     ...(flags.testerModel !== undefined ? { tester_model: String(flags.testerModel) } : {}),
+    ...(flags.verify !== undefined ? { verify: String(flags.verify) as VerifySetting } : {}),
+    ...(flags.verifyProvider !== undefined ? { verify_provider: flags.verifyProvider as CriticProvider } : {}),
+    ...(flags.verifyUrl !== undefined ? { verify_url: String(flags.verifyUrl) } : {}),
+    ...(flags.verifyModel !== undefined ? { verify_model: String(flags.verifyModel) } : {}),
     ...(flags.hiddenShare !== undefined ? { hidden_share: Number(flags.hiddenShare) } : {}),
     ...(flags.contractModel !== undefined ? { contract_model: String(flags.contractModel) } : {}),
     ...(flags.verifierModel !== undefined ? { verifier_model: String(flags.verifierModel) } : {}),
@@ -539,7 +552,14 @@ async function main(argv: string[]): Promise<number> {
     .option('--builder-permission-mode <mode>', 'acceptEdits | bypassPermissions')
     .option('--critic <critic>', 'reviewer | optimizer | researcher | path to prompt file | none (no critic: the check alone gates the run, and a green one ends it)')
     .option('--tester <on|off>', "Before the first build, a tester on the critic's seat writes a failing test from the criteria under the test and fixture gate paths; needs a check (default: off)")
-    .option('--tester-model <model>', "The tester's model, with --tester on (default: the critic's)")
+    .option('--tester-model <model>', "The tester's model, with --tester on or --verify always (default: --verify-model)")
+    .option('--verify <mode>', 'always: the full run, where a contract seat, red-first tests and a verifier with a shell judge each build, the harness tallies the verdict, and no critic runs; never: the run without them; auto is not available yet (default: never)')
+    .option('--verify-provider <name>', "With --verify always, the contract, tester and verifier seats' provider (default: --critic-provider's)")
+    .option('--verify-url <url>', "With --verify always, those seats' server URL (default: --critic-url's)")
+    .option('--verify-model <model>', "With --verify always, those seats' model, under each --<seat>-model (default: --critic-model's)")
+    .option('--contract-model <model>', "With --verify always, the contract seat's model (default: --verify-model)")
+    .option('--verifier-model <model>', "With --verify always, the verifier's model (default: --verify-model)")
+    .option('--verifier-allow-host <host>', "With --verify always, a LAN host (a private or link-local IP, or a .local name) a claude_cli verifier's shell may reach, beside the run's seat URLs; repeat it or separate with commas (default: none)")
     .option('--hidden-share <share>', "With --verify always, the share of the accepted tests, 0 to 1, kept out of the workspace and run only after a green gate, rounded down with one hidden once three are accepted (default: a third)")
     .option('--critic-prefilter <model[@effort]>', "After a green check, a cheap read-only seat on the critic's provider judges first: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides (default: off)")
     .option('--lean-seats', 'Run the read-mostly seats (critic, tester, prefilter) in a smaller Claude Code session, claude_cli only (default: off)')

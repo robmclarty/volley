@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "864bece641db2aa5949ca8f794cca44a4efd36068426a345aa6058560204ba03"
+    "sha256": "ee609abef933851c1d9cae6dd0588090864e78f8f9d97f8172e90add71320131"
   },
   "contract_paths": [],
   "decisions": [
@@ -535,7 +535,7 @@
         "text": "`pnpm exec vitest run test/integration/test_conflict.test.ts test/integration/local_builder.test.ts` passes; under `--verify always` the builder is told it may write `VOLLEY_TEST_CONFLICT.md` naming an item, the harness lifts the file into the archive and halts with the item named, and with the flag off the builder's system prompt is byte-for-byte today's"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-27",

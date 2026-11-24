@@ -6,6 +6,7 @@
  * substrate's shapes, not a re-derivation.
  */
 import type { EffortLevel, FinishReason, Throughput, UsageTotals } from 'fascicle';
+import type { ArchivedFiles, CheckedReport, VerdictRecord } from './verdict.js';
 
 export type Verdict = 'approved' | 'changes_requested';
 
@@ -233,6 +234,13 @@ export type VolleyConfig = {
   /** `--verify`: `always` for the full run, `never` (the default) for
    * today's. */
   verify?: VerifySetting;
+  /** `--verify-provider`, `--verify-url` and `--verify-model`: the wiring of
+   * the full run's contract, tester, verifier and review seats, each
+   * defaulting to the critic's value, since no critic runs beside them (D39
+   * (verify-seat-flags)). Only with `--verify always`. */
+  verify_provider?: CriticProvider;
+  verify_url?: string;
+  verify_model?: string;
   /** `--hidden-share`: the share of the accepted red-first tests kept out of
    * the workspace and run only after a green gate, from 0 to 1. A third
    * unless set; only with `--verify always`. */
@@ -702,7 +710,33 @@ export type LoopState = {
    * null: it didn't, or the run isn't under `--verify always`. A flag halts
    * the run. */
   test_conflict: TestConflict | null;
+  /** The full run's contract, once its seat has drafted it; null before,
+   * and on every other run. Kept for the whole run, and read back on
+   * resume. */
+  contract: Contract | null;
+  /** The contract seat's one session, or null when none ran. */
+  contract_record: PhaseRecord | null;
+  /** The contract seat's spend, apart from the other seats'. */
+  contract_cost_usd: number;
+  /** This iteration's verifier session, or null: no verifier ran, as on
+   * every round whose gate wasn't green or whose hidden tests failed. */
+  verifier: PhaseRecord | null;
+  /** The verifier's spend across the run, apart from the other seats'. */
+  verifier_cost_usd: number;
+  /** This iteration's verification: the verifier's report after the
+   * harness re-ran it, the tally, and its archive's files; null when no
+   * verifier ran. */
+  verification: Verification | null;
+  /** Every command the harness refuted across the run's rounds, which never
+   * runs again (D27 (exit-code-reproduction)). Kept for the whole run, and
+   * read back on resume. */
+  refuted: CheckedReport['refuted'];
 };
+
+/** One round's verification, as the full run holds it: the report after the
+ * harness's re-runs, the tally of it, and where the archive put them, as
+ * paths from the run's state directory. */
+export type Verification = { report: CheckedReport; verdict: VerdictRecord; files: ArchivedFiles };
 
 /** One red-first test kept out of the workspace: the item it is for, with
  * the item's text (the one thing of it a builder may hear), the command
@@ -835,8 +869,13 @@ export type RunResult = {
   salvaged_branch: string | null;
   /** A run, or a critique or a verify, which run no builder. */
   mode: RunMode;
-  /** A verify's verdict, absent on a run and a critique. Additive. */
+  /** A verify's verdict, and a full run's last tally; absent on every other
+   * run and on a critique. Additive. */
   verify?: VerifySummary;
+  /** The full run's contract seat's spend, and its verifier's across the
+   * run's rounds; absent on every other run, as the seats are. Additive. */
+  contract_cost_usd?: number;
+  verifier_cost_usd?: number;
   /** Where this run keeps its config, summary, trajectory, feedback, verdict,
    * and iterations: `<state_dir>/<run_id>/` under a state root, else the
    * workspace's `.volley/`. Inside the sandbox container it is the container's

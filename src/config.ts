@@ -237,6 +237,9 @@ const CRITIQUE_REFUSED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
   ['tester_model', '--tester-model'],
   ['verify', '--verify'],
   ['hidden_share', '--hidden-share'],
+  ['verify_provider', '--verify-provider'],
+  ['verify_url', '--verify-url'],
+  ['verify_model', '--verify-model'],
   ['critic_prefilter', '--critic-prefilter'],
   ['holdout', '--holdout'],
   ['builder_permission_mode', '--builder-permission-mode'],
@@ -534,6 +537,25 @@ function resolve_verify(value: unknown): boolean {
     );
   }
   throw config_error(`--verify (verify) takes always or never; got: ${JSON.stringify(value)}`);
+}
+
+/** `--verify-provider`, `--verify-url` and `--verify-model` set the full
+ * run's seats, so on any other run each is refused by name rather than
+ * ignored. */
+function refuse_stray_verify_seat_flags(raw: VolleyConfig, full_run: boolean): void {
+  if (full_run) return;
+  const flags: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
+    ['verify_provider', '--verify-provider'],
+    ['verify_url', '--verify-url'],
+    ['verify_model', '--verify-model'],
+  ];
+  for (const [field, flag] of flags) {
+    if (raw[field] !== undefined) {
+      throw config_error(
+        `${flag} (${field}) applies only with --verify always, which seats a contract writer, a tester and a verifier`,
+      );
+    }
+  }
 }
 
 /** `--hidden-share` (`hidden_share`): the share of the accepted red-first
@@ -991,13 +1013,19 @@ export function resolve_config(
   if (typeof raw.workspace !== 'string' || raw.workspace.length === 0) {
     throw config_error('missing required option: --workspace');
   }
-  if (!verify && (typeof raw.criteria !== 'string' || raw.criteria.length === 0)) {
+  // The full run's contract takes the criteria's place, so it may go
+  // without them; given, the contract seat reads them with the goal.
+  const full_run = !critique && resolve_verify(raw.verify);
+  if (!verify && !full_run && (typeof raw.criteria !== 'string' || raw.criteria.length === 0)) {
     throw config_error('missing required option: --criteria');
   }
 
   const workspace = validate_workspace(resolve(cwd, raw.workspace));
   const prompt = has_prompt ? expand_at_file(raw.prompt, cwd) : '';
-  const criteria = verify ? '' : expand_at_file(raw.criteria, cwd);
+  const criteria =
+    verify || (full_run && (typeof raw.criteria !== 'string' || raw.criteria.length === 0))
+      ? ''
+      : expand_at_file(raw.criteria, cwd);
 
   const max_iterations = raw.max_iterations ?? (critique ? 1 : DEFAULT_MAX_ITERATIONS);
   if (!Number.isInteger(max_iterations) || max_iterations < 1) {
@@ -1016,8 +1044,18 @@ export function resolve_config(
     );
   }
 
+  // No critic runs in the full run, since no seat gives an overall opinion
+  // there, so a preset beside it is refused rather than ignored (D39
+  // (verify-seat-flags)); `none` says the same thing and is let through.
+  if (full_run && raw.critic !== undefined && raw.critic !== 'none') {
+    throw config_error(
+      `--critic ${String(raw.critic)} can't be set with --verify always: the full run has no critic, ` +
+        'and the harness tallies the verdict. Drop --critic, and set the seats with --verify-provider, ' +
+        '--verify-url and --verify-model',
+    );
+  }
   const { critic_preset, critic_prompt_path } = resolve_critic(
-    raw.critic ?? DEFAULT_CRITIC,
+    full_run ? 'none' : (raw.critic ?? DEFAULT_CRITIC),
     cwd,
   );
 
@@ -1067,15 +1105,23 @@ export function resolve_config(
     BUILDER_TRIM_HISTORY,
   );
 
-  const critic_provider = raw.critic_provider ?? DEFAULT_CRITIC_PROVIDER;
+  refuse_stray_verify_seat_flags(raw, full_run);
+  // Under the full run, the critic's fields hold the wiring of the four
+  // seats beside the builder, the critic's own values being each one's
+  // default (D39 (verify-seat-flags)).
+  const critic_provider =
+    (full_run ? raw.verify_provider : undefined) ?? raw.critic_provider ?? DEFAULT_CRITIC_PROVIDER;
   if (!CRITIC_PROVIDERS.includes(critic_provider)) {
-    throw config_error(
-      `--critic-provider must be one of ${CRITIC_PROVIDERS.join(', ')}; got: ${String(raw.critic_provider)}`,
-    );
+    const flag = full_run && raw.verify_provider !== undefined ? '--verify-provider' : '--critic-provider';
+    throw config_error(`${flag} must be one of ${CRITIC_PROVIDERS.join(', ')}; got: ${String(critic_provider)}`);
   }
 
   const builder_url = resolve_seat_url('builder', raw.builder_url, builder_provider);
-  const critic_url = resolve_seat_url('critic', raw.critic_url, critic_provider);
+  const critic_url = resolve_seat_url(
+    'critic',
+    (full_run ? raw.verify_url : undefined) ?? raw.critic_url,
+    critic_provider,
+  );
 
   // The builder's ladder and the critic's effort are set apart: a critique has
   // no builder, so it reads no ladder, but its critic takes an effort as a
@@ -1094,7 +1140,7 @@ export function resolve_config(
   // here, naming the variable, before any work rather than at the first call.
   // Under `--critic none` the critic's seat is never called, so its provider
   // asks nothing of the environment.
-  const critic_seated = critic_preset !== 'none';
+  const critic_seated = critic_preset !== 'none' || full_run;
   if (builder_provider === 'openrouter' || (critic_seated && critic_provider === 'openrouter')) {
     openrouter_api_key(env);
   }
@@ -1154,7 +1200,6 @@ export function resolve_config(
   const check_resolved = resolve_check_runner(check, workspace);
   const tester = resolve_tester(raw.tester, builder_env);
   // A critique or a verify refused it above, with the builder's settings.
-  const full_run = resolve_verify(raw.verify);
   if (tester && full_run) {
     throw config_error(
       "--tester on can't be set with --verify always: the full run has a tester of its own, which " +
@@ -1174,19 +1219,26 @@ export function resolve_config(
     );
   }
   const lean_seats = resolve_lean_seats(raw.lean_seats, critic_provider);
-  const critic_model = raw.critic_model ?? DEFAULT_CRITIC_MODEL;
+  const critic_model = (full_run ? raw.verify_model : undefined) ?? raw.critic_model ?? DEFAULT_CRITIC_MODEL;
   const tester_model = resolve_tester_model(tester || full_run, raw.tester_model, builder_env, critic_model);
-  // Only `volley verify` seats a contract writer and a verifier so far.
-  const contract_model = resolve_contract_model(raw.contract_model, verify);
-  const verifier_model = resolve_verifier_model(raw.verifier_model, verify);
-  const verifier_allow_hosts = resolve_verifier_allow_hosts(raw.verifier_allow_hosts, verify, critic_provider);
+  // `volley verify` and the full run seat a contract writer and a verifier.
+  const verifies = verify || full_run;
+  const contract_model = resolve_contract_model(raw.contract_model, verifies);
+  const verifier_model = resolve_verifier_model(raw.verifier_model, verifies);
+  const verifier_allow_hosts = resolve_verifier_allow_hosts(raw.verifier_allow_hosts, verifies, critic_provider);
   // A verifier runs the build's code with a shell of its own, so off
   // `claude_cli` it is held as a builder is, refused here before any spend.
-  if (verify) {
+  if (verifies) {
     refuse_uncontained_verifier(critic_provider, !unguarded_builder({ allow_unsandboxed_builder }, env));
   }
   // A critique refused it above, with the builder's settings.
   const critic_prefilter = resolve_critic_prefilter(raw.critic_prefilter);
+  if (full_run && critic_prefilter !== null) {
+    throw config_error(
+      "--critic-prefilter can't be set with --verify always: a prefilter judges before a critic, and the " +
+        'full run has none. Drop --critic-prefilter',
+    );
+  }
   if (!critic_seated) refuse_misfit_critic_none(critique, check_resolved, tester, critic_prefilter);
 
   const sandbox_image = resolve_sandbox_image(raw, builder_env);

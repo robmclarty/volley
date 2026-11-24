@@ -32,7 +32,7 @@ import { builder_sandboxed, seat_base_url } from './engine.js';
 import type { BuilderSandboxOptions } from './engine.js';
 import { prewarm_ollama_model } from './prewarm.js';
 import { config_error, phase_error } from './types.js';
-import type { CheckResult, LadderRung, LoopState, ResolvedConfig } from './types.js';
+import type { CheckResult, ContractItem, LadderRung, LoopState, ResolvedConfig } from './types.js';
 import type { ToolSet } from './workspace_tools.js';
 import { build_root, linked_modules, linked_modules_env } from './worktree.js';
 
@@ -277,7 +277,17 @@ export type PreviousRound = {
   /** The items whose hidden test failed after that iteration's green gate,
    * each by its id and text alone; absent when none failed or none ran. */
   hidden_failed?: Array<{ id: string; text: string }>;
+  /** The failures the harness confirmed in that iteration's verification,
+   * each with the command that shows it and what it showed; absent when
+   * none was confirmed or no verifier ran. */
+  confirmed?: ConfirmedFailure[];
 };
+
+/** A failure the harness reproduced, as the next builder hears of it: what
+ * it is about (a contract item's id and text, or a finding's slug and
+ * text), the command, what the verifier saw, and the tail of what the
+ * command printed when the harness ran it in a clean copy. */
+export type ConfirmedFailure = { subject: string; text: string; command: string; saw: string; output: string };
 
 /** The tester's test, as the builder hears of it: the files it wrote, and,
  * in the iteration it opened, the check that failed on them. */
@@ -295,6 +305,9 @@ export type BuilderPromptInput = {
   previous: PreviousRound | null;
   /** Absent, or null, when no tester ran: the prompt is what it always was. */
   tester?: TesterTest | null;
+  /** The full run's contract items; absent on every other run, whose prompt
+   * is what it always was. */
+  contract?: readonly ContractItem[];
 };
 
 /** How much of the last check's output the builder's prompt carries: a few KB,
@@ -410,6 +423,45 @@ function hidden_failed_section(failed: ReadonlyArray<{ id: string; text: string 
   ];
 }
 
+/** How much of a confirmed failure's output the builder's prompt carries. */
+const CONFIRMED_OUTPUT_MAX_CHARS = 1500;
+
+/** The confirmed failures' section of a later iteration's prompt: each
+ * failure the harness reproduced on the last session's work, with the
+ * command that shows it and what it showed, so the builder can run it
+ * itself. Empty when none was confirmed. */
+function confirmed_section(confirmed: ReadonlyArray<ConfirmedFailure> | undefined): string[] {
+  if (confirmed === undefined || confirmed.length === 0) return [];
+  const lines = [
+    '',
+    'CONFIRMED FAILURES',
+    '------------------',
+    'A verifier ran the work your last session left, and the harness reproduced',
+    'each failure below in a clean copy. Each command exits 0 once the failure',
+    'is fixed; run it yourself before you finish.',
+  ];
+  for (const failure of confirmed) {
+    lines.push('', `${failure.subject}: ${failure.text}`, `  command: ${failure.command}`, `  saw: ${failure.saw}`);
+    const output = failure.output.trimEnd();
+    if (output.length > 0) lines.push('  output:', tail(output, CONFIRMED_OUTPUT_MAX_CHARS));
+  }
+  return lines;
+}
+
+/** The contract's section of a full run's prompt: the items the work is
+ * judged against, each by its id, as the tests and the verifier name them. */
+function contract_section(items: readonly ContractItem[] | undefined): string[] {
+  if (items === undefined || items.length === 0) return [];
+  return [
+    '',
+    'CONTRACT',
+    '--------',
+    'The finished work is judged against these items. A verifier with a shell',
+    'runs the work and tries each one; no reviewer reads the diff for approval.',
+    ...items.map((item) => `  ${item.id} (${item.slug}): ${item.text}`),
+  ];
+}
+
 /** The line a later iteration's prompt carries when the last session ran out
  * of steps: it never got to verify, so this one should check first. */
 function step_limit_lines(step_limit_hit: number | null): string[] {
@@ -423,14 +475,17 @@ function step_limit_lines(step_limit_hit: number | null): string[] {
 }
 
 export function compose_builder_prompt(input: BuilderPromptInput): string {
+  // A full run may come with no criteria, its contract taking their place.
+  const criteria =
+    input.contract !== undefined && input.criteria.length === 0
+      ? []
+      : ['', 'ACCEPTANCE CRITERIA', '-------------------', input.criteria];
   const parts = [
     'TASK',
     '----',
     input.task,
-    '',
-    'ACCEPTANCE CRITERIA',
-    '-------------------',
-    input.criteria,
+    ...criteria,
+    ...contract_section(input.contract),
     '',
     `ITERATION: ${input.iteration}`,
   ];
@@ -449,6 +504,7 @@ export function compose_builder_prompt(input: BuilderPromptInput): string {
     parts.push(
       ...previous_check_section(input.previous.check),
       ...hidden_failed_section(input.previous.hidden_failed),
+      ...confirmed_section(input.previous.confirmed),
       ...step_limit_lines(input.previous.step_limit_hit),
     );
   }
@@ -604,6 +660,7 @@ export async function run_builder(
         checkride: config.check_resolved === 'checkride',
         previous,
         tester: tester_test(state),
+        ...(state.contract !== null ? { contract: state.contract.items } : {}),
       }),
     );
     const built = with_effort_ignored(
