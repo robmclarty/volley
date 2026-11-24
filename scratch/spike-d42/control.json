@@ -1,0 +1,10 @@
+Already up to date
+Done in 230ms using pnpm v11.1.2
+{
+ "arm": "control",
+ "model": "haiku",
+ "error": null,
+ "leaked": [],
+ "ws_hits": [],
+ "out": "scratch/spike-d42/run-control-haiku-1795538796313"
+}

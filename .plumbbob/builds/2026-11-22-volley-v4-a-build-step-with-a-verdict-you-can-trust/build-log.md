@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 24 — feat(tester): lock accepted tests and undo a builder's edit
+**Current step:** none (at the boundary)
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -38,7 +38,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 13. feat(driver): stage 0 run and report over `volley verify`
 - ☑ 22. feat(tester): one test per contract item, from the contract and seed
 - ☑ 23. feat(tester): the seed check rejects a test that passes or can't run
-- ☐ 24. feat(tester): lock accepted tests and undo a builder's edit
+- ☑ 24. feat(tester): lock accepted tests and undo a builder's edit
 - ☐ 25. feat(tester): the hidden share, run at verdict time
 - ☐ 26. feat(builder): flag a test that conflicts with the goal
 - ☐ 27. feat(loop): the full run under `--verify always`
@@ -876,3 +876,57 @@ folder, so it rides the branch into the PR.)*
   **5.** What was checked.
 
   The proof command passes with 20 tests, 6 of them new: the four outcomes with their reasons, each test alone in its own copy with the seed untouched, placement, the flow step over a git workspace (archive contents, only accepted files in `git status`, state fields), and a refused session failing as the tester phase. `plumbbob check` is green on all 8 slots that run, after two dead-code findings were fixed (an unused export and a type name the tester module already exported).
+
+- 2026-11-24 — step 24 checkpointed · 55957c76a — feat(tester): lock accepted tests and undo a builder's edit (1 drift, 8m)
+
+  **Summary**: Once the seed check accepts the red-first tests, the harness hashes every one of their files and copies it into the run folder (`tests/locked/…`, listed in `tests/lock.json`). Nothing is committed in the workspace, even under `--git`. After each build, any locked file the build edited or deleted is put back from that copy before the check runs, so a builder can no longer get a green check by rewriting the tester's test. Each restore prints a warning and is recorded in the iteration's `restored_tests` and the run summary's `comparison.restored_tests`. An edit to any other gate file is still only reported. Two judgment calls are worth your eye before you approve: a restored edit still counts as a gate edit (section 2), and a resumed run doesn't hold the lock yet (section 3).
+
+  1. The lock is a copy in the run folder, and the step-23 `--git` checkpoint is gone
+  2. A restored edit still counts as a gate edit
+  3. The lock doesn't survive a resume yet
+  4. Files outside the seam
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/integration/test_…` · exit 0 · 4.0s
+  decisions    2 of 2 honored
+  constraints  8 of 8 honored
+  plumb        seam 5 · reach 1 · out 5
+               - src/loop_state.ts
+               - test/helpers/matrix_summary.ts
+               - test/unit/acp_progress.test.ts
+               - test/unit/matrix.test.ts
+               - test/unit/protocol.test.ts
+  diff         +588 -15 across 11 files
+               - src/changes.ts +102 -4
+               - src/iteration.ts +54 -0
+               - src/loop_state.ts +1 -0
+               - src/phases.ts +63 -11
+               - src/summary.ts +22 -0
+               - src/types.ts +19 -0
+               - test/helpers/matrix_summary.ts +1 -0
+               - and 4 more
+  spent        8 min · 1 turn · 38s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Approve and checkpoint step 24, then run the D30 (second-user-shell) and D42 (host-builder-sandboxed) spike before anything in range 7. Landing step 24 completes range 6, and its stop needs that spike: step 25 can't be built until hidden tests have a place that neither a contained builder nor a host builder can read. This step's locked copies live in the run folder, which is no such place. They don't need to be, because they hold visible tests.
+
+  **1.** The lock is a copy in the run folder, and the step-23 `--git` checkpoint is gone
+
+  `lock_tests` (`src/iteration.ts`) writes each accepted file's copy and the list by rename, following D14 (atomic-verdict-writes). `restore_locked` (`src/changes.ts`) treats a file as untouched only when it is a plain file at its locked hash, so a symlink to identical content counts as an edit. Before restoring, it removes any ancestor directory the build replaced with a link or a file, so the write can't be steered outside the build root. The test covers this with a `test/fixtures` directory swapped for a link. A copy that is missing or no longer matches its hash fails the build phase, because a run that went on would gate on tests nobody checked. Step 23's `red_first_phase` used to make a `volley: red-first tests` commit under `--git`. I removed that commit, because D37 (no-caller-commits) and this step's proof both say nothing is committed. A later `--git` build checkpoint still commits the build root as before, with the tests restored first.
+
+  **2.** A restored edit still counts as a gate edit
+
+  The change set is measured before the restore, so the tamper shows in `gate_edits` and also in `restored_tests`. That is the honest record: the builder did make the edit. The consequence is that under `--fail-on-gate-edit` a run whose builder tampered with a locked test still halts with exit 8, even though the check never saw the tamper. I think that is right for an opt-in strict mode. The alternative is to restore first and report only `restored_tests`, which would hide the edit from the gate-edit guard.
+
+  **3.** The lock doesn't survive a resume yet
+
+  `load_resume_state` still sets `red_first: null`, so a resumed run has no lock to restore from, although the copies are on disk. No run composes red-first yet. Step 27's proof already requires "a resumed run keeps its contract, tests and refuted list", which is where reading `tests/lock.json` back belongs.
+
+  **4.** Files outside the seam
+
+  I touched `src/types.ts` (`LockedFile`, `RestoredTest`, `RedFirstRecord.lock`, `LoopState.restored_tests`) and `src/loop_state.ts` (the new field's initial value). I also had to add `restored_tests: []` to four summary fixtures (`test/helpers/matrix_summary.ts`, `test/unit/acp_progress.test.ts`, `test/unit/matrix.test.ts`, `test/unit/protocol.test.ts`), because `ComparisonSummary` gained a required field. `test/integration/gate_edits.test.ts` (the like file) is unchanged and green. C2 (baseline-holds) holds: nothing is restored on a run without red-first tests, and the last case in `test_lock.test.ts` pins that.

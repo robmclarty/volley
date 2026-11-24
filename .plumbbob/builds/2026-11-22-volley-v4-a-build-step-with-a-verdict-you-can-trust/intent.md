@@ -171,6 +171,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 - **D52 (stage0-trim)**: stage 0's sonnet arm finishes the V2 bank and the 51 mutants, the rest of the V1 bank and the haiku arm are held by this ruling, and haiku runs on the real-repo bank instead, *because* the V1 misses read as a coverage limit after 64 pairs and the real-repo bank is the better use of the meter; narrows D35 (stage0-budget); settles Q36 (stage0-remainder)
 - **D53 (verifier-lan-only)**: on macOS a `claude_cli` verifier's sandbox sets `allow_local_binding`, so its commands may start the product's server and reach localhost, and its `network_allowlist` holds the hosts of the run's own seat URLs (the mac mini's Ollama) plus any named with `--verifier-allow-host`, each refused unless it is a LAN address (a private or link-local IP, or a `.local` name), and no other host, *because* a verifier must run a web product to try it and Rob's model server is on his LAN, while the internet stays out of reach; amends D28 (verifier-claude-sandbox)'s no-network rule; settles Q37 (verifier-local-binding)
 - **D54 (build-and-use)**: the benchmark and calibration work is parked in `research/specs/volley-benchmarks-later.md`: steps 14 to 21, 35 to 37 and 43 to 45, their ranges and stage 2. Stage 0 is closed on the 97 sonnet results it had. The plan builds the full run and its three callers to be used on real work, with the real-use ledger (step 41) right after the full run. D9, D10, D11, D15, D17, D21, D25, D32, D34, D35, D36, D45 and D48 to D52 are parked with it, and the default flip (D29 (verify-opt-in)) and the version (D24 (version-at-last-stop)) are Rob's call from real use and the ledger, *because* a day of headless stage 0 stopped halfway on a guard that tripped on a warning, and Rob needs a volley that does real work before more measurement; Rob, 2026-11-24; amends D52 (stage0-trim), D24 and D29
+- **D55 (landlock-in-container)**: inside the container the builder's shell runs under Landlock with the state root left out of its read rules and the hidden run's copy kept under that root, checked at startup and refused, never run unconfined, where the kernel lacks it (step 48); until step 48 lands `--verify always` is refused inside the container, and so is a builder off `claude_cli` on the host outside it; if Landlock is missing where a contained builder is needed, the fallback is a host half that holds the hidden tests and runs them in a second container; D42 (host-builder-sandboxed) stands, with the state root in `deny_read_paths` and no network for the builder's shell to start, *because* the spike (`spike-01-hidden-test-home.md`) showed a second user can't be had without `--user 0`, Landlock refused every read route under today's hardening, and the host sandbox held on three state-root locations; Rob, 2026-11-24; replaces D30 (second-user-shell); settles Q13 (hidden-under-sandbox) again and Q38 (hidden-in-container)
 
 ## Constraints
 
@@ -254,15 +255,15 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - like: `src/phases.ts`
     - proof: `pnpm exec vitest run test/integration/red_first.test.ts` passes; each test runs alone on a copy of the seed, an S item's test that passes there is rejected as testing nothing new, a C item's test that passes there is kept as a visible guard marked never seen to fail (D38 (constraint-guards)), one that errors before it runs is rejected as unrunnable, both are archived with the reason, and only accepted tests reach the workspace
     - model: opus (a new phase in the flow)
-24. [ ] feat(tester): lock accepted tests and undo a builder's edit
+24. [x] feat(tester): lock accepted tests and undo a builder's edit
     - seam: `src/changes.ts`, `src/phases.ts`, `src/iteration.ts`, `src/summary.ts`, `test/integration/test_lock.test.ts`
     - like: `test/integration/gate_edits.test.ts`
     - proof: `pnpm exec vitest run test/integration/test_lock.test.ts test/integration/gate_edits.test.ts` passes; accepted tests are hashed and copied into the run folder before the first build and nothing is committed in the workspace (D37 (no-caller-commits)), a build that edits or deletes one finds it restored from that copy before the check runs and the summary names the file, and a builder's edit to a gate file the tester did not write is still only reported
     - model: opus (the first code in volley that reverts a builder's write)
 25. [ ] feat(tester): the hidden share, run at verdict time
-    - seam: `src/hidden_tests.ts`, `src/phases.ts`, `src/flow.ts`, `src/config.ts`, `src/cli.ts`, `src/builder.ts`, `src/types.ts`, `keyframes.md`, `README.md`, `test/integration/hidden_tests.test.ts`
+    - seam: `src/hidden_tests.ts`, `src/phases.ts`, `src/flow.ts`, `src/config.ts`, `src/cli.ts`, `src/builder.ts`, `src/engine.ts`, `src/types.ts`, `keyframes.md`, `README.md`, `test/integration/hidden_tests.test.ts`
     - like: `test/integration/holdout.test.ts`
-    - proof: `pnpm exec vitest run test/integration/hidden_tests.test.ts test/integration/holdout.test.ts` passes and moves keyframes C12 (hidden-holdout)'s `review` held-by to this test; a third of accepted tests (`--hidden-share`, rounded as D44 (share-rounds-down) says) never enter the workspace, they run in a copy after the gate is green, a failing one puts only its item's id and text in the next builder's prompt, no call across the run holds a hidden test's path, body or output, the archive records at each green gate how many hidden tests passed of how many ran (D46 (first-green-hidden)), a failure a hidden test raised is marked with that source (D47 (failure-source)), under the sandbox they are kept as D30 (second-user-shell) says, and a `claude_cli` builder is held as D42 (host-builder-sandboxed) says
+    - proof: `pnpm exec vitest run test/integration/hidden_tests.test.ts test/integration/holdout.test.ts` passes and moves keyframes C12 (hidden-holdout)'s `review` held-by to this test; a third of accepted tests (`--hidden-share`, rounded as D44 (share-rounds-down) says) never enter the workspace, they run in a copy after the gate is green, a failing one puts only its item's id and text in the next builder's prompt, no call across the run holds a hidden test's path, body or output, the archive records at each green gate how many hidden tests passed of how many ran (D46 (first-green-hidden)), a failure a hidden test raised is marked with that source (D47 (failure-source)), a `claude_cli` builder is held as D42 (host-builder-sandboxed) says with the state root in `deny_read_paths`, and inside the container, or with a builder off `claude_cli` on the host, `--verify always` is refused by name with exit 5 until step 48 (D55 (landlock-in-container))
     - model: opus (a leak here voids every later number)
 26. [ ] feat(builder): flag a test that conflicts with the goal
     - seam: `src/builder.ts`, `src/phases.ts`, `src/loop_state.ts`, `src/types.ts`, `test/integration/test_conflict.test.ts`
@@ -333,10 +334,15 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - like: `test/integration/verifier_seat.test.ts`
     - proof: `pnpm exec vitest run test/integration/verifier_seat.test.ts test/unit/config.test.ts` passes; on macOS a `claude_cli` verifier's sandbox sets `allow_local_binding` and on Linux it doesn't, its `network_allowlist` holds the seat URLs' hosts and each `--verifier-allow-host`, a host that is not a LAN address is refused by name with exit 5, a run's builder call is unchanged (C2 (baseline-holds)), the live probe of D40 (sandbox-probe-first) adds a command that binds a port and reaches it, and the README names what the setting opens (D53 (verifier-lan-only))
     - model: opus (the verifier's confinement, widened on purpose)
+48. [ ] feat(sandbox): the builder's shell under Landlock, the state root out of reach
+    - seam: `src/landlock.ts`, `src/landlock_launch.py`, `src/builder/tools.ts`, `src/builder.ts`, `src/sandbox.ts`, `src/preflight.ts`, `src/config.ts`, `Dockerfile`, `README.md`, `test/unit/landlock.test.ts`, `test/integration/landlock.test.ts`
+    - like: `scratch/spike-d30/landlock_probe.py`
+    - proof: `pnpm exec vitest run test/unit/landlock.test.ts test/integration/landlock.test.ts` passes; the step opens with a live probe in the hardened container on the machine at hand, then: inside the container every builder shell command starts through a launcher that applies a Landlock read ruleset leaving out the state root, the state root is mounted at a path of its own, the hidden run's copy sits under it, a kernel without Landlock is refused at startup by name with exit 5 and nothing runs unconfined, `--verify always` is accepted inside the container, and a run without `--verify always` starts its shell as it does today (C2 (baseline-holds)); the rule is D55 (landlock-in-container)
+    - model: opus (the contained builder's confinement)
 
 ## Build order
 
-47, 22, 23, 24, 25, 26, 27, 41, 28, 29, 30, 31, 32, 33, 34, 38, 39, 40, 42
+47, 22, 23, 24, 25, 26, 27, 41, 28, 29, 30, 31, 32, 33, 34, 48, 38, 39, 40, 42
 
 ## Build ranges
 
@@ -362,6 +368,9 @@ Re-cut on 2026-11-24 by D54 (build-and-use): ranges 3, 4, 5 and 11 held only par
 10. `/plumbbob:build 46-46`, **stop:** relaunch stage 0's sonnet arm on the V2 bank and the 51 mutants under D52 (stage0-trim) and let it finish; it spends the subscription, so it is Rob's to start
    - model: sonnet
    - note: added 2026-11-23 at range 2's stop; it runs before range 3
+12. `/plumbbob:build 48`, **stop:** at step 48's pause, read the Landlock probe from the mac mini's Docker and rule on whether contained builders take hidden tests there, or the fallback of D55 (landlock-in-container) is built instead
+   - model: opus
+   - note: added 2026-11-24 by D55 (landlock-in-container); it runs after range 8 and before range 9
 
 ## Open questions
 
@@ -483,6 +492,9 @@ Q29 to Q31 came out of reading arXiv 2611.22299 in full on 2026-11-22 (`/plumbbo
 - **Q37 (verifier-local-binding)**: Should a `claude_cli` verifier's sandbox let commands bind localhost?, *resolved:* 2026-11-23, yes, on macOS only, and its commands may reach named hosts on Rob's LAN (the mac mini's Ollama) and nowhere else; settled as D53 (verifier-lan-only)
   - *plain:* On macOS, fascicle's `claude_code` sandbox stops every command from binding a port, so a `claude_cli` verifier can't start a web product to try it, and fascicle 0.19.2 adds `allow_local_binding` for exactly that. Turning it on also lets the verifier's commands reach every other port on localhost, such as a local Ollama, while outbound hosts stay held. Stage 0's builds are all CLIs, so nothing has needed it; SWE-rebench's real repos may.
   - *lean:* Yes, on macOS only, as a new step in range 4 before the real-repo stage 0 run: the verifier's sandbox sets `allow_local_binding`, the D40 probe adds "a command can bind and reach a port", and the README names what the setting opens.
+- **Q38 (hidden-in-container)**: With a second user ruled out by the spike, where do hidden tests live when the builder is contained?, *resolved:* 2026-11-24, behind Landlock, with a host half and a second container as the fallback, and `--verify always` refused in the container until that is built; settled as D55 (landlock-in-container)
+  - *plain:* The spike showed volley can't start a shell as another user under the container's hardening, and that Landlock shuts a same-user shell out of the state root there. Step 25 refuses the flag in the container, and step 48 lifts the refusal.
+  - *lean:* Landlock, with the host half as the fallback.
 
 ## Verdicts
 

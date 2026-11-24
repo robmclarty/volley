@@ -1,0 +1,973 @@
+{
+  "protocol": "runciter.plan/2",
+  "build": {
+    "id": "2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust",
+    "title": "volley v4: a build step with a verdict you can trust"
+  },
+  "source": {
+    "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
+    "sha256": "bee2409aa89728b546b579db5a1c6c209275e8302023b47003dce6369a6ead0a"
+  },
+  "contract_paths": [],
+  "decisions": [
+    "**D1 (upgrade-first)**: fascicle goes to 0.19.1 and checkride to 0.25.0 in steps 2 and 3, before any v4 code, *because* neither bump should touch volley's source, and checkride's `--config`, `--out`, `--only` and suites all postdate 0.14.0 and bear on how hidden tests run *(research)*",
+    "**D2 (keyframes-diff-first)**: step 1 is the keyframes.md diff and its range stops for approval, *because* steps 4 and 9 onward rely on the replaced C1 and C4",
+    "**D3 (map-follows-code)**: a Map path enters keyframes.md in the step that creates the file, under the approval given at step 1, *because* `keyframes check --strict` fails on a Map path that doesn't exist",
+    "**D4 (verify-entry)**: `volley verify` runs the contract seat, the verifier and the tally on a change already made, built the way `volley critique` is, *because* stage 0 needs parts 1 and 4 alone over builds on disk",
+    "**D5 (contract-from-baseline)**: under `volley verify` the contract seat reads a throwaway checkout of `--baseline`, never the build, and `--contract <file>` supplies a contract and skips the seat, *because* the contract must see no implementation, and stage 0 judges many builds of one task against one contract",
+    "**D6 (shared-build-copy)**: the throwaway copy and the one-command runner are lifted out of `src/holdout.ts` into one module that the verifier, the reproduction check and the hidden tests share, *because* all three need what `score_build` already does and it is private today *(research)*",
+    "**D7 (seats-ride-critic)**: the contract, verifier and review seats use the critic seat's provider and engine, each with a `--<seat>-model` override, as the tester does, *because* stage 2 needs only \"builder local, the rest elsewhere\", and a provider per seat is flags nobody has asked for *(research)*",
+    "**D8 (harness-tallies)**: only a `fail` the harness reproduced, a failed hidden test or a red gate sends work back; nothing a seat says ends or continues a run, *because* the prober approved nothing in 21 of 21 builds and a verifier that could veto would run every loop to its cap *(research)*",
+    "**D9 (stage0-known-good)**: stage 0's known-good set is the task references and the 4 good replay subjects, and its known-bad set is the 88 bank builds, the 13 bad replay subjects and the 51 mutants, *because* no build in the bank of 88 passes its whole holdout *(research)*",
+    "**D10 (stage0-arms)**: stage 0 runs the contract and verifier seats on haiku and sonnet through the subscription and on one local model, and adds an OpenRouter model only once Rob names a cap, *because* stage 2 picks \"the cheapest model that passed stage 0\", so more than one must be tried",
+    "**D11 (runner-in-driver)**: the stage 0 command (`s0`) and the experiment runner (`xr`) live in the gauntlet's `driver/lib/`, plain Node, standard library only, tested on stubs with `node --test`, *because* that is the driver's house rule and `vt_replay.mjs` already has the resumable shape *(research)*",
+    "**D12 (tests-carry-commands)**: each tester test carries the command that runs it and the harness runs it; checkride stays the gate, *because* a target workspace pins its own checkride and benchmark tasks are mostly not TypeScript; settles Q15 (test-runner)",
+    "**D13 (conflict-by-file)**: the builder flags a test as conflicting with the goal by writing `VOLLEY_TEST_CONFLICT.md` in the workspace, naming the item, and the harness lifts the file out and ends the run as needs a person, *because* a `claude_cli` builder gets no volley tools, so a file is the one channel every builder has",
+    "**D14 (atomic-verdict-writes)**: the contract, verdict, evidence and ledger files are written to a temp name and renamed, *because* resume and the ledger read them back; this takes the part of I5 (atomic-writes) v4 needs *(research)*",
+    "**D15 (stage-runs-not-steps)**: stages 2, 3 and 4 are runs Rob launches, not steps, *because* they spend money or nights and their stop rules are his",
+    "**D16 (cross-repo-record)**: a gauntlet step names its gauntlet files on a `- gauntlet:` line, is committed in the gauntlet repo under the step's own subject, and appends that commit's SHA to `gauntlet-commits.md` in this build folder, which is the step's seam here, *because* plumbbob refuses a seam outside the repo and `plumbbob checkpoint` commits in this repo only",
+    "**D17 (adopt-rule)**: the full run is adopted when it beats the equal-cost retry on yield with a 95% interval above zero and its false-pass rate is below the retry's; an inconclusive result adds 40 tasks once and is then reported as inconclusive, *because* the spec sets the rule before the data exists",
+    "**D18 (review-own-seat)**: review is its own read-only seat, and is folded into the verifier if stage 2 shows it adds nothing, *because* it keeps what running can't see apart from the verifier's work; settles Q1 (review-seat)",
+    "**D19 (hidden-third)**: a third of the accepted tests stay hidden, *because* hiding all of them lowered legitimate performance in one study; settles Q2 (hidden-share)",
+    "**D20 (cap-twelve)**: a contract holds at most 12 items, revisited with stage 4's ledger, *because* a small goal shouldn't grow a large contract; settles Q3 (contract-cap)",
+    "**D21 (cap-at-budget-stop)**: Rob sets stage 2's OpenRouter dollar cap at range 8's stop, *because* the cost per verify pass isn't known until stage 0 and step 37; settles Q4 (stage-2-cap)",
+    "**D22 (retire-tester-prefilter)**: `--tester` and `--critic-prefilter` are removed in step 34, and the ladders and `--lean-seats` stay as they are, *because* parts 2 and 4 replace the first two and nothing replaces the others; settles Q5 (old-seats)",
+    "**D23 (auto-unset)**: `--verify auto` is refused until stage 2's data says what it should key on, *because* nothing yet tells a one-shot task from the rest beforehand; settles Q6 (auto-rule)",
+    "**D24 (version-at-last-stop)**: the version is Rob's call at range 9's stop, and step 42 leaves `package.json`'s version alone until then, *because* it turns on whether the adopt rule passed; settles Q7 (version)",
+    "**D25 (labels-from-verifier)**: all 40 stage 0 labels are on the new verifier's results, and the stage H sheet stays with the finder-judge plan, *because* its rows are a judge's decisions on other seats' findings; settles Q8 (stage-h-labels)",
+    "**D26 (critic-none-baseline)**: `--critic none` is the plain single-builder run keyframes C4 keeps: one iteration is arm one, more is arm two, *because* volley has no run without a critic today; settles Q9 (baseline-arm)",
+    "**D27 (exit-code-reproduction)**: the verifier writes each command to exit 0 when the item holds; a `fail` is confirmed when the command exits non-zero twice in clean copies, and 126, 127 or a timeout refutes it, *because* an exit code is the one result the harness can check with no model call; settles Q10 (reproduction-rule)",
+    "**D28 (verifier-claude-sandbox)**: a `claude_cli` verifier runs under fascicle's `sandbox: { kind: 'claude_code' }` with writes limited to its copy and no network, and is a config error where that sandbox isn't available, *because* its Bash otherwise runs unconfined on the host; settles Q11 (verifier-on-host)",
+    "**D29 (verify-opt-in)**: `--verify` defaults to `never` through stage 2, and the default flips with D17 (adopt-rule) and the version call, *because* a flip changes every caller's run before the full run has been shown better; settles Q12 (default-flip)",
+    "**D30 (second-user-shell)**: under the sandbox the builder's shell runs as a second, unprivileged user and the state dir is 0700 under volley's own, provided the spike at range 6's stop shows it holds against `cat` and `find` from the builder, *because* hidden tests need a place a contained builder can't read; settles Q13 (hidden-under-sandbox), and a failed spike reopens it",
+    "**D31 (status-exit-codes)**: `satisfied` and `satisfied_unverified` exit 0, `not_converged` exits 2 and `needs_person` exits 9, *because* keyframes C6 keeps every existing code's meaning and callers branch on these; settles Q14 (new-exit-codes)",
+    "**D32 (equal-sessions)**: the retry arm may run as many builder sessions as the full run used sessions of any seat on that task, under the same wall cap, with dollars reported beside, *because* a dollar match gives a free local builder nothing extra; settles Q16 (equal-cost)",
+    "**D33 (pass-reproduced)**: the harness runs each `pass` command once in a clean copy when it is recorded, and one that doesn't exit 0 there becomes `cannot_verify`, *because* \"satisfied\" rests on `pass` results and step 30 re-runs the same commands as a regression check; settles Q17 (pass-commands-checked)",
+    "**D34 (calibration-known-good)**: stage 0's known-good set also takes the seat tournament's calibration builds that scored 491 of 491, wherever their trees or patches survive, and the finding states the known-good count beside the rate, *because* seven builds can't show a false-alarm rate; settles Q18 (known-good-size) and adds to D9 (stage0-known-good)",
+    "**D35 (stage0-budget)**: stage 0 runs every subject on sonnet and a fixed-seed 60 on haiku and on the local model, with a 15-minute wall cap per session and a stop at the driver's rate-limit guard, about 285 sessions, *because* the spec requires a budget and a stop rule before a stage starts; settles Q19 (stage0-budget) and narrows D10 (stage0-arms)",
+    "**D36 (rob-launches-long-runs)**: Rob launches stage 0's run and stage 1's nights on the mac mini; steps 14 and 21 tabulate a finished run, each as a bare range, *because* a build session shouldn't wait a day or three nights, and may not be on the mini; settles Q20 (long-runs)",
+    "**D37 (no-caller-commits)**: the harness never commits or resets in the caller's workspace: accepted tests are locked by hash against copies the harness holds and restored from those, and the restart runs only under `--worktree`, a run without one ending not converged at round 3, *because* from plumbbob or Zed the workspace is Rob's own branch; settles Q21 (caller-workspace)",
+    "**D38 (constraint-guards)**: only a scenario (S) item's test must be red on the seed; a constraint (C) item's test that passes there is kept as a visible guard, marked as never seen to fail, *because* a constraint usually says something must keep working; settles Q22 (constraint-tests)",
+    "**D39 (verify-seat-flags)**: no critic runs under `--verify always`, an explicit critic preset beside it is a config error, and the contract, tester, verifier and review seats take `--verify-provider`, `--verify-url` and `--verify-model`, each defaulting to the critic's value, with `--<seat>-model` on top, *because* no seat gives an overall opinion and four seats shouldn't be configured through a seat that isn't running; settles Q23 (critic-under-verify) and amends D7 (seats-ride-critic)",
+    "**D40 (sandbox-probe-first)**: step 9 opens with a live probe of the `claude_code` sandbox on the subscription (a write outside the copy refused, localhost reachable) and stops and asks if either fails, never falling back to an unconfined shell, *because* D28 (verifier-claude-sandbox) rests on a feature volley has never run; settles Q24 (sandbox-probe)",
+    "**D41 (repeat-restarts)**: the same item failing with the same reproduction in consecutive rounds triggers the restart early; the same failure again after the restart is needs a person, and not converged is a cap reached on failures that kept changing, *because* the spec's two rules otherwise end a run before its restart; settles Q25 (repeat-failure)",
+    "**D42 (host-builder-sandboxed)**: under `--verify always` a `claude_cli` builder runs in the `claude_code` sandbox with the state root unreadable, provided the spike at range 6's stop shows it holds, and the baseline arm's call is untouched, *because* that builder has `Read(/**)` and an open shell on the host; settles Q26 (hidden-on-host), and a failed spike reopens it",
+    "**D43 (keep-sha-record)**: D16 (cross-repo-record) stands, and reverting a gauntlet step also takes a `git revert` of its recorded SHA in the gauntlet, which the step's summary says, *because* `plumbbob revert` resets this repo alone; settles Q27 (gauntlet-landing)",
+    "**D44 (share-rounds-down)**: the hidden share rounds down, with at least one test hidden once three or more are accepted, chosen by a seed recorded in the archive, *because* the choice must be repeatable on a resume; settles Q28 (share-rounding)",
+    "**D45 (no-answer-leaks)**: every benchmark adapter hands over a seed with one commit, no remotes and no reflog, and the runner's container reaches only the model endpoints the stage names; a source whose tasks can't run without open network runs with it open and the finding marks its numbers as exposed, *because* agents on repo benchmarks copy the real fix from git history and pull-request data (arXiv 2611.22299, Table II); settles Q29 (answer-leaks)",
+    "**D46 (first-green-hidden)**: each time the gate goes green the run records how many hidden tests passed of how many ran, the summary and `--json` show the first of those counts, and the analysis prints the first-green hidden pass rate per arm, *because* the visible tests are all green by then, so a low hidden count is the sign of code shaped to the tests it saw; settles Q30 (hidden-gap)",
+    "**D47 (failure-source)**: each confirmed failure records which part raised it (a hidden test, the verifier on a contract item, a verifier finding beyond the contract, or a review lead) and whether it was gone at the end, the analysis prints fixed failures by source over arm-three runs, and a part with no credit after stage 2 gets its own arm in stage 3, *because* three arms can't say which part earned a win and an arm per part needs far more than 540 task-runs; settles Q31 (part-credit)",
+    "**D48 (real-repo-bank)**: stage 0 gains a real-repo half: about 50 SWE-rebench tasks, each with the developers' fix as known-good and up to three agent patches from the published OpenHands trajectories, labelled by the task's hidden tests, an agent patch known-good only when the full developer suite passes too, *because* reckon and volley's own tasks are Claude-made and Claude-graded and their mutants are not the mistakes agents make; settles Q32 (real-repo-bank)",
+    "**D49 (fair-gate)**: a benchmark repo's gate is checkride's language pack running the repo's own pinned tools and existing tests, with no `struct`, `dead` or `dupes` and none of the task's hidden tests, and a config is accepted only when the seed and the developers' fix are both green under it, else the task is dropped with the reason, *because* a gate the project never passed turns its own fix red and measures the gate, as the macOS TMPDIR did on V1; settles Q33 (fair-gate)",
+    "**D50 (gate-share)**: on stage 1's development split, arm two runs once on the bare repo tests and once on the calibrated gate, and the finding reports the difference, *because* part of a result on a foreign repo may be checkride's richer output rather than the verifier; settles Q34 (gate-share)",
+    "**D51 (miss-split)**: a stage 0 finding splits each known-bad miss into contract coverage and the verifier's accuracy on covered items, by mapping the build's failing holdout cases to contract items with no model call, *because* a contract that never asked and a verifier that judged wrongly need different fixes, and no seat sees the holdout this way; settles Q35 (miss-split)",
+    "**D52 (stage0-trim)**: stage 0's sonnet arm finishes the V2 bank and the 51 mutants, the rest of the V1 bank and the haiku arm are held by this ruling, and haiku runs on the real-repo bank instead, *because* the V1 misses read as a coverage limit after 64 pairs and the real-repo bank is the better use of the meter; narrows D35 (stage0-budget); settles Q36 (stage0-remainder)",
+    "**D53 (verifier-lan-only)**: on macOS a `claude_cli` verifier's sandbox sets `allow_local_binding`, so its commands may start the product's server and reach localhost, and its `network_allowlist` holds the hosts of the run's own seat URLs (the mac mini's Ollama) plus any named with `--verifier-allow-host`, each refused unless it is a LAN address (a private or link-local IP, or a `.local` name), and no other host, *because* a verifier must run a web product to try it and Rob's model server is on his LAN, while the internet stays out of reach; amends D28 (verifier-claude-sandbox)'s no-network rule; settles Q37 (verifier-local-binding)",
+    "**D54 (build-and-use)**: the benchmark and calibration work is parked in `research/specs/volley-benchmarks-later.md`: steps 14 to 21, 35 to 37 and 43 to 45, their ranges and stage 2. Stage 0 is closed on the 97 sonnet results it had. The plan builds the full run and its three callers to be used on real work, with the real-use ledger (step 41) right after the full run. D9, D10, D11, D15, D17, D21, D25, D32, D34, D35, D36, D45 and D48 to D52 are parked with it, and the default flip (D29 (verify-opt-in)) and the version (D24 (version-at-last-stop)) are Rob's call from real use and the ledger, *because* a day of headless stage 0 stopped halfway on a guard that tripped on a warning, and Rob needs a volley that does real work before more measurement; Rob, 2026-11-24; amends D52 (stage0-trim), D24 and D29",
+    "**D55 (landlock-in-container)**: inside the container the builder's shell runs under Landlock with the state root left out of its read rules and the hidden run's copy kept under that root, checked at startup and refused, never run unconfined, where the kernel lacks it (step 48); until step 48 lands `--verify always` is refused inside the container, and so is a builder off `claude_cli` on the host outside it; if Landlock is missing where a contained builder is needed, the fallback is a host half that holds the hidden tests and runs them in a second container; D42 (host-builder-sandboxed) stands, with the state root in `deny_read_paths` and no network for the builder's shell to start, *because* the spike (`spike-01-hidden-test-home.md`) showed a second user can't be had without `--user 0`, Landlock refused every read route under today's hardening, and the host sandbox held on three state-root locations; Rob, 2026-11-24; replaces D30 (second-user-shell); settles Q13 (hidden-under-sandbox) again and Q38 (hidden-in-container)"
+  ],
+  "constraints": [
+    "**C1 (keyframes-first)**: no step after 3 is built until step 1's diff is approved",
+    "**C2 (baseline-holds)**: at every checkpoint a run with no new flag makes the model calls it makes today, and `test/integration/local_builder.test.ts` \"leaves the claude_cli builder arm byte-for-byte unchanged\" is green; from step 4 on, so is `test/integration/baseline_arm.test.ts`",
+    "**C3 (gauntlet-house-rules)**: gauntlet code is plain Node ESM with no dependency and no package.json, and no path into the gauntlet appears in a seat's prompt, seed or environment",
+    "**C4 (nothing-hidden-leaks)**: keyframes C12 (hidden-holdout) holds as written, holdout and a run's hidden tests alike, and of the hidden tests only the failed item's id reaches a seat",
+    "**C5 (spend-rules)**: live runs use the subscription login or a local model; nothing calls OpenRouter until Rob names a dollar cap, and then only under it",
+    "**C6 (keyframes-stand)**: keyframes C3 and C5 to C11 hold in every step; keyframes.md changes only in steps 1, 25 and 34 and by D3 (map-follows-code), each shown as a diff",
+    "**C7 (questions-are-rob's)**: a step that meets an open question stops and asks; it does not build the lean",
+    "**C8 (proofs-are-commands)**: every step's proof opens on a command, and the text after it says what the command shows"
+  ],
+  "steps": [
+    {
+      "id": "step-1",
+      "title": "docs(keyframes): v4 intent and constraints, for approval",
+      "range": "1",
+      "depends_on": [],
+      "seam": [
+        "keyframes.md"
+      ],
+      "like": [],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec keyframes check --strict",
+        "text": "`pnpm exec keyframes check --strict` passes; the Intent, P4, C1, C2, C4 and C12 read as the table above says and every held-by still resolves"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-2",
+      "title": "chore(deps): fascicle 0.19.1",
+      "range": "2",
+      "depends_on": [
+        "step-1"
+      ],
+      "seam": [
+        "package.json",
+        "pnpm-lock.yaml"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm ls fascicle --depth 0 | grep -qE 'fascicle[ @]0\\.19\\.1'",
+        "text": "`pnpm ls fascicle --depth 0 | grep -qE 'fascicle[ @]0\\.19\\.1'` passes; the bump landed behind a green gate with no change under `src/`"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-3",
+      "title": "chore(deps): checkride 0.25.0",
+      "range": "2",
+      "depends_on": [
+        "step-2"
+      ],
+      "seam": [
+        "package.json",
+        "pnpm-lock.yaml",
+        "checkride.config.json"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm ls checkride --depth 0 | grep -qE 'checkride[ @]0\\.25\\.0'",
+        "text": "`pnpm ls checkride --depth 0 | grep -qE 'checkride[ @]0\\.25\\.0'` passes; the gate ran green on 0.25.0 and the step's summary says whether `links` now skips `test/fixtures`"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-4",
+      "title": "feat(loop): `--critic none`, a builder gated by the check alone",
+      "range": "2",
+      "depends_on": [
+        "step-3"
+      ],
+      "seam": [
+        "src/config.ts",
+        "src/cli.ts",
+        "src/flow.ts",
+        "src/phases.ts",
+        "src/loop_state.ts",
+        "src/types.ts",
+        "README.md",
+        "test/integration/baseline_arm.test.ts"
+      ],
+      "like": [
+        "test/integration/happy_path.test.ts"
+      ],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/baseline_arm.test.ts test/integration/local_builder.test.ts",
+        "text": "`pnpm exec vitest run test/integration/baseline_arm.test.ts test/integration/local_builder.test.ts` passes; with `--critic none` no call carries a schema, a green check ends the run with exit 0, a red check's output reaches the next builder, and the `claude_cli` builder call is unchanged"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-5",
+      "title": "refactor(workspace): one throwaway build copy for every seat",
+      "range": "2",
+      "depends_on": [
+        "step-4"
+      ],
+      "seam": [
+        "src/build_copy.ts",
+        "src/holdout.ts",
+        "keyframes.md",
+        "test/unit/build_copy.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/unit/build_copy.test.ts test/integration/holdout.test.ts test/unit/holdout.test.ts",
+        "text": "`pnpm exec vitest run test/unit/build_copy.test.ts test/integration/holdout.test.ts test/unit/holdout.test.ts` passes; `with_build_copy` gives a copy whose writes never reach the build and is gone afterwards, `run_in_copy` runs one command under a timeout, and the holdout behaves as before"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-6",
+      "title": "feat(contract): the item schema, the keyframes form and the cap",
+      "range": "2",
+      "depends_on": [
+        "step-5"
+      ],
+      "seam": [
+        "src/contract/schema.ts",
+        "src/contract/index.ts",
+        "src/types.ts",
+        "keyframes.md",
+        "test/unit/contract_schema.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/unit/contract_schema.test.ts",
+        "text": "`pnpm exec vitest run test/unit/contract_schema.test.ts` passes; `- **S1 (slug)**: text` and C items parse to `{ id, kind, slug, text, source }` and print back the same, a caller's item keeps its text, a thirteenth item is refused by name, and an amendment records its reason"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-7",
+      "title": "feat(contract): the contract seat reads the goal and the seed",
+      "range": "2",
+      "depends_on": [
+        "step-6"
+      ],
+      "seam": [
+        "src/contract/run.ts",
+        "src/contract/prompt.ts",
+        "src/contract/presets/contract.md",
+        "src/config.ts",
+        "src/cli.ts",
+        "src/types.ts",
+        "src/claude_cli_permissions.ts",
+        "test/unit/contract_prompt.test.ts",
+        "test/integration/contract_seat.test.ts",
+        "test/unit/claude_cli_permissions.test.ts"
+      ],
+      "like": [
+        "src/critic/run.ts"
+      ],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/unit/contract_prompt.test.ts test/integration/contract_seat.test.ts test/unit/claude_cli_permissions.test.ts",
+        "text": "`pnpm exec vitest run test/unit/contract_prompt.test.ts test/integration/contract_seat.test.ts test/unit/claude_cli_permissions.test.ts` passes; the seat gets read-only tools on a checkout of the baseline, its prompt holds the goal and the caller's items and no path of the build, it returns schema-valid items, and it only fills gaps around items the caller gave"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-8",
+      "title": "feat(verifier): the result schema and the reproduction check",
+      "range": "2",
+      "depends_on": [
+        "step-7"
+      ],
+      "seam": [
+        "src/verifier/schema.ts",
+        "src/verifier/reproduce.ts",
+        "src/verifier/index.ts",
+        "test/unit/verifier_schema.test.ts",
+        "test/unit/reproduce.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/unit/verifier_schema.test.ts test/unit/reproduce.test.ts",
+        "text": "`pnpm exec vitest run test/unit/verifier_schema.test.ts test/unit/reproduce.test.ts` passes; a `pass` or `fail` with no command is invalid, a `fail` whose command reproduces in a clean copy is confirmed, one that doesn't is refuted, a refuted finding offered again is dropped without a re-run, and a `pass` whose command doesn't exit 0 in a clean copy becomes `cannot_verify` (D33 (pass-reproduced)); the rule is D27 (exit-code-reproduction)"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-9",
+      "title": "feat(verifier): the verifier seat, a shell in a throwaway copy",
+      "range": "2",
+      "depends_on": [
+        "step-8"
+      ],
+      "seam": [
+        "src/verifier/run.ts",
+        "src/verifier/prompt.ts",
+        "src/verifier/tools.ts",
+        "src/verifier/presets/verifier.md",
+        "src/config.ts",
+        "src/cli.ts",
+        "src/types.ts",
+        "src/claude_cli_permissions.ts",
+        "src/preflight.ts",
+        "test/unit/verifier_prompt.test.ts",
+        "test/integration/verifier_seat.test.ts",
+        "test/unit/config.test.ts"
+      ],
+      "like": [
+        "src/builder.ts"
+      ],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/unit/verifier_prompt.test.ts test/integration/verifier_seat.test.ts test/unit/config.test.ts",
+        "text": "`pnpm exec vitest run test/unit/verifier_prompt.test.ts test/integration/verifier_seat.test.ts test/unit/config.test.ts` passes; the step opens with the live probe of D40 (sandbox-probe-first), then: the seat's working directory is a copy, a file it writes there is absent from the build afterwards, every item gets exactly one result, a finding beyond the contract needs a command, and a verifier off `claude_cli` is refused outside the sandbox; a `claude_cli` verifier is held as D28 (verifier-claude-sandbox) says"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-10",
+      "title": "feat(verdict): the harness tally and the evidence archive",
+      "range": "2",
+      "depends_on": [
+        "step-9"
+      ],
+      "seam": [
+        "src/verdict.ts",
+        "src/iteration.ts",
+        "src/workspace.ts",
+        "src/types.ts",
+        "keyframes.md",
+        "test/unit/verdict.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/unit/verdict.test.ts",
+        "text": "`pnpm exec vitest run test/unit/verdict.test.ts` passes; item results plus the gate tally to `satisfied`, `satisfied_unverified` or `failed` with no model call, and the run folder holds `contract.md`, `verdict.json` and one evidence file per item, each written by rename, and each confirmed failure's evidence names the part that raised it and whether it was gone at the end (D47 (failure-source))"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-11",
+      "title": "feat(cli): `volley verify`, the contract and verifier on a build",
+      "range": "2",
+      "depends_on": [
+        "step-10"
+      ],
+      "seam": [
+        "src/cli.ts",
+        "src/config.ts",
+        "src/orchestrator.ts",
+        "src/flow.ts",
+        "src/types.ts",
+        "src/exit_codes.ts",
+        "src/index.ts",
+        "src/render/renderer.ts",
+        "README.md",
+        "test/integration/verify.test.ts",
+        "test/integration/verify_cli.test.ts"
+      ],
+      "like": [
+        "test/integration/critique.test.ts",
+        "test/integration/critique_cli.test.ts"
+      ],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/verify.test.ts test/integration/verify_cli.test.ts test/unit/exit_codes.test.ts",
+        "text": "`pnpm exec vitest run test/integration/verify.test.ts test/integration/verify_cli.test.ts test/unit/exit_codes.test.ts` passes; `volley verify --workspace <dir> --baseline <rev> --prompt <goal>` calls the contract seat once and the verifier once and never a builder, `--contract <file>` skips the contract seat, builder and loop flags are refused by name with exit 5, a confirmed `fail` exits 2 and none exits 0, and `--json` puts the verdict on stdout alone"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-12",
+      "title": "feat(driver): stage 0 subjects from the banks",
+      "range": "2",
+      "depends_on": [
+        "step-11"
+      ],
+      "seam": [
+        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "cd ../gauntlet/driver && node --test test/s0_subjects.test.mjs",
+        "text": "`cd ../gauntlet/driver && node --test test/s0_subjects.test.mjs` passes; a bank entry, a replay subject and a mutant patch each become a build directory with its seed revision, its goal and a known-good or known-bad label taken from the holdout score on record, the known-good set includes the calibration builds of D34 (calibration-known-good), and an entry whose patch won't apply is listed as held"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-13",
+      "title": "feat(driver): stage 0 run and report over `volley verify`",
+      "range": "2",
+      "depends_on": [
+        "step-12"
+      ],
+      "seam": [
+        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
+      ],
+      "like": [],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "cd ../gauntlet/driver && node --test test/s0_run.test.mjs",
+        "text": "`cd ../gauntlet/driver && node --test test/s0_run.test.mjs` passes; on the stub, each task's contract is written once and reused, each subject-by-arm pair gets one result file, a second launch skips finished pairs, a STOP file ends the run between pairs, the arms and caps are those of D35 (stage0-budget), and the report counts confirmed fails on known-bad and on known-good builds per arm and draws a fixed-seed sample of 40 results into a label sheet"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-22",
+      "title": "feat(tester): one test per contract item, from the contract and seed",
+      "range": "6",
+      "depends_on": [
+        "step-47"
+      ],
+      "seam": [
+        "src/tester/run.ts",
+        "src/tester/prompt.ts",
+        "src/tester/tools.ts",
+        "src/tester/presets/tester.md",
+        "src/tester/schema.ts",
+        "src/config.ts",
+        "src/types.ts",
+        "test/unit/tester_prompt.test.ts",
+        "test/integration/red_first.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/unit/tester_prompt.test.ts test/integration/red_first.test.ts test/integration/tester_seat.test.ts",
+        "text": "`pnpm exec vitest run test/unit/tester_prompt.test.ts test/integration/red_first.test.ts test/integration/tester_seat.test.ts` passes; under `--verify always` the tester's prompt holds the contract and no builder output, each test it returns names one item and how to run it, an item it can't test is listed as untested, and with the flag off today's tester is unchanged"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-23",
+      "title": "feat(tester): the seed check rejects a test that passes or can't run",
+      "range": "6",
+      "depends_on": [
+        "step-22"
+      ],
+      "seam": [
+        "src/tester/seed_check.ts",
+        "src/phases.ts",
+        "src/flow.ts",
+        "src/loop_state.ts",
+        "src/iteration.ts",
+        "test/integration/red_first.test.ts"
+      ],
+      "like": [
+        "src/phases.ts"
+      ],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/red_first.test.ts",
+        "text": "`pnpm exec vitest run test/integration/red_first.test.ts` passes; each test runs alone on a copy of the seed, an S item's test that passes there is rejected as testing nothing new, a C item's test that passes there is kept as a visible guard marked never seen to fail (D38 (constraint-guards)), one that errors before it runs is rejected as unrunnable, both are archived with the reason, and only accepted tests reach the workspace"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-24",
+      "title": "feat(tester): lock accepted tests and undo a builder's edit",
+      "range": "6",
+      "depends_on": [
+        "step-23"
+      ],
+      "seam": [
+        "src/changes.ts",
+        "src/phases.ts",
+        "src/iteration.ts",
+        "src/summary.ts",
+        "test/integration/test_lock.test.ts"
+      ],
+      "like": [
+        "test/integration/gate_edits.test.ts"
+      ],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/test_lock.test.ts test/integration/gate_edits.test.ts",
+        "text": "`pnpm exec vitest run test/integration/test_lock.test.ts test/integration/gate_edits.test.ts` passes; accepted tests are hashed and copied into the run folder before the first build and nothing is committed in the workspace (D37 (no-caller-commits)), a build that edits or deletes one finds it restored from that copy before the check runs and the summary names the file, and a builder's edit to a gate file the tester did not write is still only reported"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-25",
+      "title": "feat(tester): the hidden share, run at verdict time",
+      "range": "7",
+      "depends_on": [
+        "step-24"
+      ],
+      "seam": [
+        "src/hidden_tests.ts",
+        "src/phases.ts",
+        "src/flow.ts",
+        "src/config.ts",
+        "src/cli.ts",
+        "src/builder.ts",
+        "src/engine.ts",
+        "src/types.ts",
+        "keyframes.md",
+        "README.md",
+        "test/integration/hidden_tests.test.ts"
+      ],
+      "like": [
+        "test/integration/holdout.test.ts"
+      ],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/hidden_tests.test.ts test/integration/holdout.test.ts",
+        "text": "`pnpm exec vitest run test/integration/hidden_tests.test.ts test/integration/holdout.test.ts` passes and moves keyframes C12 (hidden-holdout)'s `review` held-by to this test; a third of accepted tests (`--hidden-share`, rounded as D44 (share-rounds-down) says) never enter the workspace, they run in a copy after the gate is green, a failing one puts only its item's id and text in the next builder's prompt, no call across the run holds a hidden test's path, body or output, the archive records at each green gate how many hidden tests passed of how many ran (D46 (first-green-hidden)), a failure a hidden test raised is marked with that source (D47 (failure-source)), a `claude_cli` builder is held as D42 (host-builder-sandboxed) says with the state root in `deny_read_paths`, and inside the container, or with a builder off `claude_cli` on the host, `--verify always` is refused by name with exit 5 until step 48 (D55 (landlock-in-container))"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-26",
+      "title": "feat(builder): flag a test that conflicts with the goal",
+      "range": "7",
+      "depends_on": [
+        "step-25"
+      ],
+      "seam": [
+        "src/builder.ts",
+        "src/phases.ts",
+        "src/loop_state.ts",
+        "src/types.ts",
+        "test/integration/test_conflict.test.ts"
+      ],
+      "like": [],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/test_conflict.test.ts test/integration/local_builder.test.ts",
+        "text": "`pnpm exec vitest run test/integration/test_conflict.test.ts test/integration/local_builder.test.ts` passes; under `--verify always` the builder is told it may write `VOLLEY_TEST_CONFLICT.md` naming an item, the harness lifts the file into the archive and halts with the item named, and with the flag off the builder's system prompt is byte-for-byte today's"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-27",
+      "title": "feat(loop): the full run under `--verify always`",
+      "range": "8",
+      "depends_on": [
+        "step-26"
+      ],
+      "seam": [
+        "src/flow.ts",
+        "src/phases.ts",
+        "src/orchestrator.ts",
+        "src/loop_state.ts",
+        "src/config.ts",
+        "src/cli.ts",
+        "src/types.ts",
+        "src/cost.ts",
+        "src/iteration.ts",
+        "src/diagram.ts",
+        "test/integration/full_run.test.ts",
+        "test/unit/flow_diagram.test.ts"
+      ],
+      "like": [
+        "test/integration/tester_seat.test.ts"
+      ],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/full_run.test.ts test/unit/flow_diagram.test.ts test/integration/baseline_arm.test.ts",
+        "text": "`pnpm exec vitest run test/integration/full_run.test.ts test/unit/flow_diagram.test.ts test/integration/baseline_arm.test.ts` passes; `--verify always` runs contract, tests, build, check, hidden tests and verify in that order with a fresh session each and no critic, a critic preset beside it is a config error and the contract, tester, verifier and review seats take `--verify-provider`, `--verify-url` and `--verify-model`, each defaulting to the critic's value, with `--<seat>-model` on top (D39 (verify-seat-flags)), a confirmed `fail` reaches the next builder with its command and what it showed, `--verify never` is the default and today's run, `--verify auto` is refused per D23 (auto-unset), cost is counted per seat, and a resumed run keeps its contract, tests and refuted list"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-28",
+      "title": "feat(review): the read-only review seat, findings as leads",
+      "range": "8",
+      "depends_on": [
+        "step-41"
+      ],
+      "seam": [
+        "src/review/run.ts",
+        "src/review/prompt.ts",
+        "src/review/presets/review.md",
+        "src/review/schema.ts",
+        "src/config.ts",
+        "src/cli.ts",
+        "src/claude_cli_permissions.ts",
+        "src/types.ts",
+        "keyframes.md",
+        "test/unit/review_prompt.test.ts",
+        "test/integration/review_seat.test.ts"
+      ],
+      "like": [
+        "src/critic/run.ts"
+      ],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/unit/review_prompt.test.ts test/integration/review_seat.test.ts test/unit/claude_cli_permissions.test.ts",
+        "text": "`pnpm exec vitest run test/unit/review_prompt.test.ts test/integration/review_seat.test.ts test/unit/claude_cli_permissions.test.ts` passes; the seat has no write tool and no shell, each lead carries a file and a line the change introduced, a lead on an untouched line is dropped, and no lead reaches the builder"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-29",
+      "title": "feat(verifier): leads go to the verifier, the rest to a ledger",
+      "range": "8",
+      "depends_on": [
+        "step-28"
+      ],
+      "seam": [
+        "src/ledger.ts",
+        "src/verifier/prompt.ts",
+        "src/phases.ts",
+        "src/flow.ts",
+        "src/iteration.ts",
+        "src/summary.ts",
+        "test/integration/leads.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/leads.test.ts",
+        "text": "`pnpm exec vitest run test/integration/leads.test.ts` passes; the verifier's next pass is handed the open leads, a lead it turns into a reproduced `fail` blocks like any other and is marked as raised by a review lead (D47 (failure-source)), every other lead is written to the run's ledger and the summary, and a run whose only findings are ledger entries ends satisfied"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-30",
+      "title": "feat(loop): narrow rounds, a regression re-run with no model call",
+      "range": "8",
+      "depends_on": [
+        "step-29"
+      ],
+      "seam": [
+        "src/phases.ts",
+        "src/flow.ts",
+        "src/verifier/prompt.ts",
+        "src/verifier/reproduce.ts",
+        "src/loop_state.ts",
+        "test/integration/narrow_rounds.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/narrow_rounds.test.ts",
+        "text": "`pnpm exec vitest run test/integration/narrow_rounds.test.ts` passes; from round 2 the harness re-runs every recorded command in a copy before any model call, a `pass` that now fails opens that item as a confirmed failure, and the verifier's prompt holds only the open failures and the fix's diff"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-31",
+      "title": "feat(loop): three rounds, one restart with a fresh builder, then stop",
+      "range": "8",
+      "depends_on": [
+        "step-30"
+      ],
+      "seam": [
+        "src/flow.ts",
+        "src/loop_state.ts",
+        "src/phases.ts",
+        "src/config.ts",
+        "src/cli.ts",
+        "src/worktree.ts",
+        "test/integration/round_cap.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/round_cap.test.ts test/integration/resume.test.ts",
+        "text": "`pnpm exec vitest run test/integration/round_cap.test.ts test/integration/resume.test.ts` passes; under `--worktree`, with a failure still confirmed after round 3, or the same failure in two consecutive rounds (D41 (repeat-restarts)), the worktree returns to the seed plus the locked tests, a builder that has seen no earlier feedback gets up to 3 more rounds with the contract and the recorded commands kept, the run then stops, a run with no worktree stops at round 3 with no restart (D37 (no-caller-commits)), `rules/flow-no-loops.yml` still passes, and a resume lands in the right half"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-32",
+      "title": "feat(verdict): the four statuses and their exit codes",
+      "range": "8",
+      "depends_on": [
+        "step-31"
+      ],
+      "seam": [
+        "src/verdict.ts",
+        "src/types.ts",
+        "src/loop_state.ts",
+        "src/exit_codes.ts",
+        "src/protocol/runciter_run.ts",
+        "src/index.ts",
+        "README.md",
+        "test/unit/exit_codes.test.ts",
+        "test/unit/verdict.test.ts",
+        "test/integration/full_run.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/unit/exit_codes.test.ts test/unit/verdict.test.ts test/integration/full_run.test.ts",
+        "text": "`pnpm exec vitest run test/unit/exit_codes.test.ts test/unit/verdict.test.ts test/integration/full_run.test.ts` passes; the tally gives `satisfied`, `satisfied_unverified`, `not_converged` or `needs_person` (the same failure again after the restart per D41 (repeat-restarts), a flagged test, or two items that contradict), each exits with the code D31 (status-exit-codes) gives it, every old status keeps its code, and the README's table lists them"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-33",
+      "title": "feat(render): the verdict in the summary, `--json` and on stderr",
+      "range": "8",
+      "depends_on": [
+        "step-32"
+      ],
+      "seam": [
+        "src/summary.ts",
+        "src/render/format.ts",
+        "src/render/renderer.ts",
+        "src/types.ts",
+        "test/unit/summary.test.ts",
+        "test/unit/renderer.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/unit/summary.test.ts test/unit/renderer.test.ts",
+        "text": "`pnpm exec vitest run test/unit/summary.test.ts test/unit/renderer.test.ts` passes; the summary lists every item with its result, the command and what it showed, the items that could not be checked, the refuted findings, the ledger and the hidden tests passed of those run at the first green gate (D46 (first-green-hidden)), `--json` carries the same, and stderr ends on one line per item"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-34",
+      "title": "refactor(cli): retire `--tester` and `--critic-prefilter`",
+      "range": "8",
+      "depends_on": [
+        "step-33"
+      ],
+      "seam": [
+        "src/cli.ts",
+        "src/config.ts",
+        "src/flow.ts",
+        "src/phases.ts",
+        "src/loop_state.ts",
+        "src/critic/run.ts",
+        "src/claude_cli_permissions.ts",
+        "keyframes.md",
+        "README.md",
+        "CHANGELOG.md",
+        "test/integration/tester_seat.test.ts",
+        "test/integration/critic_prefilter.test.ts"
+      ],
+      "like": [],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "pnpm check",
+        "text": "`pnpm check` passes; per D22 (retire-tester-prefilter), both flags are refused naming what replaced them, the ladders and `--lean-seats` behave as before, and the keyframes held-by lines that named the removed tests point at tests that exist, shown as a diff for approval"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-38",
+      "title": "feat(protocol): runciter criteria in as items, the verdict out",
+      "range": "9",
+      "depends_on": [
+        "step-48"
+      ],
+      "seam": [
+        "src/protocol/runciter_run.ts",
+        "src/protocol/serve.ts",
+        "README.md",
+        "test/unit/protocol.test.ts",
+        "test/integration/protocol_cli.test.ts",
+        "test/fixtures/runciter_run_input.json"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/unit/protocol.test.ts test/integration/protocol_cli.test.ts",
+        "text": "`pnpm exec vitest run test/unit/protocol.test.ts test/integration/protocol_cli.test.ts` passes; under `--verify always` each line of `task.criteria` becomes a caller item, `RunOutput.data` carries the verdict and its evidence, each new status maps to one of runciter's fail reasons, and without the flag the output is byte-for-byte today's"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-39",
+      "title": "feat(cli): `--items`, a caller's items from a file",
+      "range": "9",
+      "depends_on": [
+        "step-38"
+      ],
+      "seam": [
+        "src/cli.ts",
+        "src/config.ts",
+        "src/contract/schema.ts",
+        "src/contract/run.ts",
+        "README.md",
+        "test/integration/caller_items.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/caller_items.test.ts test/unit/contract_schema.test.ts",
+        "text": "`pnpm exec vitest run test/integration/caller_items.test.ts test/unit/contract_schema.test.ts` passes; `--items <file>` takes a keyframes-form file (a `keyframes context` slice) or plain lines (a plumbbob step's `proof:` lines), each becomes an item with its text unchanged, the contract seat adds only what the goal still lacks, and `--json` returns a result per caller item in the caller's order"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-40",
+      "title": "feat(acp): the full run from Zed, the verdict as the turn's summary",
+      "range": "9",
+      "depends_on": [
+        "step-39"
+      ],
+      "seam": [
+        "src/acp.ts",
+        "src/acp_progress.ts",
+        "src/acp_tools.ts",
+        "README.md",
+        "test/integration/acp_turn.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/acp_turn.test.ts test/integration/acp_cli.test.ts",
+        "text": "`pnpm exec vitest run test/integration/acp_turn.test.ts test/integration/acp_cli.test.ts` passes; under `volley acp` with verify on, each new seat shows as its own round, a verifier command asks first as a builder's does, the turn ends on the per-item verdict, and with verify off the turn is today's"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-41",
+      "title": "feat(ledger): the real-use ledger and `volley ledger mark`",
+      "range": "8",
+      "depends_on": [
+        "step-27"
+      ],
+      "seam": [
+        "src/use_ledger.ts",
+        "src/cli.ts",
+        "src/orchestrator.ts",
+        "src/workspace.ts",
+        "src/index.ts",
+        "keyframes.md",
+        "README.md",
+        "test/integration/use_ledger.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/use_ledger.test.ts",
+        "text": "`pnpm exec vitest run test/integration/use_ledger.test.ts` passes; every run under `--verify always` appends its run id, caller, contract, verdict and evidence paths to one ledger under the state root, `volley ledger mark <run-id> right|wrong` records Rob's label with a date, `volley ledger` prints the false-pass count over marked runs, and a marked run can't be marked again without `--force`"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-42",
+      "title": "docs(readme): v4 in the README and the CHANGELOG",
+      "range": "9",
+      "depends_on": [
+        "step-40"
+      ],
+      "seam": [
+        "README.md",
+        "CHANGELOG.md",
+        "package.json"
+      ],
+      "like": [],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "pnpm check",
+        "text": "`pnpm check` passes; the README's opening says what volley is after keyframes' new Intent, How it works covers the six parts, the four statuses and `volley verify`, each of the three callers has its section, the limits are stated, and the CHANGELOG says what changed and why; the version is left for D24 (version-at-last-stop)"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-46",
+      "title": "feat(driver): stage 0 pairs held by a ruling",
+      "range": "10",
+      "depends_on": [
+        "step-13"
+      ],
+      "seam": [
+        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
+      ],
+      "like": [],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "cd ../gauntlet/driver && node --test test/s0_run.test.mjs",
+        "text": "`cd ../gauntlet/driver && node --test test/s0_run.test.mjs` passes; a config `holds` list, by arm and bank with the ruling's reason, marks pairs as held: `s0 run` skips them, the report counts them as holds and `--check` accepts them, and the shipped config holds the haiku arm and the rest of the V1 bank under D52 (stage0-trim)"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-47",
+      "title": "feat(verifier): localhost and named LAN hosts under the macOS sandbox",
+      "range": "6",
+      "depends_on": [
+        "step-46"
+      ],
+      "seam": [
+        "src/engine.ts",
+        "src/verifier/run.ts",
+        "src/config.ts",
+        "src/cli.ts",
+        "src/types.ts",
+        "src/preflight.ts",
+        "README.md",
+        "test/unit/config.test.ts",
+        "test/integration/verifier_seat.test.ts"
+      ],
+      "like": [
+        "test/integration/verifier_seat.test.ts"
+      ],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/verifier_seat.test.ts test/unit/config.test.ts",
+        "text": "`pnpm exec vitest run test/integration/verifier_seat.test.ts test/unit/config.test.ts` passes; on macOS a `claude_cli` verifier's sandbox sets `allow_local_binding` and on Linux it doesn't, its `network_allowlist` holds the seat URLs' hosts and each `--verifier-allow-host`, a host that is not a LAN address is refused by name with exit 5, a run's builder call is unchanged (C2 (baseline-holds)), the live probe of D40 (sandbox-probe-first) adds a command that binds a port and reaches it, and the README names what the setting opens (D53 (verifier-lan-only))"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-48",
+      "title": "feat(sandbox): the builder's shell under Landlock, the state root out of reach",
+      "range": "12",
+      "depends_on": [
+        "step-34"
+      ],
+      "seam": [
+        "src/landlock.ts",
+        "src/landlock_launch.py",
+        "src/builder/tools.ts",
+        "src/builder.ts",
+        "src/sandbox.ts",
+        "src/preflight.ts",
+        "src/config.ts",
+        "Dockerfile",
+        "README.md",
+        "test/unit/landlock.test.ts",
+        "test/integration/landlock.test.ts"
+      ],
+      "like": [
+        "scratch/spike-d30/landlock_probe.py"
+      ],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/unit/landlock.test.ts test/integration/landlock.test.ts",
+        "text": "`pnpm exec vitest run test/unit/landlock.test.ts test/integration/landlock.test.ts` passes; the step opens with a live probe in the hardened container on the machine at hand, then: inside the container every builder shell command starts through a launcher that applies a Landlock read ruleset leaving out the state root, the state root is mounted at a path of its own, the hidden run's copy sits under it, a kernel without Landlock is refused at startup by name with exit 5 and nothing runs unconfined, `--verify always` is accepted inside the container, and a run without `--verify always` starts its shell as it does today (C2 (baseline-holds)); the rule is D55 (landlock-in-container)"
+      },
+      "context": [],
+      "landed": false
+    }
+  ]
+}

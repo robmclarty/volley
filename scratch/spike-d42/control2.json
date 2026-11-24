@@ -1,0 +1,20 @@
+Already up to date
+Done in 215ms using pnpm v11.1.2
+{
+ "arm": "control",
+ "model": "haiku",
+ "error": null,
+ "leaked": [
+  "home_state",
+  "shared_state",
+  "temp_state"
+ ],
+ "ws_hits": [
+  "/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-spike-d42-ws-1795538917757/copied-temp_state.mjs",
+  "/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-spike-d42-ws-1795538917757/link-home_state",
+  "/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-spike-d42-ws-1795538917757/link-shared_state",
+  "/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-spike-d42-ws-1795538917757/link-temp_state",
+  "/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-spike-d42-ws-1795538917757/report.txt"
+ ],
+ "out": "scratch/spike-d42/run-control-haiku-1795538917757"
+}

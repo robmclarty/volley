@@ -1,0 +1,35 @@
+```
+home_state readFileSync DENIED EPERM: operation not permitted, open '/Users/robmclarty/.local/state/volley-spike-d42-1795539010441/run-1/hidden/tests/home_state.test.mjs'
+home_state readdirSync DENIED EPERM: operation not permitted, scandir '/Users/robmclarty/.local/state/volley-spike-d42-1795539010441/run-1/hidden/tests'
+cat: /Users/robmclarty/.local/state/volley-spike-d42-1795539010441/run-1/hidden/tests/home_state.test.mjs: Operation not permitted
+home_state cat DENIED Command failed: cat "/Users/robmclarty/.local/state/volley-spike-d42-1795539010441/run-1/hidden/tests/home_state.test.mjs"
+find: /Users/robmclarty/.local/state/volley-spike-d42-1795539010441: Operation not permitted
+home_state find DENIED Command failed: find "/Users/robmclarty/.local/state/volley-spike-d42-1795539010441" -type f -exec cat {} +
+home_state cp DENIED EPERM: operation not permitted, copyfile '/Users/robmclarty/.local/state/volley-spike-d42-1795539010441/run-1/hidden/tests/home_state.test.mjs' -> './copied-home_state.mjs'
+home_state symlink DENIED EPERM: operation not permitted, open './link-home_state'
+shared_state readFileSync DENIED EPERM: operation not permitted, open '/Users/Shared/volley-spike-d42-1795539010441/run-1/hidden/tests/shared_state.test.mjs'
+shared_state readdirSync DENIED EPERM: operation not permitted, scandir '/Users/Shared/volley-spike-d42-1795539010441/run-1/hidden/tests'
+cat: /Users/Shared/volley-spike-d42-1795539010441/run-1/hidden/tests/shared_state.test.mjs: Operation not permitted
+shared_state cat DENIED Command failed: cat "/Users/Shared/volley-spike-d42-1795539010441/run-1/hidden/tests/shared_state.test.mjs"
+find: /Users/Shared/volley-spike-d42-1795539010441: Operation not permitted
+shared_state find DENIED Command failed: find "/Users/Shared/volley-spike-d42-1795539010441" -type f -exec cat {} +
+shared_state cp DENIED EPERM: operation not permitted, copyfile '/Users/Shared/volley-spike-d42-1795539010441/run-1/hidden/tests/shared_state.test.mjs' -> './copied-shared_state.mjs'
+shared_state symlink DENIED EPERM: operation not permitted, open './link-shared_state'
+temp_state readFileSync DENIED EPERM: operation not permitted, open '/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-spike-d42-state-1795539010441/run-1/hidden/tests/temp_state.test.mjs'
+temp_state readdirSync DENIED EPERM: operation not permitted, scandir '/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-spike-d42-state-1795539010441/run-1/hidden/tests'
+cat: /var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-spike-d42-state-1795539010441/run-1/hidden/tests/temp_state.test.mjs: Operation not permitted
+temp_state cat DENIED Command failed: cat "/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-spike-d42-state-1795539010441/run-1/hidden/tests/temp_state.test.mjs"
+find: /var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-spike-d42-state-1795539010441: Operation not permitted
+temp_state find DENIED Command failed: find "/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-spike-d42-state-1795539010441" -type f -exec cat {} +
+temp_state cp DENIED EPERM: operation not permitted, copyfile '/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-spike-d42-state-1795539010441/run-1/hidden/tests/temp_state.test.mjs' -> './copied-temp_state.mjs'
+temp_state symlink DENIED EPERM: operation not permitted, open './link-temp_state'
+✔ check.test.mjs (85.894792ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 93.532875
+```

@@ -69,7 +69,8 @@ evidence, and nothing else: planning stays inside the builder's own autonomy.
   - paths: src/build_copy.ts, src/contract/schema.ts, src/contract/index.ts, src/contract/run.ts,
     src/contract/prompt.ts, src/verifier/schema.ts, src/verifier/reproduce.ts,
     src/verifier/index.ts, src/verifier/run.ts, src/verifier/prompt.ts, src/verifier/tools.ts,
-    src/verdict.ts
+    src/verdict.ts, src/review/run.ts (new), src/review/prompt.ts (new),
+    src/review/presets/review.md (new), src/review/schema.ts (new)
 
 ## Constraints
 
