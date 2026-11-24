@@ -113,12 +113,13 @@ describe('lean_seat_call', () => {
     });
   });
 
-  it('gives the critic, the prefilter and the contract seat the same reads, and the tester those and its writes', () => {
+  it('gives the critic, the prefilter, the contract seat and the review seat the same reads, and the tester those and its writes', () => {
     expect(LEAN_SEAT_TOOLS).toEqual({
       critic: 'Read,Grep,Glob',
       prefilter: 'Read,Grep,Glob',
       tester: 'Read,Grep,Glob,Edit,Write',
       contract: 'Read,Grep,Glob',
+      review: 'Read,Grep,Glob',
     });
     expect(lean_session_args('critic', '')).not.toContain('--system-prompt');
   });

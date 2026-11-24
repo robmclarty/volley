@@ -315,7 +315,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/acp.ts`, `src/acp_progress.ts`, `src/acp_tools.ts`, `README.md`, `test/integration/acp_turn.test.ts`
     - proof: `pnpm exec vitest run test/integration/acp_turn.test.ts test/integration/acp_cli.test.ts` passes; under `volley acp` with verify on, each new seat shows as its own round, a verifier command asks first as a builder's does, the turn ends on the per-item verdict, and with verify off the turn is today's
     - model: opus (permissions under keyframes D11)
-41. [ ] feat(ledger): the real-use ledger and `volley ledger mark`
+41. [x] feat(ledger): the real-use ledger and `volley ledger mark`
     - seam: `src/use_ledger.ts`, `src/cli.ts`, `src/orchestrator.ts`, `src/workspace.ts`, `src/index.ts`, `keyframes.md`, `README.md`, `test/integration/use_ledger.test.ts`
     - proof: `pnpm exec vitest run test/integration/use_ledger.test.ts` passes; every run under `--verify always` appends its run id, caller, contract, verdict and evidence paths to one ledger under the state root, `volley ledger mark <run-id> right|wrong` records Rob's label with a date, `volley ledger` prints the false-pass count over marked runs, and a marked run can't be marked again without `--force`
     - model: sonnet (an append-only file and two commands)

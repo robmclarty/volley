@@ -249,6 +249,8 @@ export type VolleyConfig = {
   contract_model?: string;
   /** `--verifier-model`: the verifier's model, where one runs. */
   verifier_model?: string;
+  /** `--review-model`: the review seat's model, on the full run. */
+  review_model?: string;
   /** `--verifier-allow-host`: LAN hosts a `claude_cli` verifier's shell may
    * reach, beside the run's own seat URLs'. */
   verifier_allow_hosts?: string[];
@@ -374,6 +376,10 @@ export type ResolvedConfig = {
    * critic's. Absent rather than null, as `contract_model` is, so that a run
    * with no verifier resolves to the config it always did. */
   verifier_model?: string;
+  /** The review seat's model (`--review-model`); absent, the seat takes the
+   * seats' (D39 (verify-seat-flags)). Absent on every run without a review
+   * seat, as `verifier_model` is. */
+  review_model?: string;
   /** The LAN hosts named with `--verifier-allow-host`, each held to the LAN
    * (D53 (verifier-lan-only)); absent when none is named, as
    * `verifier_model` is. */

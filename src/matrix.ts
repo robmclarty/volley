@@ -284,6 +284,7 @@ const VOLLEY_CONFIG_KEYS: Readonly<Record<keyof VolleyConfig, SettingKind>> = {
   tester_model: 'string',
   contract_model: 'string',
   verifier_model: 'string',
+  review_model: 'string',
   verify: 'string',
   verify_provider: 'string',
   verify_url: 'string',

@@ -248,6 +248,7 @@ export function write_resolved_config(
     ...(config.hidden_share !== undefined ? { hidden_share: config.hidden_share } : {}),
     ...(config.contract_model !== undefined ? { contract_model: config.contract_model } : {}),
     ...(config.verifier_model !== undefined ? { verifier_model: config.verifier_model } : {}),
+    ...(config.review_model !== undefined ? { review_model: config.review_model } : {}),
     ...(config.verifier_allow_hosts !== undefined ? { verifier_allow_hosts: config.verifier_allow_hosts } : {}),
     builder_permission_mode: config.builder_permission_mode,
     critic_preset: config.critic_preset,

@@ -88,6 +88,7 @@ export type CliFlags = {
   hiddenShare?: string | number;
   contractModel?: string;
   verifierModel?: string;
+  reviewModel?: string;
   /** Repeated, an array; once, a string. Each may hold commas. */
   verifierAllowHost?: string | string[];
   criticPrefilter?: string;
@@ -445,6 +446,7 @@ export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
     ...(flags.hiddenShare !== undefined ? { hidden_share: Number(flags.hiddenShare) } : {}),
     ...(flags.contractModel !== undefined ? { contract_model: String(flags.contractModel) } : {}),
     ...(flags.verifierModel !== undefined ? { verifier_model: String(flags.verifierModel) } : {}),
+    ...(flags.reviewModel !== undefined ? { review_model: String(flags.reviewModel) } : {}),
     ...(flags.verifierAllowHost !== undefined
       ? { verifier_allow_hosts: [flags.verifierAllowHost].flat().flatMap((value) => parse_glob_list(String(value))) }
       : {}),
@@ -598,6 +600,7 @@ async function main(argv: string[]): Promise<number> {
     .option('--verify-model <model>', "With --verify always, those seats' model, under each --<seat>-model (default: --critic-model's)")
     .option('--contract-model <model>', "With --verify always, the contract seat's model (default: --verify-model)")
     .option('--verifier-model <model>', "With --verify always, the verifier's model (default: --verify-model)")
+    .option('--review-model <model>', "With --verify always, the review seat's model (default: --verify-model)")
     .option('--verifier-allow-host <host>', "With --verify always, a LAN host (a private or link-local IP, or a .local name) a claude_cli verifier's shell may reach, beside the run's seat URLs; repeat it or separate with commas (default: none)")
     .option('--hidden-share <share>', "With --verify always, the share of the accepted tests, 0 to 1, kept out of the workspace and run only after a green gate, rounded down with one hidden once three are accepted (default: a third)")
     .option('--critic-prefilter <model[@effort]>', "After a green check, a cheap read-only seat on the critic's provider judges first: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides (default: off)")

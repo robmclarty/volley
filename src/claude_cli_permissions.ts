@@ -52,6 +52,15 @@ export const CONTRACT_ALLOWED_TOOLS = ['Read(/**)'] as const;
  * write, and a shell, since nothing is built yet for it to run. */
 export const CONTRACT_DISALLOWED_TOOLS = 'Write,Edit,MultiEdit,NotebookEdit,Bash';
 
+/** The review seat's list (keyframes C1): it reads its throwaway copy of the
+ * build, its session's working directory, and nothing else. Its own name, as
+ * the contract seat's is, so a change to another seat's list never moves it. */
+export const REVIEW_ALLOWED_TOOLS = ['Read(/**)'] as const;
+
+/** Refused to the review seat outright, in every permission mode: every
+ * write, and a shell, since reproducing a lead is the verifier's job. */
+export const REVIEW_DISALLOWED_TOOLS = 'Write,Edit,MultiEdit,NotebookEdit,Bash';
+
 /** The verifier's list: it runs the builder's work in a throwaway copy of the
  * build, its session's working directory, so it holds a shell and may write
  * there. Nothing in this list confines Bash. The seat's engine does: Claude
@@ -99,18 +108,19 @@ export const TESTER_DISALLOWED_TOOLS = [
 
 /** A read-mostly `claude_cli` seat: one `--lean-seats` runs in the lean
  * session. The builder is never one (C4). */
-export type LeanSeat = 'critic' | 'tester' | 'prefilter' | 'contract';
+export type LeanSeat = 'critic' | 'tester' | 'prefilter' | 'contract' | 'review';
 
 /** The only tools each lean seat's session holds (`--tools`), which is what
  * its job uses: reads and searches, and for the tester the writes its allow
- * rules confine. No seat gets Bash, and the critic, the prefilter and the
- * contract seat get no write tool at all (C1). `--json-schema` still adds the verdict's
+ * rules confine. No seat gets Bash, and the critic, the prefilter, the
+ * contract seat and the review seat get no write tool at all (C1). `--json-schema` still adds the verdict's
  * StructuredOutput on top. */
 export const LEAN_SEAT_TOOLS: Readonly<Record<LeanSeat, string>> = {
   critic: 'Read,Grep,Glob',
   prefilter: 'Read,Grep,Glob',
   tester: 'Read,Grep,Glob,Edit,Write',
   contract: 'Read,Grep,Glob',
+  review: 'Read,Grep,Glob',
 };
 
 /** No MCP server at all: with `--strict-mcp-config`, the account's claude.ai

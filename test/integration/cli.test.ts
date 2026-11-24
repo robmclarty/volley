@@ -274,6 +274,7 @@ describe('volley --help', () => {
       '--verify-model',
       '--contract-model',
       '--verifier-model',
+      '--review-model',
       '--verifier-allow-host',
       '--hidden-share',
       '--critic-prefilter',

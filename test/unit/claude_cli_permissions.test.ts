@@ -8,7 +8,10 @@ import {
   CRITIC_DISALLOWED_TOOLS,
   MIN_CLAUDE_READ_BLOCK,
   MIN_CLAUDE_WRITE_BLOCK,
+  LEAN_SEAT_TOOLS,
   parse_claude_version,
+  REVIEW_ALLOWED_TOOLS,
+  REVIEW_DISALLOWED_TOOLS,
   settings_args,
   tester_allowed_tools,
   TESTER_DISALLOWED_TOOLS,
@@ -117,6 +120,15 @@ describe('claude_cli seat permissions', () => {
     }
     expect(after('--system-prompt')[0]).toContain('You are the contract writer inside the volley harness');
     expect(engine.calls[0]?.opts.system).toBeUndefined();
+  });
+
+  it('gives the review seat scoped reads and disallows every write and Bash, lean or not', () => {
+    expect(REVIEW_ALLOWED_TOOLS).toEqual(['Read(/**)']);
+    expect(REVIEW_DISALLOWED_TOOLS).toBe('Write,Edit,MultiEdit,NotebookEdit,Bash');
+    expect(LEAN_SEAT_TOOLS.review).toBe('Read,Grep,Glob');
+    for (const denied of REVIEW_DISALLOWED_TOOLS.split(',')) {
+      expect(LEAN_SEAT_TOOLS.review.split(','), denied).not.toContain(denied);
+    }
   });
 
   it("gives the tester scoped reads and one Edit rule per writable gate pattern, and no Bash", () => {

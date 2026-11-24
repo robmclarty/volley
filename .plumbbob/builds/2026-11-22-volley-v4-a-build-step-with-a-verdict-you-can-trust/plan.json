@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "0265c2153ad5bef42c20159b35788e0efd492517eb40ddc2d9777a8c0964d2a8"
+    "sha256": "72872f363183928b8c19f52d6eec77818320033229e2986248c23c4c1a8be7b1"
   },
   "contract_paths": [],
   "decisions": [
@@ -863,7 +863,7 @@
         "text": "`pnpm exec vitest run test/integration/use_ledger.test.ts` passes; every run under `--verify always` appends its run id, caller, contract, verdict and evidence paths to one ledger under the state root, `volley ledger mark <run-id> right|wrong` records Rob's label with a date, `volley ledger` prints the false-pass count over marked runs, and a marked run can't be marked again without `--force`"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-42",

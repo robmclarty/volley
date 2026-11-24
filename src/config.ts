@@ -679,6 +679,17 @@ export function resolve_verifier_model(value: unknown, seated: boolean): string 
   });
 }
 
+/** The review seat's model where one runs, on the full run alone:
+ * `--review-model` (`review_model`), else none, and the seat takes the
+ * seats'. */
+function resolve_review_model(value: unknown, seated: boolean): string | undefined {
+  return resolve_seat_model(value, seated, {
+    flag: '--review-model',
+    field: 'review_model',
+    seat: 'a review seat',
+  });
+}
+
 /** The hosts `--verifier-allow-host` (`verifier_allow_hosts`) names, each
  * held to the LAN: a private or link-local IP, or a `.local` name, and
  * refused by name otherwise (D53 (verifier-lan-only)). It applies only where
@@ -1225,6 +1236,7 @@ export function resolve_config(
   const verifies = verify || full_run;
   const contract_model = resolve_contract_model(raw.contract_model, verifies);
   const verifier_model = resolve_verifier_model(raw.verifier_model, verifies);
+  const review_model = resolve_review_model(raw.review_model, full_run);
   const verifier_allow_hosts = resolve_verifier_allow_hosts(raw.verifier_allow_hosts, verifies, critic_provider);
   // A verifier runs the build's code with a shell of its own, so off
   // `claude_cli` it is held as a builder is, refused here before any spend.
@@ -1294,6 +1306,7 @@ export function resolve_config(
     ...(hidden_share !== undefined ? { hidden_share } : {}),
     ...(contract_model !== undefined ? { contract_model } : {}),
     ...(verifier_model !== undefined ? { verifier_model } : {}),
+    ...(review_model !== undefined ? { review_model } : {}),
     ...(verifier_allow_hosts !== undefined ? { verifier_allow_hosts } : {}),
     critic_prefilter,
     lean_seats,

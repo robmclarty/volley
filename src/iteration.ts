@@ -985,6 +985,7 @@ export function load_resume_state(
     ...(full && typeof recorded['hidden_share'] === 'number' ? { hidden_share: recorded['hidden_share'] } : {}),
     ...(full && typeof recorded['contract_model'] === 'string' ? { contract_model: recorded['contract_model'] } : {}),
     ...(full && typeof recorded['verifier_model'] === 'string' ? { verifier_model: recorded['verifier_model'] } : {}),
+    ...(full && typeof recorded['review_model'] === 'string' ? { review_model: recorded['review_model'] } : {}),
     ...(full && Array.isArray(recorded['verifier_allow_hosts'])
       ? { verifier_allow_hosts: recorded['verifier_allow_hosts'] as string[] }
       : {}),
