@@ -74,7 +74,8 @@
   },
   "25": {
     "startedAt": "2026-11-24T18:07:18.000Z",
-    "driftWarnings": 1
+    "driftWarnings": 1,
+    "landedAt": "2026-11-24T18:15:35.809Z"
   },
   "46": {
     "startedAt": "2026-11-23T23:29:43.883Z",

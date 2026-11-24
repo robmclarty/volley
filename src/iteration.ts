@@ -424,6 +424,11 @@ export function archive_iteration(
     // it and whether it was gone by this iteration (D47 (failure-source)).
     // Additive.
     failures: state.failures,
+    // The build's flag that a test conflicts with the goal: the item it
+    // named, or null when it named none the run has a test for, and the
+    // file it wrote, lifted out to this folder (D13 (conflict-by-file)).
+    // Null on every iteration that flagged none. Additive.
+    test_conflict: state.test_conflict,
     iteration_cost_usd: state.iteration_cost_usd,
     iteration_total_cost_usd: state.total_cost_usd,
   });
@@ -933,6 +938,7 @@ export function load_resume_state(
     restored_tests: [],
     hidden: null,
     failures: [],
+    test_conflict: null,
   };
 
   return {

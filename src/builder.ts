@@ -36,13 +36,42 @@ import type { CheckResult, LadderRung, LoopState, ResolvedConfig } from './types
 import type { ToolSet } from './workspace_tools.js';
 import { build_root, linked_modules, linked_modules_env } from './worktree.js';
 
-export function compose_builder_system(): string {
+/** The file a builder writes, at the top of its working directory, to flag
+ * a test as conflicting with the goal (D13 (conflict-by-file)): every
+ * builder can write a file, and a `claude_cli` builder has no volley tool to
+ * call instead. */
+export const TEST_CONFLICT_FILE = 'VOLLEY_TEST_CONFLICT.md';
+
+/** What a builder under `--verify always` is told about a test it can't
+ * make pass without going against the task: flag it in the file, naming the
+ * item, and stop. */
+function test_conflict_section(): string {
   return [
-    'You are the builder inside the volley harness: an autonomous agent',
-    'iterating on a workspace until it satisfies a task and its acceptance',
-    'criteria. Work directly in the current working directory. Plan',
-    'internally, make the changes, and verify your own work before finishing.',
+    'IF A TEST CONFLICTS WITH THE TASK',
+    'The tests you are given were written from contract items, each named by an',
+    'id like S1 or C2. If one can only pass by doing what the task rules out, do',
+    'not bend the work to fit it, and never edit the test. Instead write',
+    `${TEST_CONFLICT_FILE} at the top of the workspace: the item's id on its first`,
+    'line, then why its test conflicts with the task. Then finish. The run stops',
+    'there for a person to rule on the item.',
   ].join('\n');
+}
+
+/** `body` with the test conflict section after it, when `conflict` is on. */
+function with_conflict_section(body: string, conflict: boolean): string {
+  return conflict ? `${body}\n\n${test_conflict_section()}` : body;
+}
+
+export function compose_builder_system(conflict = false): string {
+  return with_conflict_section(
+    [
+      'You are the builder inside the volley harness: an autonomous agent',
+      'iterating on a workspace until it satisfies a task and its acceptance',
+      'criteria. Work directly in the current working directory. Plan',
+      'internally, make the changes, and verify your own work before finishing.',
+    ].join('\n'),
+    conflict,
+  );
 }
 
 /** Walk up from this module to the package root (works from src/ under tsx
@@ -84,6 +113,7 @@ const BATCHED_CALLS = [
 export function compose_builder_system_local(
   tool_set: ToolSet = 'volley',
   max_tool_calls = 1,
+  conflict = false,
 ): string {
   const identity = [
     'You are the builder inside the volley harness: an autonomous agent',
@@ -93,18 +123,21 @@ export function compose_builder_system_local(
   const append = readFileSync(join(builder_presets_dir(), HARNESS_APPENDS[tool_set]), 'utf8');
   const worded =
     max_tool_calls > 1 ? append.replace(ONE_CALL_A_TURN, BATCHED_CALLS) : append;
-  return `${identity}\n\n${worded.trimEnd()}`;
+  return with_conflict_section(`${identity}\n\n${worded.trimEnd()}`, conflict);
 }
 
 /** The builder system prompt for the active provider: the `claude_cli`
  * prompt (implicit built-in tools, "the current working directory") for the
  * CLI builder, which never takes an injected set, or the local prompt naming
  * the seat's tool set for every provider that runs volley's tool loop,
- * `openrouter` included. Mirrors the critic's `resolve_critic_prompt`. */
+ * `openrouter` included. Mirrors the critic's `resolve_critic_prompt`. Under
+ * `--verify always` either one ends on how to flag a test that conflicts with
+ * the goal; on every other run it is the prompt it always was. */
 function resolve_builder_system(config: ResolvedConfig, tool_set?: ToolSet): string {
+  const conflict = config.verify === 'always';
   return config.builder_provider === 'claude_cli'
-    ? compose_builder_system()
-    : compose_builder_system_local(tool_set, config.builder_max_tool_calls);
+    ? compose_builder_system(conflict)
+    : compose_builder_system_local(tool_set, config.builder_max_tool_calls, conflict);
 }
 
 // Salvage budget for a tool call a local model emits as assistant text instead

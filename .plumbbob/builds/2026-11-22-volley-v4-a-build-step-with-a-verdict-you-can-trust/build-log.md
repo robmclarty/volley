@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 25 — feat(tester): the hidden share, run at verdict time
+**Current step:** none (at the boundary)
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -39,7 +39,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 22. feat(tester): one test per contract item, from the contract and seed
 - ☑ 23. feat(tester): the seed check rejects a test that passes or can't run
 - ☑ 24. feat(tester): lock accepted tests and undo a builder's edit
-- ☐ 25. feat(tester): the hidden share, run at verdict time
+- ☑ 25. feat(tester): the hidden share, run at verdict time
 - ☐ 26. feat(builder): flag a test that conflicts with the goal
 - ☐ 27. feat(loop): the full run under `--verify always`
 - ☐ 28. feat(review): the read-only review seat, findings as leads
@@ -70,7 +70,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] D39's --verify-provider, --verify-url and --verify-model are built by no step yet: steps 7 and 9 ride the critic's provider with --contract-model and --verifier-model only, so step 11 or 27 has to add them
 - [x] one of two live verifier sessions on fascicle 0.19.2 listed only StructuredOutput in result.tool_calls though its report quoted code it must have read: check before step 10 archives tool calls as evidence
 - [x] verifier sandbox NO_PROXY: Claude Code's sandbox lists the private ranges in NO_PROXY, so curl to an allowlisted LAN *IP* goes direct and is refused; drop them for the seat if curl-by-IP matters (NODE_USE_ENV_PROXY=1 was set in step 47 at Rob's ask, so Node's fetch already gets through)
-- [ ] hidden tests run the builder's code unsandboxed on the host (as the holdout and the check do), so build code that copies what it finds at test time into the workspace would carry a hidden test to the next session: decide whether hidden runs go under the claude_code sandbox or a write-restricted sandbox-exec
+- [x] hidden tests run the builder's code unsandboxed on the host (as the holdout and the check do), so build code that copies what it finds at test time into the workspace would carry a hidden test to the next session: decide whether hidden runs go under the claude_code sandbox or a write-restricted sandbox-exec
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -97,6 +97,8 @@ Harvest results this boundary:
 - **tangent**: park 5 · one of two live verifier sessions on fascicle 0.19.2 listed only StructuredOutput in result.tool_calls though its report quoted code it must have read: check before step 10 archives tool calls as evidence → step 10 archives the report's commands and the harness's own re-runs, not `result.tool_calls`, so nothing ahead rests on it; it is fascicle's to look at
 - 2026-11-24, at the step 47 boundary: 1 parked idea, classified.
 - **tangent**: park 6 · verifier sandbox NO_PROXY: Claude Code's sandbox lists the private ranges in NO_PROXY, so curl to an allowlisted LAN *IP* goes direct and is refused; drop them for the seat if curl-by-IP matters (NODE_USE_ENV_PROXY=1 was set in step 47 at Rob's ask, so Node's fetch already gets through) → Node's fetch and `.local` names already reach a listed host, so curl by private IP is a corner nothing ahead waits on
+- 2026-11-24, at the step 25 boundary: 1 parked idea, classified.
+- **tangent**: park 7 · hidden tests run the builder's code unsandboxed on the host (as the holdout and the check do), so build code that copies what it finds at test time into the workspace would carry a hidden test to the next session: decide whether hidden runs go under the claude_code sandbox or a write-restricted sandbox-exec → the hidden run trusts the builder's code as much as the check and the holdout already do, so steps 26 and 27 don't depend on changing it, and the fix (a sandbox around the harness's own commands) is its own step to weigh once a real run shows whether builders do this
 
 ## Log
 
@@ -932,3 +934,51 @@ folder, so it rides the branch into the PR.)*
   **4.** Files outside the seam
 
   I touched `src/types.ts` (`LockedFile`, `RestoredTest`, `RedFirstRecord.lock`, `LoopState.restored_tests`) and `src/loop_state.ts` (the new field's initial value). I also had to add `restored_tests: []` to four summary fixtures (`test/helpers/matrix_summary.ts`, `test/unit/acp_progress.test.ts`, `test/unit/matrix.test.ts`, `test/unit/protocol.test.ts`), because `ComparisonSummary` gained a required field. `test/integration/gate_edits.test.ts` (the like file) is unchanged and green. C2 (baseline-holds) holds: nothing is restored on a run without red-first tests, and the last case in `test_lock.test.ts` pins that.
+
+- 2026-11-24 — step 25 checkpointed · ad9c38d93 — feat(tester): the hidden share, run at verdict time (1 drift, 8m)
+
+  **Summary**: Step 25 is built. The gate and its proof are green (18 of 18 tests). It didn't land: the repo's pre-commit hook blocked the commit because it touches `keyframes.md`, and the hook takes an Allow in a macOS dialog from you. Two dialogs went unanswered, the checkpoint's and a second one I opened by running the hook by hand, which I shouldn't have done. Nothing was committed, and I didn't use `--no-verify` or start step 26. The `keyframes.md` change is the one the plan expects in this step (C6 (keyframes-stand)). C12 (hidden-holdout)'s `review` held-by now points at the new test, and M8 lists `src/hidden_tests.ts`. You can read it with `git diff --cached keyframes.md`. With a hidden share in place, a third of the accepted tests stay out of the workspace and run in copies once the gate is green. A failure tells the next builder only the item's id and text. A full run's `claude_cli` builder runs in Claude Code's sandbox with the state root denied. The full run is refused (exit 5) inside the container, and on the host with a builder other than `claude_cli`.
+
+  1. The hidden share is chosen by a recorded seed and kept in the state directory
+  2. Hidden tests run after a green gate, in copies under the state root, and gate the run
+  3. The leak test caught both leaks I planted on purpose
+  4. The builder sandbox is a derived engine, and the call drops its own `--settings`
+  5. Outside the seam, and one limit parked
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/integration/hidde…` · exit 0 · 7.6s
+  decisions    7 of 7 honored
+  constraints  8 of 8 honored
+  spent        8 min · 1 turn · 41s gate · green first run · 1 drift warning
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Let the commit through: run `/plumbbob:run` again and choose Allow in the dialog for `keyframes.md`, which lands step 25 and goes on to step 26. The `keyframes.md` change is the one the plan scheduled for this step, and everything else is green. To commit it yourself instead:
+
+  ```sh
+  git commit --no-verify -m "feat(tester): the hidden share, run at verdict time"
+  ```
+
+  **1.** The hidden share is chosen by a recorded seed and kept in the state directory
+
+  `split_hidden` ranks the tests by a hash of a seed and each item's id, and hides the lowest-ranked `hidden_count` of them. The count rounds down, with one hidden once three are accepted, and is 0 at a share of 0 (D44 (share-rounds-down)). `tests/hidden.json` records the share, the seed, and each hidden test's item, its text, its command and its files by hash. The files are kept under `tests/hidden/`. Only the visible tests are placed, hashed and locked, so `red_first.accepted` now holds the visible ones alone. The test checks that the recorded seed picks the same item again.
+
+  **2.** Hidden tests run after a green gate, in copies under the state root, and gate the run
+
+  A new `hide` branch sits between `work` and `score`. When the iteration built and its check ran green, `hidden_phase` runs each hidden test alone in a copy of the build root. The kept files are written over whatever the build left at those paths, so a file the builder planted there can't pass in a hidden test's place (a test covers this). Exit 0 passes. The copies go under `<state root>/.hidden-runs/`, not the temp dir, because the spike showed Claude Code's sandbox reads the temp dir freely. The guard's `accepted()` now requires every hidden test to have run and passed. The next prompt gets a `HIDDEN TESTS FAILED` section that lists each failed item as `S2: <text>`. Each iteration's `summary.json` gets `hidden` (passed, total, failed items, each outcome) and `failures`, folded with `fold_failures` and marked `hidden_test`. Raw output goes only to `iterations/NNN/hidden.json`. The flow diagram was regenerated in `src/flow.ts` and in the README.
+
+  **3.** The leak test caught both leaks I planted on purpose
+
+  The main test, now C12's held-by, records every builder call: its prompt, its system prompt, its provider options, and every file in the workspace as the call ran. It asserts that none of these holds the hidden test's sentinel or path. I planted two leaks to check it can fail: the hidden tests placed in the workspace, and their output added to the prompt. Each turned it red, and both were reverted. The tester's own call wrote every test, so the claim "no call holds them" covers every call after the tester's.
+
+  **4.** The builder sandbox is a derived engine, and the call drops its own `--settings`
+
+  `create_seat_engines` takes `builder_sandbox`, which `with_builder_sandbox(config)` supplies on the full run alone. It derives the builder's engine with `sandbox: { kind: 'claude_code', deny_read_paths: [state root, its realpath] }`, with no network and the linked `node_modules` readable under a worktree. The critic keeps the base engine. The builder call's `extra_args` lose `settings_args()`, which fascicle refuses beside a sandbox. A run without the flag keeps its single shared engine, and `local_builder.test.ts` stays byte-for-byte. The orchestrator was the one place to wire this, so it's out of the seam. An injected test engine bypasses the sandbox, as it already did for every other seat.
+
+  **5.** Outside the seam, and one limit parked
+
+  Outside the seam, all in the computed reach: `src/changes.ts` (`clear_way` exported), `src/workspace.ts` (`keep_in_run`, pulled out so the lock and the hidden share don't duplicate code), `src/iteration.ts`, `src/loop_state.ts`, `src/matrix.ts` and `src/orchestrator.ts`. One file is in neither the seam nor the reach: `test/integration/cli.test.ts`, whose help-order list now includes `--hidden-share`. Because the CLI has no `--verify` flag until step 27, `--hidden-share` works only next to a config file's `verify: always`. I parked one leak path: hidden tests run the builder's code on the host with no sandbox, as the check and the holdout do. Build code written to copy what it finds into the workspace would carry a hidden test to the next session. The README states this as a limit. The `keyframes.md` word count is 2046 of 2000, up from 2029, and that warning was already there before this step.

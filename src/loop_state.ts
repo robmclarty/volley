@@ -46,6 +46,7 @@ export function initial_state(): LoopState {
     restored_tests: [],
     hidden: null,
     failures: [],
+    test_conflict: null,
   };
 }
 
@@ -182,36 +183,43 @@ function gate_edit_halt(config: ResolvedConfig, state: LoopState): boolean {
 }
 
 /** All stopping conditions live here: acceptance (`accepted`), cost cap, the gate
- * edit refusal, a tester's test passing before any build, and — implicitly
- * via `max_rounds` — the iteration budget.
+ * edit refusal, a tester's test passing before any build, a build's flag that
+ * a test conflicts with the goal, and — implicitly via `max_rounds` — the
+ * iteration budget.
  * Success wins when it and the cap land on the same iteration.
  *
  * A gate edit is the one condition that *beats* success rather than losing to
  * it: the run passed a check the builder had rewritten, so the pass is exactly
  * what is in question. It stops the run instead of iterating, because a model
- * that just edited the gate is not a promising candidate to be asked again. */
+ * that just edited the gate is not a promising candidate to be asked again.
+ * A test conflict beats everything: that build's work went unchecked, and the
+ * item it named is a person's to rule on (D13 (conflict-by-file)). */
 export function gate(
   config: ResolvedConfig,
   state: LoopState,
 ): { stop: boolean; state: LoopState } {
+  const conflict = state.test_conflict !== null;
   const gate_edit = gate_edit_halt(config, state);
-  const success = accepted(config, state) && !gate_edit;
+  const success = accepted(config, state) && !gate_edit && !conflict;
   const cap = cost_cap_hit(config, state);
   const passed_early = tester_passed_early(state);
-  const halt = gate_edit
-    ? 'gate_edit'
-    : passed_early
-      ? 'tester_passed_early'
-      : !success && cap
-        ? 'cost_cap'
-        : null;
+  const halt = conflict
+    ? 'test_conflict'
+    : gate_edit
+      ? 'gate_edit'
+      : passed_early
+        ? 'tester_passed_early'
+        : !success && cap
+          ? 'cost_cap'
+          : null;
   return {
-    stop: success || cap || gate_edit || passed_early,
+    stop: success || cap || gate_edit || passed_early || conflict,
     state: { ...state, halt },
   };
 }
 
 export function status_of(value: LoopState, converged: boolean): RunStatus {
+  if (value.halt === 'test_conflict') return 'needs_person';
   if (value.halt === 'gate_edit') return 'gate_edit_blocked';
   if (value.halt === 'tester_passed_early') return 'tester_passed_early';
   if (value.halt === 'cost_cap') return 'cost_cap_reached';

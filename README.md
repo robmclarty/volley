@@ -460,7 +460,7 @@ volley                                            loop: one round per iteration,
 │  │  └─ else  sequence
 │  │     ├─ build                                 open the iteration unless the tester did, run the builder, measure the change
 │  │     │  └─ builder                            model call: one agentic session in the build root
-│  │     └─ verify                                branch: did the build alone cross the cost cap?
+│  │     └─ verify                                branch: did the build alone cross the cost cap, or flag a test conflict?
 │  │        ├─ then  skip_verify                  record the check as skipped and call no critic
 │  │        └─ else  sequence
 │  │           ├─ check                           the deterministic gate: checkride, a command, or none
@@ -487,7 +487,7 @@ volley                                            loop: one round per iteration,
 │  │  ├─ then  holdout                            run the hidden holdout in a copy of the build root and archive its output; no seat sees either
 │  │  └─ else  no_holdout                         nothing to score this iteration
 │  └─ record                                      archive the iteration and rewrite the run summary
-└─ guard  gate                                    stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, or a green check before any build
+└─ guard  gate                                    stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, a test conflict, or a green check before any build
 ```
 
 `pnpm diagram` prints the same tree from a checkout. A test holds this copy and
@@ -668,6 +668,7 @@ checkride.
 | 6 | Critic, prefilter, contract seat or verifier error (schema validation failed after repair attempts, or the seat's report was refused). |
 | 7 | Cost cap reached. |
 | 8 | The builder edited the gate and `--fail-on-gate-edit` was set. |
+| 9 | Under `--verify always`, the builder flagged a test as conflicting with the goal (`needs_person`): the run stops for a person to rule on the item it named. |
 | 130 | Interrupted (SIGINT); resumable. |
 
 Under `--protocol runciter.run/1` volley exits by the protocol's own table

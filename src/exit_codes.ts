@@ -16,6 +16,9 @@ export const EXIT_COST_CAP = 7;
  * distinct from a failed check (4) and from a budget exhaustion (2), because
  * nothing failed — the run refused to count a pass it could not trust. */
 export const EXIT_GATE_EDIT = 8;
+/** The run stopped for a person to rule: a build flagged a test as
+ * conflicting with the goal (D31 (status-exit-codes)). */
+export const EXIT_NEEDS_PERSON = 9;
 export const EXIT_INTERRUPTED = 130;
 
 /** `volley run --protocol runciter.run/1` exits by the protocol's table, not
@@ -44,6 +47,8 @@ export function exit_code_for_status(status: RunStatus): number {
       return EXIT_COST_CAP;
     case 'gate_edit_blocked':
       return EXIT_GATE_EDIT;
+    case 'needs_person':
+      return EXIT_NEEDS_PERSON;
     case 'interrupted':
       return EXIT_INTERRUPTED;
     default:

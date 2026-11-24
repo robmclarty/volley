@@ -6,10 +6,11 @@
  * git checkpoints, the per-iteration archive, and the progress events a
  * trajectory reader follows the run by.
  */
-import { join, resolve } from 'node:path';
+import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { aborted_error } from 'fascicle';
 import type { RunContext, StreamChunk, ToolApprovalHandler } from 'fascicle';
-import { run_builder } from './builder.js';
+import { run_builder, TEST_CONFLICT_FILE } from './builder.js';
 import type { BuilderLadder, PreviousRound } from './builder.js';
 import {
   collect_changes,
@@ -53,8 +54,8 @@ import type { RedFirstDeps, TesterStep } from './tester/run.js';
 import { check_on_seed, place_tests } from './tester/seed_check.js';
 import { error_kind, phase_error } from './types.js';
 import { fold_failures } from './verdict.js';
-import type { ChangeSet, CheckResult, ContractItem, LoopState, ResolvedConfig, Verdict } from './types.js';
-import { git_checkpoint, run_state_dir, state_root_within } from './workspace.js';
+import type { ChangeSet, CheckResult, ContractItem, LoopState, ResolvedConfig, TestConflict, Verdict } from './types.js';
+import { git_checkpoint, iteration_dir, run_state_dir, state_root_within } from './workspace.js';
 import { build_root, linked_modules, linked_modules_env } from './worktree.js';
 
 /** A round's build starting. `after_test` marks the build of the round the
@@ -259,6 +260,7 @@ function next_iteration(s: LoopState): LoopState {
     holdout: null,
     restored_tests: [],
     hidden: null,
+    test_conflict: null,
   };
 }
 
@@ -540,10 +542,10 @@ export async function red_first_phase(
 }
 
 /** `build`: one builder session at the build's rung edits the build root, then
- * volley measures what it changed, its tester's untouched test aside, puts
- * back any locked red-first test the build edited or deleted, and, under
- * `--git`, checkpoints it. It opens the iteration, unless the tester already
- * did. */
+ * volley lifts out a test conflict it flagged, measures what it changed, its
+ * tester's untouched test aside, puts back any locked red-first test the
+ * build edited or deleted, and, under `--git`, checkpoints it. It opens the
+ * iteration, unless the tester already did. */
 export async function build_phase(
   deps: PhaseDeps,
   builders: BuilderLadder,
@@ -577,6 +579,7 @@ export async function build_phase(
   // check's verdict and the builder's reach are two independent facts about
   // the same iteration rather than one inferred from the other.
   const root = build_root(config.workspace, config.worktree);
+  const test_conflict = lift_test_conflict(deps, root, built);
   const changes = measure_changes(deps, root, built.tester_hashes);
   const restored_tests = restore_tests(deps, root, built);
   if (config.git_checkpoints) {
@@ -586,7 +589,62 @@ export async function build_phase(
       state_root_within(root, config.state_dir),
     );
   }
-  return { ...built, changes, restored_tests };
+  return { ...built, changes, restored_tests, test_conflict };
+}
+
+/** The ids of the items the run has a test for, the visible ones and the
+ * hidden share: the ones a builder can be told of, so the ones a flag can
+ * name. */
+function tested_items(s: LoopState): Set<string> {
+  const record = s.red_first;
+  if (record === null) return new Set();
+  return new Set([...record.accepted.map((test) => test.item), ...record.hidden.tests.map((test) => test.item)]);
+}
+
+/** The first item id `text` names of those in `items`, or null when it names
+ * none of them. */
+function named_item(text: string, items: ReadonlySet<string>): string | null {
+  const ids = [...text.matchAll(/\b([SC]\d+)\b/g)].map((match) => match[1]);
+  return ids.find((id): id is string => id !== undefined && items.has(id)) ?? null;
+}
+
+/** Under `--verify always`, lift out the file a build wrote to flag a test as
+ * conflicting with the goal (D13 (conflict-by-file)): it leaves the build
+ * root before the change is measured, so it is no part of the work, and goes
+ * to the iteration's archive, and the item it names is the run's to halt on.
+ * A file that isn't a regular one (a link, say) is removed unread and still
+ * flags the conflict, with no item named. Null on a build that wrote none,
+ * and on every other run, where the file is only ever part of the work. */
+function lift_test_conflict(deps: PhaseDeps, root: string, s: LoopState): TestConflict | null {
+  const { config, renderer } = deps;
+  if (config.verify !== 'always') return null;
+  const path = join(root, TEST_CONFLICT_FILE);
+  let regular: boolean;
+  try {
+    regular = lstatSync(path).isFile();
+  } catch {
+    return null;
+  }
+  let text = '';
+  try {
+    if (regular) text = readFileSync(path, 'utf8');
+    rmSync(path, { force: true, recursive: true });
+    const dir = iteration_dir(config, s.iteration);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, TEST_CONFLICT_FILE), regular ? text : '(not a regular file, so not read)\n');
+  } catch (err) {
+    throw phase_error('builder', s.iteration, err);
+  }
+  const run_dir = run_state_dir(config);
+  const conflict: TestConflict = {
+    item: named_item(text, tested_items(s)),
+    file: relative(run_dir, join(iteration_dir(config, s.iteration), TEST_CONFLICT_FILE)),
+  };
+  renderer.warn(
+    `test conflict: the build flagged ${conflict.item === null ? 'a test, naming no item the run has a test for,' : `the test for ${conflict.item}`} ` +
+      `as conflicting with the goal; the run stops for a person (needs_person). The note is in ${join(run_dir, conflict.file)}`,
+  );
+  return conflict;
 }
 
 /** Put back each locked red-first test the build edited or deleted, from the
@@ -620,11 +678,12 @@ export function measure_phase(deps: PhaseDeps, s: LoopState, ctx: RunContext): L
   return { ...next, changes: measure_changes(deps, root) };
 }
 
-/** `skip_verify`: the build alone crossed the cost cap, so the check is recorded
- * as skipped and no critic is called — a doomed iteration spends nothing more.
- * The loop guard then halts the run on the cap. */
+/** `skip_verify`: the build alone crossed the cost cap, or flagged a test as
+ * conflicting with the goal, so the check is recorded as skipped, never as a
+ * pass, and no critic is called — a doomed iteration spends nothing more. The
+ * loop guard then halts the run on the conflict, or the cap. */
 export function skip_verify_phase(deps: PhaseDeps, s: LoopState): LoopState {
-  deps.renderer.warn('cost cap crossed during build; skipping check and critic');
+  if (s.test_conflict === null) deps.renderer.warn('cost cap crossed during build; skipping check and critic');
   return { ...s, check: skipped_check('cost_cap') };
 }
 

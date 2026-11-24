@@ -170,6 +170,11 @@ export type RunStatus =
    * failed, on the one change it reviewed. A verify's too: its tally came to
    * `failed`, a red gate or a confirmed failure. A run never ends this way. */
   | 'rejected'
+  /** The builder flagged a test as conflicting with the goal, under
+   * `--verify always`: the run stops for a person to rule on the item rather
+   * than have the builder bend the work to the test or the test to the work
+   * (D13 (conflict-by-file)). */
+  | 'needs_person'
   | 'interrupted'
   | 'error';
 
@@ -597,7 +602,13 @@ export type BuilderStepRecord = {
   tool_calls: Array<{ name: string; output_chars: number }>;
 };
 
-export type HaltReason = 'cost_cap' | 'gate_edit' | 'tester_passed_early' | null;
+export type HaltReason = 'cost_cap' | 'gate_edit' | 'tester_passed_early' | 'test_conflict' | null;
+
+/** A build's flag that a test conflicts with the goal: the contract item it
+ * named, or null when it named none the run has a test for, and where the
+ * harness put the file it wrote, as a path from the run's state directory
+ * (D13 (conflict-by-file)). */
+export type TestConflict = { item: string | null; file: string };
 
 /** Why a build ran one rung up the ladder from the build before it: that
  * build's check failed, or its check passed and the critic, or the prefilter
@@ -687,6 +698,10 @@ export type LoopState = {
    * raised it and whether it was gone at the end (D47 (failure-source)).
    * Folded each round its hidden tests run; empty on every other run. */
   failures: FailureRecord[];
+  /** This iteration's build flagged a test as conflicting with the goal, or
+   * null: it didn't, or the run isn't under `--verify always`. A flag halts
+   * the run. */
+  test_conflict: TestConflict | null;
 };
 
 /** One red-first test kept out of the workspace: the item it is for, with

@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "bee2409aa89728b546b579db5a1c6c209275e8302023b47003dce6369a6ead0a"
+    "sha256": "864bece641db2aa5949ca8f794cca44a4efd36068426a345aa6058560204ba03"
   },
   "contract_paths": [],
   "decisions": [
@@ -511,7 +511,7 @@
         "text": "`pnpm exec vitest run test/integration/hidden_tests.test.ts test/integration/holdout.test.ts` passes and moves keyframes C12 (hidden-holdout)'s `review` held-by to this test; a third of accepted tests (`--hidden-share`, rounded as D44 (share-rounds-down) says) never enter the workspace, they run in a copy after the gate is green, a failing one puts only its item's id and text in the next builder's prompt, no call across the run holds a hidden test's path, body or output, the archive records at each green gate how many hidden tests passed of how many ran (D46 (first-green-hidden)), a failure a hidden test raised is marked with that source (D47 (failure-source)), a `claude_cli` builder is held as D42 (host-builder-sandboxed) says with the state root in `deny_read_paths`, and inside the container, or with a builder off `claude_cli` on the host, `--verify always` is refused by name with exit 5 until step 48 (D55 (landlock-in-container))"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-26",

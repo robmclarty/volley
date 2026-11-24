@@ -73,7 +73,7 @@
  *   │  │  └─ else  sequence
  *   │  │     ├─ build                                 open the iteration unless the tester did, run the builder, measure the change
  *   │  │     │  └─ builder                            model call: one agentic session in the build root
- *   │  │     └─ verify                                branch: did the build alone cross the cost cap?
+ *   │  │     └─ verify                                branch: did the build alone cross the cost cap, or flag a test conflict?
  *   │  │        ├─ then  skip_verify                  record the check as skipped and call no critic
  *   │  │        └─ else  sequence
  *   │  │           ├─ check                           the deterministic gate: checkride, a command, or none
@@ -100,7 +100,7 @@
  *   │  │  ├─ then  holdout                            run the hidden holdout in a copy of the build root and archive its output; no seat sees either
  *   │  │  └─ else  no_holdout                         nothing to score this iteration
  *   │  └─ record                                      archive the iteration and rewrite the run summary
- *   └─ guard  gate                                    stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, or a green check before any build
+ *   └─ guard  gate                                    stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, a test conflict, or a green check before any build
  */
 import { branch, fallback, loop, pipe, retry, sequence, step } from 'fascicle';
 import type { Engine, GenerateResult, RunContext, Step } from 'fascicle';
@@ -415,8 +415,8 @@ export function build_flow(
 
   const verify: Step<LoopState, LoopState> = branch({
     name: 'verify',
-    description: 'did the build alone cross the cost cap?',
-    when: (s: LoopState) => cost_cap_hit(config, s),
+    description: 'did the build alone cross the cost cap, or flag a test conflict?',
+    when: (s: LoopState) => cost_cap_hit(config, s) || s.test_conflict !== null,
     // fascicle names this arm `then`. It holds a Step object, never a function,
     // so nothing can mistake the config for a thenable.
     // oxlint-disable-next-line unicorn/no-thenable
@@ -448,7 +448,7 @@ export function build_flow(
     body: iteration,
     guard: step('gate', (s: LoopState) => gate(config, s), {
       description:
-        'stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, or a green check before any build',
+        'stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, a test conflict, or a green check before any build',
     }),
     finish: (s, { converged }) => ({ value: s, converged }),
     max_rounds: remaining_iterations(config, resume_from),
