@@ -11,7 +11,14 @@ import { aborted_error } from 'fascicle';
 import type { RunContext, StreamChunk, ToolApprovalHandler } from 'fascicle';
 import { run_builder } from './builder.js';
 import type { BuilderLadder, PreviousRound } from './builder.js';
-import { collect_changes, collect_patch, snapshot_changes, tester_written, without_tester_edits } from './changes.js';
+import {
+  collect_changes,
+  collect_patch,
+  restore_locked,
+  snapshot_changes,
+  tester_written,
+  without_tester_edits,
+} from './changes.js';
 import type { CollectChangesOptions } from './changes.js';
 import { run_checkride } from './check/checkride.js';
 import { CHECK_REJECTED, rejected_check, run_command_check, skipped_check } from './check/command.js';
@@ -21,7 +28,13 @@ import { accumulate, cost_cap_hit } from './cost.js';
 import { command_env } from './engine.js';
 import type { CriticStep } from './critic/run.js';
 import { archive_holdout_log, score_build } from './holdout.js';
-import { archive_iteration, archive_seed_check, archive_tester_files, run_result_from_state } from './iteration.js';
+import {
+  archive_iteration,
+  archive_seed_check,
+  archive_tester_files,
+  lock_tests,
+  run_result_from_state,
+} from './iteration.js';
 import { climb_reason, critic_off, rung_for_build, tester_opened, tester_proof_of } from './loop_state.js';
 import type { Renderer } from './render/renderer.js';
 import { write_run_summary } from './summary.js';
@@ -233,6 +246,7 @@ function next_iteration(s: LoopState): LoopState {
     tester_proof: null,
     prefilter: null,
     holdout: null,
+    restored_tests: [],
   };
 }
 
@@ -415,8 +429,12 @@ export type RedFirstSeat = Pick<RedFirstDeps, 'engine_for'>;
  * run's archive with the reason, and never reaches the workspace. The
  * accepted ones are written into the build root, recorded by hash as a
  * tester's files are, so a build that leaves them alone edited no gate, and
- * under `--git` checkpointed. It opens no iteration: the session's spend
- * joins the run's totals, and its record is kept with the tests. */
+ * locked: hashed and copied into the run's state directory, so a build that
+ * edits or deletes one has it put back before its check. Nothing is
+ * committed in the workspace for them, `--git` or not, since the copy holds
+ * them and the workspace may be the caller's own branch (D37
+ * (no-caller-commits)). It opens no iteration: the session's spend joins the
+ * run's totals, and its record is kept with the tests. */
 export async function red_first_phase(
   deps: PhaseDeps,
   seat: RedFirstSeat,
@@ -471,8 +489,11 @@ export async function red_first_phase(
     throw phase_error('tester', s.iteration, err);
   }
   const written = tester_written(change_options(deps, root), before);
-  if (config.git_checkpoints) {
-    git_checkpoint(root, 'volley: red-first tests', state_root_within(root, config.state_dir));
+  let lock: ReturnType<typeof lock_tests>;
+  try {
+    lock = lock_tests(config, checked.accepted);
+  } catch (err) {
+    throw phase_error('tester', s.iteration, err);
   }
   return {
     ...folded,
@@ -480,14 +501,22 @@ export async function red_first_phase(
     // the first build opens round 1 itself.
     tester: s.tester,
     tester_hashes: { ...s.tester_hashes, ...written.hashes },
-    red_first: { tester: record, accepted: checked.accepted, rejected: checked.rejected, untested: plan.untested, archive },
+    red_first: {
+      tester: record,
+      accepted: checked.accepted,
+      rejected: checked.rejected,
+      untested: plan.untested,
+      archive,
+      lock,
+    },
   };
 }
 
 /** `build`: one builder session at the build's rung edits the build root, then
- * volley measures what it changed, its tester's untouched test aside, and,
- * under `--git`, checkpoints it. It opens the iteration, unless the tester
- * already did. */
+ * volley measures what it changed, its tester's untouched test aside, puts
+ * back any locked red-first test the build edited or deleted, and, under
+ * `--git`, checkpoints it. It opens the iteration, unless the tester already
+ * did. */
 export async function build_phase(
   deps: PhaseDeps,
   builders: BuilderLadder,
@@ -522,6 +551,7 @@ export async function build_phase(
   // the same iteration rather than one inferred from the other.
   const root = build_root(config.workspace, config.worktree);
   const changes = measure_changes(deps, root, built.tester_hashes);
+  const restored_tests = restore_tests(deps, root, built);
   if (config.git_checkpoints) {
     git_checkpoint(
       root,
@@ -529,7 +559,29 @@ export async function build_phase(
       state_root_within(root, config.state_dir),
     );
   }
-  return { ...built, changes };
+  return { ...built, changes, restored_tests };
+}
+
+/** Put back each locked red-first test the build edited or deleted, from the
+ * harness's copy, after its change is measured (so the edit is still on the
+ * record as a gate edit) and before the check, which then runs the tests the
+ * seed check accepted. A run without red-first tests restores nothing. */
+function restore_tests(deps: PhaseDeps, root: string, s: LoopState): LoopState['restored_tests'] {
+  const lock = s.red_first?.lock ?? [];
+  if (lock.length === 0) return [];
+  let restored: LoopState['restored_tests'];
+  try {
+    restored = restore_locked(resolve(root), run_state_dir(deps.config), lock);
+  } catch (err) {
+    throw phase_error('builder', s.iteration, err);
+  }
+  restored.forEach((file) =>
+    deps.renderer.warn(
+      `locked test restored: the build ${file.was} ${file.path} (the test for ${file.item}); ` +
+        'the check runs it as the tester wrote it, and the run summary records it.',
+    ),
+  );
+  return restored;
 }
 
 /** `measure`: a critique's one round opens, and the change under review is

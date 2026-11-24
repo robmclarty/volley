@@ -64,6 +64,7 @@ export function arm_summary(fields: {
       final_verdict: converged ? 'approved' : null,
       check_trajectory: [],
       gate_edits: [],
+      restored_tests: [],
       unmet_criteria: [],
       local_salvage: { tool_calls: 0, salvaged_tool_calls: 0, rate: 0 },
       critic_degraded: false,

@@ -249,7 +249,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/tester/run.ts`, `src/tester/prompt.ts`, `src/tester/tools.ts`, `src/tester/presets/tester.md`, `src/tester/schema.ts`, `src/config.ts`, `src/types.ts`, `test/unit/tester_prompt.test.ts`, `test/integration/red_first.test.ts`
     - proof: `pnpm exec vitest run test/unit/tester_prompt.test.ts test/integration/red_first.test.ts test/integration/tester_seat.test.ts` passes; under `--verify always` the tester's prompt holds the contract and no builder output, each test it returns names one item and how to run it, an item it can't test is listed as untested, and with the flag off today's tester is unchanged
     - model: fable (the tester that pinned a defect in place is what this replaces)
-23. [ ] feat(tester): the seed check rejects a test that passes or can't run
+23. [x] feat(tester): the seed check rejects a test that passes or can't run
     - seam: `src/tester/seed_check.ts`, `src/phases.ts`, `src/flow.ts`, `src/loop_state.ts`, `src/iteration.ts`, `test/integration/red_first.test.ts`
     - like: `src/phases.ts`
     - proof: `pnpm exec vitest run test/integration/red_first.test.ts` passes; each test runs alone on a copy of the seed, an S item's test that passes there is rejected as testing nothing new, a C item's test that passes there is kept as a visible guard marked never seen to fail (D38 (constraint-guards)), one that errors before it runs is rejected as unrunnable, both are archived with the reason, and only accepted tests reach the workspace

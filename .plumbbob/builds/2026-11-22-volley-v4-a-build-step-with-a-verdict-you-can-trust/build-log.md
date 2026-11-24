@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 23 — feat(tester): the seed check rejects a test that passes or can't run
+**Current step:** 24 — feat(tester): lock accepted tests and undo a builder's edit
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -37,7 +37,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 12. feat(driver): stage 0 subjects from the banks
 - ☑ 13. feat(driver): stage 0 run and report over `volley verify`
 - ☑ 22. feat(tester): one test per contract item, from the contract and seed
-- ☐ 23. feat(tester): the seed check rejects a test that passes or can't run
+- ☑ 23. feat(tester): the seed check rejects a test that passes or can't run
 - ☐ 24. feat(tester): lock accepted tests and undo a builder's edit
 - ☐ 25. feat(tester): the hidden share, run at verdict time
 - ☐ 26. feat(builder): flag a test that conflicts with the goal
@@ -808,3 +808,71 @@ folder, so it rides the branch into the PR.)*
   **5.** What was checked.
 
   The proof command passes (43 tests), and so do `local_builder.test.ts` and `baseline_arm.test.ts` for C2 (baseline-holds). `plumbbob check` is green on all 8 slots that run, `intent` included. `src/tester/` appears in no Map entry of `keyframes.md` today, so D3 (map-follows-code) asked for no keyframes edit; that gap predates this step and is yours to rule on.
+
+- 2026-11-24 — step 23 checkpointed · 15d3c0ab9 — feat(tester): the seed check rejects a test that passes or can't run (8m)
+
+  **Summary**: The harness now runs each red-first test alone on a fresh copy of the seed and sorts it by exit code: a scenario test that passes is rejected as testing nothing new, a constraint test that passes is kept as a guard marked never seen to fail, and one that can't run is rejected as unrunnable. Rejected tests are archived with the reason and only accepted ones are written into the workspace. One thing to know before you reply: the new `tests` step exists in `src/flow.ts` and is tested end to end, but `build_flow` does not call it yet, because no run carries a contract until step 27, so no run that exists today changes.
+
+  1. The seed check decides by exit code alone, the way the reproduction check does.
+  2. The step is built and tested as a flow step, but not composed into the run.
+  3. What is archived, and what reaches the workspace.
+  4. Small things outside the letter of the plan.
+  5. What was checked.
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/integration/red_f…` · exit 0 · 2.8s
+  decisions    6 of 6 honored
+  constraints  8 of 8 honored
+  plumb        seam 6 · reach 1 · out 0
+  diff         +750 -10 across 7 files
+               - src/flow.ts +43 -1
+               - src/iteration.ts +63 -0
+               - src/loop_state.ts +1 -0
+               - src/phases.ts +87 -5
+               - src/tester/seed_check.ts +201 -0
+               - src/types.ts +46 -0
+               - test/integration/red_first.test.ts +309 -4
+  spent        8 min · 1 turn · 37s gate · green first run
+  ```
+
+  **Verdict**: ● Plumb
+
+  **Recommendation**: Approve and checkpoint, then run `/plumbbob:build 24`. The proof is met, no existing run changes, and the range's stop (the spike for D30 (second-user-shell) and D42 (host-builder-sandboxed)) comes after step 24, which locks the tests this step places.
+
+  **1.** The seed check decides by exit code alone, the way the reproduction check does.
+
+  `src/tester/seed_check.ts` gives every test its own `with_build_copy` of the seed, writes only that test's files into it, and runs its command from the copy's root with the check's environment (no seat's key, keyframes C3 (no-keys-in-children); a test asserts it). The rules follow D27 (exit-code-reproduction):
+
+  - non-zero exit: accepted, seen to fail (a C item's test that fails on the seed is accepted this way too)
+  - exit 0 on an S item: rejected, `nothing_new`
+  - exit 0 on a C item: accepted, `seen_to_fail: false`, per D38 (constraint-guards)
+  - exit 126 or 127, a command that can't start, one past the 5 minute limit, files that can't be written into the copy, or no copy at all: rejected, `unrunnable`
+
+  Two calls the plan did not spell out. A command ended by a signal counts as failing, as it does in the reproduction check. And "errors before it runs" is read as 126, 127, a timeout or a failed start only: a test file with a syntax error exits 1 and is accepted as red, because an exit code can't tell that from a test that imports a module the build has yet to write, which is the normal red-first case. Range 7's stop (reading what was rejected on a real task) is where that shows if it matters.
+
+  **2.** The step is built and tested as a flow step, but not composed into the run.
+
+  `red_first_phase` in `src/phases.ts` runs the tester's session, the seed check, the archive and the placement, and `red_first_step` in `src/flow.ts` wraps it as a step that takes `{ round, items }`. The contract seat is not part of `volley run` until step 27, so there are no items for `build_flow` to hand it; wiring a contract into the run here would have been step 27's work. The flow's diagram and every existing run are untouched, and `local_builder.test.ts` and `baseline_arm.test.ts` are green for C2 (baseline-holds). Step 27 composes it.
+
+  The phase opens no iteration. The tester's spend joins the run's totals and `tester_cost_usd`, and its record is kept on the new `red_first` field of the state rather than the per-iteration `tester` field, since a non-null `tester` with no build would make the first build run in round 0.
+
+  **3.** What is archived, and what reaches the workspace.
+
+  `archive_seed_check` in `src/iteration.ts` writes `tests/seed_check.json` in the run's state directory by rename: every accepted test (with `seen_to_fail`), every rejected one with its kind and reason, every untested item, and for each test its command and how its run on the seed ended, with the tail of its output. A rejected test's files are kept as written at `tests/rejected/<item>/<path>.archived`. Accepted bodies are not copied there, since step 24 copies them into the run folder for the lock.
+
+  `place_tests` writes the accepted tests into the build root and never over a file with other content: that fails the tester phase, naming the file. The placed files are recorded in `tester_hashes`, so a build that leaves them alone is not reported as editing the gate. Nothing is committed (D37 (no-caller-commits)) unless the operator set `--git`, where it checkpoints as today's tester phase does. All accepted tests are placed for now; step 25 holds back the hidden share.
+
+  **4.** Small things outside the letter of the plan.
+
+  - `src/types.ts` is outside the seam and inside the stored reach: it holds the new `SeedRun`, `AcceptedTest`, `RejectedTest` and `RedFirstRecord` types and the `red_first` field on `LoopState`.
+  - A resumed run sets `red_first` to null; reading the tests back is step 27's ("a resumed run keeps its contract, tests and refuted list").
+  - An item whose test was rejected is not moved to the untested list; it is on the record as rejected. The verdict steps can read either.
+  - `src/tester/` is still in no Map entry of `keyframes.md`, the gap step 22 flagged. No keyframes edit was made.
+  - The step's model line says opus and the range's says fable; this was built on Fable 5.2.
+
+  **5.** What was checked.
+
+  The proof command passes with 20 tests, 6 of them new: the four outcomes with their reasons, each test alone in its own copy with the seed untouched, placement, the flow step over a git workspace (archive contents, only accepted files in `git status`, state fields), and a refused session failing as the tester phase. `plumbbob check` is green on all 8 slots that run, after two dead-code findings were fixed (an unused export and a type name the tester module already exported).

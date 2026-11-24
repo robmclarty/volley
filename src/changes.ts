@@ -13,7 +13,9 @@
  *
  * Everything here is best-effort and non-throwing. A build root that is not a
  * git repository simply has no change set (`null`) and the loop behaves exactly
- * as it did before: change detection is evidence, never a precondition.
+ * as it did before: change detection is evidence, never a precondition. The
+ * one exception is `restore_locked`, which puts a build's edit to a locked
+ * red-first test back, and throws when the lock can't.
  *
  * Deliberately *not* collected for the critic: diff hunks. The changed-path list
  * is bounded and cheap, while inlined content would blow a local critic's
@@ -25,11 +27,23 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, lstatSync, openSync, readFileSync, readlinkSync, readSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  closeSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readlinkSync,
+  readSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import type { Stats } from 'node:fs';
+import { dirname, join, relative, sep } from 'node:path';
 import { command_env } from './engine.js';
 import { config_error } from './types.js';
-import type { ChangeSet, ChangeStatus, ChangedFile } from './types.js';
+import type { ChangeSet, ChangeStatus, ChangedFile, LockedFile, RestoredTest } from './types.js';
+import { contain } from './workspace_tools.js';
 
 /**
  * The default gate: paths whose edits change *what passing means* rather than
@@ -357,6 +371,90 @@ export function without_tester_edits(
       (path) => hashes[path] === undefined || hash_file(root, path) !== hashes[path],
     ),
   };
+}
+
+/** What sits at `path`, not following a link, or null when nothing does. */
+function lstat_or_null(path: string): Stats | null {
+  try {
+    return lstatSync(path);
+  } catch {
+    return null;
+  }
+}
+
+/** Is the locked file at `target` as the lock holds it: a plain file, not a
+ * link, whose content hashes to `sha256`? A link to the same content is not,
+ * since the build could change what it points at after the check. */
+function intact(target: string, sha256: string): boolean {
+  const stat = lstat_or_null(target);
+  if (stat === null || !stat.isFile()) return false;
+  try {
+    return createHash('sha256').update(readFileSync(target)).digest('hex') === sha256;
+  } catch {
+    return false;
+  }
+}
+
+/** Clear the way for a locked file at `rel` under `root`: an ancestor the
+ * build turned into a link or a file is removed (a link alone, never what it
+ * points at), so the restore can't be steered outside the build root, and
+ * whatever now sits at the file's own place goes too. */
+function clear_way(root: string, rel: string): void {
+  const segments = rel.split(/[\\/]/).filter((segment) => segment.length > 0);
+  let at = root;
+  for (const segment of segments.slice(0, -1)) {
+    at = join(at, segment);
+    const stat = lstat_or_null(at);
+    if (stat === null) return;
+    if (stat.isDirectory() && !stat.isSymbolicLink()) continue;
+    rmSync(at, { force: true });
+    return;
+  }
+  const target = join(root, rel);
+  const stat = lstat_or_null(target);
+  if (stat === null) return;
+  rmSync(target, { force: true, recursive: stat.isDirectory() && !stat.isSymbolicLink() });
+}
+
+/**
+ * Undo a build's edit to the locked red-first tests: each locked file under
+ * `root` that isn't a plain file at its locked hash is put back from the
+ * harness's copy in `run_dir` (`lock_tests` in `./iteration.ts`), so the
+ * check that follows judges the tests the tester wrote and the seed check
+ * accepted, never a builder's version of them. Unlike the rest of this
+ * module, it writes, and it throws: a copy that is gone or no longer matches
+ * its hash means the lock itself can't be trusted, and a run that went on
+ * would gate on tests nobody checked. Nothing is committed and nothing else
+ * in `root` is touched, so a builder's edit to any other gate file is still
+ * only reported (D37 (no-caller-commits)). Returns what it restored, in the
+ * lock's order; empty when the build left every locked file alone.
+ */
+export function restore_locked(root: string, run_dir: string, lock: readonly LockedFile[]): RestoredTest[] {
+  const restored: RestoredTest[] = [];
+  for (const file of lock) {
+    const target = contain(root, file.path);
+    if (intact(target, file.sha256)) continue;
+    const copy = contain(run_dir, file.copy);
+    let content: Buffer;
+    try {
+      content = readFileSync(copy);
+    } catch {
+      throw new Error(`the lock's copy of ${file.path} is gone from the run folder, so the test for ${file.item} can't be restored`);
+    }
+    if (createHash('sha256').update(content).digest('hex') !== file.sha256) {
+      throw new Error(`the lock's copy of ${file.path} no longer matches its hash, so the test for ${file.item} can't be restored`);
+    }
+    const was = lstat_or_null(target) === null ? 'deleted' : 'edited';
+    const rel = relative(root, target);
+    if (rel.length === 0 || rel.startsWith(`..${sep}`)) {
+      throw new Error(`the locked file ${file.path} is not inside the build root`);
+    }
+    clear_way(root, rel);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content, { flag: 'wx' });
+    restored.push({ item: file.item, path: file.path, was });
+  }
+  return restored;
 }
 
 /** The most a run's archived patch holds. Past it the patch is cut and says so:

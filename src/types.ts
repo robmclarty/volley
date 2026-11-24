@@ -665,6 +665,11 @@ export type LoopState = {
   /** The run's red-first tests, once the seed check has run; null before it,
    * and on every run without `--verify always`. Kept for the whole run. */
   red_first: RedFirstRecord | null;
+  /** The locked red-first test files this iteration's build edited or
+   * deleted, each restored from the harness's copy before the check ran.
+   * Empty in an iteration that touched none, and on every run without
+   * red-first tests. */
+  restored_tests: RestoredTest[];
 };
 
 /** How one test's command ended on a copy of the seed
@@ -708,7 +713,21 @@ export type RedFirstRecord = {
   rejected: RejectedTest[];
   untested: Array<{ item: string; reason: string }>;
   archive: string;
+  /** Every file of the accepted tests as the harness locked it before the
+   * first build: its hash, and the copy a build's edit is undone from. */
+  lock: LockedFile[];
 };
+
+/** One file of an accepted red-first test, locked: the item its test is for,
+ * its path in the build root, the SHA-256 of its content as placed, and where
+ * the harness's copy of it is, as a path from the run's state directory. No
+ * commit holds it (D37 (no-caller-commits)); the copy does. */
+export type LockedFile = { item: string; path: string; sha256: string; copy: string };
+
+/** A locked file a build changed, put back from the harness's copy before
+ * the check ran: `edited` when the build left other content there, `deleted`
+ * when it left none. */
+export type RestoredTest = { item: string; path: string; was: 'edited' | 'deleted' };
 
 export type RunInput = {
   resume_from: LoopState | null;

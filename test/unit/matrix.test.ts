@@ -67,6 +67,7 @@ function stub_summary(fields: {
       final_verdict: converged ? 'approved' : null,
       check_trajectory: fields.check_trajectory ?? [],
       gate_edits: fields.gate_edits ?? [],
+      restored_tests: [],
       unmet_criteria: fields.unmet_criteria ?? [],
       local_salvage: {
         tool_calls: 10,

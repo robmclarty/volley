@@ -13,6 +13,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { PATCH_CAP_BYTES } from './changes.js';
 import type { RunPatch } from './changes.js';
@@ -31,6 +32,7 @@ import type {
   ClimbReason,
   CriticProvider,
   EffortRung,
+  LockedFile,
   LoopState,
   PhaseRecord,
   RejectedTest,
@@ -256,6 +258,52 @@ export function archive_seed_check(
   return SEED_CHECK_FILE;
 }
 
+/** The lock on the accepted red-first tests, as a path from the run's state
+ * directory: every locked file with its item, its hash and its copy. */
+export const TEST_LOCK_FILE = join(TESTS_DIR, 'lock.json');
+
+/** Where the lock's copies are kept, under the run's state directory. */
+const LOCKED_DIR = join(TESTS_DIR, 'locked');
+
+/**
+ * Lock the accepted red-first tests before the first build: each of their
+ * files is hashed and copied into the run's state directory, at
+ * `tests/locked/<its path>.archived`, and `tests/lock.json` lists them. A
+ * build that edits or deletes one is undone from that copy
+ * (`restore_locked` in `./changes.ts`), and nothing is committed in the
+ * workspace to hold them (D37 (no-caller-commits)): the run folder is the
+ * harness's, while the workspace may be the caller's own branch. Every copy
+ * and the list are written by rename, since a resume reads them back
+ * (D14 (atomic-verdict-writes)). A path that would land outside the lock's
+ * folder throws: the lock can't hold it, so the test can't be trusted to
+ * stay as written. Returns the locked files in the order the tests came in.
+ */
+export function lock_tests(config: ResolvedConfig, accepted: ReadonlyArray<AcceptedTest>): LockedFile[] {
+  const run_dir = run_state_dir(config);
+  const locked_root = join(run_dir, LOCKED_DIR);
+  const lock: LockedFile[] = [];
+  for (const test of accepted) {
+    for (const file of test.files) {
+      const copy = join(LOCKED_DIR, `${file.path}${ARCHIVED_SUFFIX}`);
+      const destination = join(run_dir, copy);
+      if (relative(locked_root, destination).startsWith('..')) {
+        throw new Error(`the test for ${test.item} can't be locked: ${file.path} leaves the build root`);
+      }
+      mkdirSync(dirname(destination), { recursive: true });
+      write_atomic(destination, file.content);
+      lock.push({
+        item: test.item,
+        path: file.path,
+        sha256: createHash('sha256').update(file.content).digest('hex'),
+        copy,
+      });
+    }
+  }
+  mkdirSync(join(run_dir, TESTS_DIR), { recursive: true });
+  write_atomic(join(run_dir, TEST_LOCK_FILE), `${JSON.stringify({ files: lock }, null, 2)}\n`);
+  return lock;
+}
+
 /** Archive one completed iteration: verdict files, check artifacts, the
  * build root's patch against the run's baseline (`changes.patch`, when the
  * build root is a git repository), and the per-iteration summary. */
@@ -347,6 +395,11 @@ export function archive_iteration(
     // the fact: green + a gate edit is a different result from green alone.
     // Null when the build root is not a git repository. Additive.
     changes: state.changes,
+    // The locked red-first test files this build edited or deleted, each put
+    // back from the harness's copy before the check ran, so the check judged
+    // the tests as the tester wrote them. Empty on a run without them.
+    // Additive.
+    restored_tests: state.restored_tests,
     // Whether `changes.patch` was cut at its cap. Present only when a patch
     // was written, so an archive without one doesn't read as a whole one.
     // Additive.
@@ -865,6 +918,7 @@ export function load_resume_state(
     cost_warned: false,
     // No resumed run has red-first tests to read back yet.
     red_first: null,
+    restored_tests: [],
   };
 
   return {

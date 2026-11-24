@@ -111,6 +111,13 @@ export type ComparisonSummary = {
    * making routine: a green check plus an empty list is worth more than a green
    * check alone. Sorted and de-duplicated across iterations. */
   gate_edits: string[];
+  /** Every locked red-first test file a build edited or deleted, which the
+   * harness put back from its copy before that build's check
+   * (`restore_locked` in `src/changes.ts`). Each one is also a gate edit:
+   * the build did make it, and only the check saw it undone. Sorted and
+   * de-duplicated across iterations; empty on a run without red-first tests.
+   * Additive. */
+  restored_tests: string[];
   /** What the critic still judged unmet when the run stopped — the last
    * iteration's `unmet_criteria`, verbatim. Empty on a converged run. This is the
    * "why not" a non-success status alone cannot give: `budget_exhausted` says the
@@ -162,6 +169,7 @@ type IterationArchive = {
   builder?: { tool_calls?: number; salvaged_tool_calls?: number } | null;
   check?: { ran?: boolean; ok?: boolean; failing_slots?: string[] } | null;
   changes?: { gate_edits?: string[] } | null;
+  restored_tests?: Array<{ path?: unknown }>;
   critic?: { critic_degraded?: boolean; degrade_cause?: DegradeCause } | null;
   prefilter?: { verdict?: unknown; critic_degraded?: boolean; degrade_cause?: DegradeCause } | null;
   unmet_criteria?: string[];
@@ -237,6 +245,19 @@ function all_gate_edits(archives: IterationArchive[]): string[] {
     for (const path of archive.changes?.gate_edits ?? []) edits.add(path);
   }
   return [...edits].toSorted();
+}
+
+/** Every locked test file any iteration's build edited or deleted and the
+ * harness restored, across all iterations, as `all_gate_edits` reads its
+ * list. */
+function all_restored_tests(archives: IterationArchive[]): string[] {
+  const restored = new Set<string>();
+  for (const archive of archives) {
+    for (const file of archive.restored_tests ?? []) {
+      if (typeof file.path === 'string') restored.add(file.path);
+    }
+  }
+  return [...restored].toSorted();
 }
 
 /** An archived build's rung, or null for none, or one this volley doesn't
@@ -354,6 +375,7 @@ export function build_run_summary(config: ResolvedConfig, result: RunResult): Ru
       final_verdict: result.final_verdict,
       check_trajectory: check_trajectory(archives),
       gate_edits: all_gate_edits(archives),
+      restored_tests: all_restored_tests(archives),
       unmet_criteria: archives.at(-1)?.unmet_criteria ?? [],
       local_salvage: salvage_stats(archives),
       critic_degraded: any_critic_degraded(archives),

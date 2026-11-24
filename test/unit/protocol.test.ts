@@ -107,6 +107,7 @@ function run_summary(overrides: Partial<RunSummary> = {}): RunSummary {
       ],
       local_salvage: { tool_calls: 0, salvaged_tool_calls: 0, rate: 0 },
       gate_edits: [],
+      restored_tests: [],
       unmet_criteria: [],
       critic_degraded: false,
       critic_degrade_causes: [],
