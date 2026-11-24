@@ -71,8 +71,14 @@ import { critic_canary, critic_seat_model } from './critic/run.js';
 import type { CriticSeatKind } from './critic/run.js';
 import { tester_canary, tester_model } from './tester/run.js';
 import { writable_gate_patterns } from './tester/tools.js';
-import { verifier_model } from './verifier/run.js';
-import { command_env, create_volley_engine, seat_base_url, takes_seat_url } from './engine.js';
+import { verifier_model, verifier_network } from './verifier/run.js';
+import {
+  command_env,
+  create_volley_engine,
+  seat_base_url,
+  takes_seat_url,
+  verifier_network_allowlist,
+} from './engine.js';
 import type { Engine } from './engine.js';
 import { EXIT_CONFIG_ERROR, EXIT_SUCCESS } from './exit_codes.js';
 import { escaped } from './render/format.js';
@@ -221,6 +227,19 @@ function commands_missing(tools: ReadonlyArray<string>): string[] {
     });
     return result.error !== undefined || result.status !== 0;
   });
+}
+
+/** What a `claude_cli` verifier's shell may reach under Claude Code's
+ * sandbox (D53 (verifier-lan-only)): localhost on macOS, and the LAN hosts
+ * of its allowlist. */
+export function verifier_reach_line(
+  config: ResolvedConfig,
+  env: Record<string, string | undefined>,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const hosts = verifier_network_allowlist(verifier_network(config), env);
+  const local = platform === 'darwin' ? 'localhost (any port)' : "its own commands' localhost";
+  return `verifier network: ${local}${hosts.length > 0 ? `, ${hosts.join(', ')}` : ''}; no other host`;
 }
 
 /** What `verifier_sandbox_refusal` reads the machine through; each defaults
@@ -587,6 +606,7 @@ export async function preflight(
     renderer.info(
       seat_line('verifier', verifier_model(config), config.critic_provider, config.critic_url, env),
     );
+    if (config.critic_provider === 'claude_cli') renderer.info(verifier_reach_line(config, env));
   } else if (critic_off(config)) {
     renderer.info('critic: none (--critic none: the check alone gates the run, and a green one ends it)');
   } else {

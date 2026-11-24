@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 46 — feat(driver): stage 0 pairs held by a ruling
+**Current step:** 47 — feat(verifier): localhost and named LAN hosts under the macOS sandbox
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -36,14 +36,6 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 11. feat(cli): `volley verify`, the contract and verifier on a build
 - ☑ 12. feat(driver): stage 0 subjects from the banks
 - ☑ 13. feat(driver): stage 0 run and report over `volley verify`
-- ☐ 14. docs(research): stage 0's calibration result and label sheet
-- ☐ 15. feat(driver): the experiment plan, arms by tasks by runs
-- ☐ 16. feat(driver): arms one and two, a single builder and a retry
-- ☐ 17. feat(driver): the runner, one task-run in a fresh container
-- ☐ 18. feat(driver): the Terminal-Bench 2 adapter through Harbor
-- ☐ 19. feat(driver): SWE-rebench and NL2Repo-Bench adapters
-- ☐ 20. feat(driver): paired analysis with a bootstrap interval
-- ☐ 21. docs(research): stage 1's trial of three sources and the pick table
 - ☐ 22. feat(tester): one test per contract item, from the contract and seed
 - ☐ 23. feat(tester): the seed check rejects a test that passes or can't run
 - ☐ 24. feat(tester): lock accepted tests and undo a builder's edit
@@ -57,18 +49,12 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☐ 32. feat(verdict): the four statuses and their exit codes
 - ☐ 33. feat(render): the verdict in the summary, `--json` and on stderr
 - ☐ 34. refactor(cli): retire `--tester` and `--critic-prefilter`
-- ☐ 35. feat(driver): arm three, the full run
-- ☐ 36. feat(driver): a hard dollar cap for a stage
-- ☐ 37. docs(research): cost per verify pass and the stage 2 budget sheet
 - ☐ 38. feat(protocol): runciter criteria in as items, the verdict out
 - ☐ 39. feat(cli): `--items`, a caller's items from a file
 - ☐ 40. feat(acp): the full run from Zed, the verdict as the turn's summary
 - ☐ 41. feat(ledger): the real-use ledger and `volley ledger mark`
 - ☐ 42. docs(readme): v4 in the README and the CHANGELOG
-- ☐ 43. feat(driver): a calibrated checkride gate for a benchmark task
-- ☐ 44. feat(driver): stage 0's real-repo subjects from SWE-rebench
-- ☐ 45. docs(research): stage 0's real-repo result
-- ☐ 46. feat(driver): stage 0 pairs held by a ruling
+- ☑ 46. feat(driver): stage 0 pairs held by a ruling
 - ☐ 47. feat(verifier): localhost and named LAN hosts under the macOS sandbox
 
 ## Park list
@@ -82,6 +68,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] the reproduction check re-runs a claude_cli verifier's commands on the host with no sandbox, though the seat itself ran sandboxed: decide whether re-runs should be held the same way (same trust as the check today)
 - [x] D39's --verify-provider, --verify-url and --verify-model are built by no step yet: steps 7 and 9 ride the critic's provider with --contract-model and --verifier-model only, so step 11 or 27 has to add them
 - [x] one of two live verifier sessions on fascicle 0.19.2 listed only StructuredOutput in result.tool_calls though its report quoted code it must have read: check before step 10 archives tool calls as evidence
+- [ ] verifier sandbox NO_PROXY: Claude Code's sandbox lists the private ranges in NO_PROXY, so curl to an allowlisted LAN *IP* goes direct and is refused; drop them for the seat if curl-by-IP matters (NODE_USE_ENV_PROXY=1 was set in step 47 at Rob's ask, so Node's fetch already gets through)
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -637,3 +624,57 @@ folder, so it rides the branch into the PR.)*
   **4.** The subjects overlap a little, and the report states its counts
 
   Twelve of the replay subjects are mutants that the mutant bank also holds. Some of the four good replay subjects may be the same builds as calibration iterations. Every subject is still tried, and the report gives each rate beside the count it comes from (D34 (calibration-known-good)). The label sheet is blind: each row shows its subject's neutral id, the verdict and the evidence path, and the label and bank go to `label-key.json`. The gauntlet commits are 5016840 (step 12) and 2bb267a (step 13), recorded in `gauntlet-commits.md`.
+
+- 2026-11-23 — step 46 checkpointed · 2615a2f1c — feat(driver): stage 0 pairs held by a ruling (1 drift, 6m)
+- 2026-11-23 — range 10 of 11's stop recorded — relaunch stage 0's sonnet arm on the V2 bank and the 51 mutants under D52 (stage0-trim) and let it finish; it spends the subscription, so it is Rob's to start
+
+  **Summary**: Stage 0's config now takes a `holds` list, and the shipped one holds the haiku arm and the V1 bank's 23 unrun sonnet pairs under D52 (stage0-trim). Against the real records, sonnet shows 64 done, 23 held and 81 pending, which is exactly the V2 bank's 30 plus the 51 mutants. The gauntlet commit is 48e9e99. Two things to know first. The local arm's 42 pairs are still pending (D52 doesn't mention it), so `s0 report --check` stays red after sonnet finishes until that is ruled on. And the checkpoint's "seam strayed" flag is `research/specs/volley-spec-v4.md`, which was already modified before this run started and got swept into the volley checkpoint.
+
+  1. The checkpoint carried a spec edit made before the step, which is why the verdict is a hair off
+  2. A hold names an arm, a bank, or both, and a task narrows it
+  3. The V1 hold covers every arm, so the local arm's open count is 42, not 60
+  4. The tests read the shipped config as well as a fixture
+
+  **Readout**:
+
+  ```text
+  steps        1 of 1 landed
+               - 46 2615a2f
+  check        green: 1 of 1 checks, 1 landing
+  proof        met
+  decisions    2 of 2 honored
+  constraints  8 of 8 honored
+  seam         strayed: 1 path outside step 46's seam
+               → research/specs/volley-spec-v4.md
+  diff         +13 -1 across 1 file
+               - research/specs/volley-spec-v4.md +13 -1
+  spent        6 min · green first run at every landing · 1 drift warning
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Start the sonnet relaunch when you're ready to spend the subscription. Rebuild volley's `dist/` first, since `s0 run` runs it. Then clear the hand-written STOP, which otherwise ends the run before its first pair:
+
+  ```sh
+  pnpm build
+  rm /Users/robmclarty/Projects/volley/scratch/tournament/s0/STOP
+  node ../gauntlet/driver/cli.mjs s0 run --arms sonnet
+  ```
+
+  At 81 pairs and about $0.68 and a few minutes each on the meter, it runs for several hours. Also rule on the local arm (hold it under D52 too, or plan its contained run) so `--check` can go green. There are no parks to settle.
+
+  **1.** The checkpoint carried a spec edit made before the step, which is why the verdict is a hair off
+
+  `research/specs/volley-spec-v4.md` was already modified in the working tree when this session opened, along with the build folder's files. Step 46 never touched it, but the checkpoint stages the tree, so it landed in 2615a2f1c. If that edit wasn't meant to land yet, `git show 2615a2f1c -- research/specs/volley-spec-v4.md` shows what went in.
+
+  **2.** A hold names an arm, a bank, or both, and a task narrows it
+
+  The V1 builds and the V2 builds share the `bank` bank, so "the V1 bank" is `bank: "bank", task: "v1"`. Each entry needs a `ruling` and a `reason`, and an unknown arm, bank, task or field is refused when the config loads. A pair with a result stays done under a hold: the 35 V1 pairs sonnet already ran still count. A held pair counts under the report's Held column, with the ruling share in brackets, and each ruling is listed with its reason and its pair count, so `--check` accepts it.
+
+  **3.** The V1 hold covers every arm, so the local arm's open count is 42, not 60
+
+  I wrote the V1 hold without an arm, since D52 says "the rest of the V1 bank". That holds 18 of the local arm's 60 sampled pairs too. The local arm's other 42 remain planned and are refused until it runs contained. D52 is silent on the local arm, so per C7 (questions-are-rob's) I didn't hold it. Either a ruling holds it or it runs contained before stage 0's `--check` can pass.
+
+  **4.** The tests read the shipped config as well as a fixture
+
+  `test/s0_run.test.mjs` gains three tests: a fixture run where a pre-ruling result stays done, the held pairs never spawn, and the report and `--check` count them; the hold validation; and the shipped config, where sonnet holds V1 but not V2, the mutants or the references, and haiku is held on every bank. The whole driver suite is 344 of 344. I didn't run `s0 report` itself on the real records because it rewrites `label-sheet.md`, which step 14 has you labelling. I called the report builder directly instead.

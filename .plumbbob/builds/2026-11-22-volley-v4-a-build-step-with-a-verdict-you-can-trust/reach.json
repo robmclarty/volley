@@ -2536,114 +2536,6 @@
       "reach": [],
       "muted": []
     },
-    "14": {
-      "schema_version": 1,
-      "kind": "atis.reach",
-      "head": "ae656cedc8dd960b1fa5e952c8399cfb77b6dbc1",
-      "paths": [
-        "research/v4-stage0-finding.md",
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "new": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md",
-        "research/v4-stage0-finding.md"
-      ],
-      "reach": [],
-      "muted": []
-    },
-    "15": {
-      "schema_version": 1,
-      "kind": "atis.reach",
-      "head": "ae656cedc8dd960b1fa5e952c8399cfb77b6dbc1",
-      "paths": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "new": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "reach": [],
-      "muted": []
-    },
-    "16": {
-      "schema_version": 1,
-      "kind": "atis.reach",
-      "head": "ae656cedc8dd960b1fa5e952c8399cfb77b6dbc1",
-      "paths": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "new": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "reach": [],
-      "muted": []
-    },
-    "17": {
-      "schema_version": 1,
-      "kind": "atis.reach",
-      "head": "ae656cedc8dd960b1fa5e952c8399cfb77b6dbc1",
-      "paths": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "new": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "reach": [],
-      "muted": []
-    },
-    "18": {
-      "schema_version": 1,
-      "kind": "atis.reach",
-      "head": "ae656cedc8dd960b1fa5e952c8399cfb77b6dbc1",
-      "paths": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "new": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "reach": [],
-      "muted": []
-    },
-    "19": {
-      "schema_version": 1,
-      "kind": "atis.reach",
-      "head": "ae656cedc8dd960b1fa5e952c8399cfb77b6dbc1",
-      "paths": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "new": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "reach": [],
-      "muted": []
-    },
-    "20": {
-      "schema_version": 1,
-      "kind": "atis.reach",
-      "head": "ae656cedc8dd960b1fa5e952c8399cfb77b6dbc1",
-      "paths": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "new": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "reach": [],
-      "muted": []
-    },
-    "21": {
-      "schema_version": 1,
-      "kind": "atis.reach",
-      "head": "ae656cedc8dd960b1fa5e952c8399cfb77b6dbc1",
-      "paths": [
-        "research/v4-stage1-finding.md",
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "new": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md",
-        "research/v4-stage1-finding.md"
-      ],
-      "reach": [],
-      "muted": []
-    },
     "22": {
       "schema_version": 1,
       "kind": "atis.reach",
@@ -6531,45 +6423,6 @@
         "import: atis reads no imports from .md files, so 3 named files have no import reach"
       ]
     },
-    "35": {
-      "schema_version": 1,
-      "kind": "atis.reach",
-      "head": "ae656cedc8dd960b1fa5e952c8399cfb77b6dbc1",
-      "paths": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "new": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "reach": [],
-      "muted": []
-    },
-    "36": {
-      "schema_version": 1,
-      "kind": "atis.reach",
-      "head": "ae656cedc8dd960b1fa5e952c8399cfb77b6dbc1",
-      "paths": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "new": [
-        ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
-      ],
-      "reach": [],
-      "muted": []
-    },
-    "37": {
-      "schema_version": 1,
-      "kind": "atis.reach",
-      "head": "ae656cedc8dd960b1fa5e952c8399cfb77b6dbc1",
-      "paths": [
-        "research/v4-stage2-budget.md"
-      ],
-      "new": [
-        "research/v4-stage2-budget.md"
-      ],
-      "reach": [],
-      "muted": []
-    },
     "38": {
       "schema_version": 1,
       "kind": "atis.reach",
@@ -7188,6 +7041,425 @@
       "reach": [],
       "muted": [
         "import: atis reads no imports from .md files, so .plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md has no import reach"
+      ]
+    },
+    "47": {
+      "schema_version": 1,
+      "kind": "atis.reach",
+      "head": "2615a2f1cbdff3615c414baef0335c0510313932",
+      "paths": [
+        "src/engine.ts",
+        "src/verifier/run.ts",
+        "src/config.ts",
+        "src/cli.ts",
+        "src/types.ts",
+        "src/preflight.ts",
+        "README.md",
+        "test/unit/config.test.ts",
+        "test/integration/verifier_seat.test.ts"
+      ],
+      "new": [],
+      "reach": [
+        {
+          "path": "src/acp.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/acp_progress.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/acp_tools.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/build_copy.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/engine.ts",
+            "src/check/checkride.ts"
+          ]
+        },
+        {
+          "path": "src/builder.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/builder/context_check.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/builder/tools.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/changes.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/check/checkride.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/check/command.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/check/detect.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/claude_cli_permissions.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/contract/schema.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/cost.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/critic/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/critic/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/diagram.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/exit_codes.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/flow.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/holdout.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "cochange",
+          "rate": 0.67,
+          "support": 31,
+          "with": "src/types.ts"
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/loop_state.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/phases.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/runciter_run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/serve.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/format.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/renderer.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/sandbox.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/summary.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/tester/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/tester/tools.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/engine.ts",
+            "src/changes.ts"
+          ]
+        },
+        {
+          "path": "src/verdict.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/index.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/engine.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/reproduce.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/engine.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/tools.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/engine.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/workspace.ts",
+          "by": "cochange",
+          "rate": 0.52,
+          "support": 23,
+          "with": "src/config.ts"
+        },
+        {
+          "path": "src/workspace.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/worktree.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "test/unit/preflight.test.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 12,
+          "with": "src/preflight.ts"
+        }
+      ],
+      "muted": [
+        "import: atis reads no imports from .md files, so README.md has no import reach"
       ]
     }
   }

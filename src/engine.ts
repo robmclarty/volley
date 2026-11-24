@@ -4,6 +4,7 @@
  * mockable in tests and confines provider knowledge to one seam.
  */
 import { existsSync, readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { create_engine } from 'fascicle';
 import type { Engine, ProviderConfigMap, PricingTable } from 'fascicle';
 import { config_error } from './types.js';
@@ -288,6 +289,66 @@ function claude_cli_config(
   };
 }
 
+/** Whether `host` is an address on the local network: a private or
+ * link-local IP (IPv4 10/8, 172.16/12, 192.168/16, 169.254/16; IPv6 fc00::/7,
+ * fe80::/10) or a `.local` name. Loopback is not: it is reached by local
+ * binding, never by the allowlist (D53 (verifier-lan-only)). */
+export function is_lan_host(host: string): boolean {
+  const bare = allowlist_host(host);
+  const family = isIP(bare);
+  if (family === 4) {
+    const [a = -1, b = -1] = bare.split('.').map(Number);
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+  }
+  if (family === 6) return /^f[cd][0-9a-f]{2}:/.test(bare) || /^fe[89ab][0-9a-f]:/.test(bare);
+  return /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+local$/.test(bare);
+}
+
+/** `host` as an allowlist entry: trimmed, lower-cased, brackets off an IPv6
+ * address. */
+export function allowlist_host(host: string): string {
+  return host.trim().toLowerCase().replace(/^\[(.*)\]$/, '$1');
+}
+
+/** The host of `url` as an allowlist entry. */
+function url_host(url: string): string | null {
+  try {
+    return allowlist_host(new URL(url).hostname);
+  } catch {
+    return null;
+  }
+}
+
+/** What a seat of the run's reaches its model at, and the hosts the operator
+ * named, as `verifier_network_allowlist` reads them. */
+export type VerifierNetworkInput = {
+  seats: ReadonlyArray<{ provider: BuilderProvider | CriticProvider; url: string | null }>;
+  allow_hosts: readonly string[];
+};
+
+/**
+ * The hosts a `claude_cli` verifier's shell may reach (D53
+ * (verifier-lan-only)): the host of each URL-taking seat's base URL, as the
+ * seat itself resolves it, when it is a LAN address, then each host named
+ * with `--verifier-allow-host`, which config resolution has already held to
+ * the LAN. A seat URL on the internet (OpenRouter's) or on loopback is left
+ * out: the first must stay out of reach, and the second needs no entry. No
+ * host is listed twice.
+ */
+export function verifier_network_allowlist(
+  input: VerifierNetworkInput,
+  env: Record<string, string | undefined>,
+): string[] {
+  const hosts: string[] = [];
+  for (const seat of input.seats) {
+    if (!takes_seat_url(seat.provider)) continue;
+    const host = url_host(seat_base_url(seat.provider, seat.url, env));
+    if (host !== null && is_lan_host(host)) hosts.push(host);
+  }
+  for (const host of input.allow_hosts) hosts.push(allowlist_host(host));
+  return [...new Set(hosts)];
+}
+
 /** Where a sandboxed verifier's session runs, and what it may read beside. */
 export type VerifierSandboxOptions = {
   /** The seat's throwaway copy of the build: its working directory, and the
@@ -296,6 +357,12 @@ export type VerifierSandboxOptions = {
   /** The workspace's `node_modules` when the copy links to it (a
    * `--worktree` build), which the shell may then read, else null. */
   linked_modules: string | null;
+  /** The hosts the shell may reach beyond localhost: LAN addresses only,
+   * from `verifier_network_allowlist`. Empty or absent, none. */
+  network_allowlist?: readonly string[];
+  /** The machine's platform, `process.platform` unless a test says: local
+   * binding is set on macOS alone. */
+  platform?: NodeJS.Platform;
   env?: Record<string, string | undefined>;
 };
 
@@ -309,10 +376,21 @@ export type VerifierSandboxOptions = {
  * a sibling directory under the temp root included, the outside network is
  * refused, and a server the seat starts on localhost answers.
  *
- * - No `network_allowlist`, so Bash reaches no outside host.
- * - `allow_local_binding`, so the seat can start the product it is checking
- *   and talk to it. On macOS a command that binds can reach every other port
- *   on localhost too, a local model server included.
+ * - `network_allowlist` holds LAN hosts alone, the run's own seat URLs' and
+ *   each `--verifier-allow-host` (D53 (verifier-lan-only)), so Bash reaches
+ *   no host on the internet. Empty, it reaches none. A second probe on
+ *   2026-11-24 (same versions) showed a listed host answers only through the
+ *   sandbox's proxy: a client must use `HTTP_PROXY` (Node's `fetch` does
+ *   under `NODE_USE_ENV_PROXY=1`, which the seat's call sets, see
+ *   `VERIFIER_SEAT_ENV`), and the sandbox's `NO_PROXY` holds the private
+ *   ranges, so curl to a private IP goes direct and is refused. An unlisted
+ *   host is refused either way, and the machine's own LAN address answers as
+ *   localhost does.
+ * - `allow_local_binding` on macOS, so the seat can start the product it is
+ *   checking and talk to it. There a command that binds can reach every
+ *   other port on localhost too, a local model server included. On Linux and
+ *   WSL2 each command has a loopback of its own already, and the key does
+ *   nothing there, so it is left off.
  * - No `additional_write_paths`: the copy is the working directory.
  * - No setting sources: the copy holds the builder's files, and a
  *   `.claude/settings.json` among them must not configure the seat that
@@ -321,12 +399,14 @@ export type VerifierSandboxOptions = {
 export function verifier_claude_cli_config(
   options: VerifierSandboxOptions,
 ): NonNullable<ProviderConfigMap['claude_cli']> {
+  const allowlist = [...(options.network_allowlist ?? [])];
   return {
     ...claude_cli_config(options.copy_root, options.env ?? process.env),
     setting_sources: [],
     sandbox: {
       kind: 'claude_code',
-      allow_local_binding: true,
+      ...(allowlist.length > 0 ? { network_allowlist: allowlist } : {}),
+      ...((options.platform ?? process.platform) === 'darwin' ? { allow_local_binding: true } : {}),
       ...(options.linked_modules !== null ? { additional_read_paths: [options.linked_modules] } : {}),
     },
   };

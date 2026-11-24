@@ -80,6 +80,8 @@ export type CliFlags = {
   testerModel?: string;
   contractModel?: string;
   verifierModel?: string;
+  /** Repeated, an array; once, a string. Each may hold commas. */
+  verifierAllowHost?: string | string[];
   criticPrefilter?: string;
   leanSeats?: boolean;
   holdout?: string;
@@ -154,8 +156,9 @@ export function package_version(): string {
   return 'unknown';
 }
 
-/** Split a comma-separated `--gate-paths` value into globs. An all-empty value
- * yields an empty list — "nothing is the gate", which turns the report off. */
+/** Split a comma-separated `--gate-paths` value into globs (or a
+ * `--verifier-allow-host` value into hosts). An all-empty value yields an
+ * empty list — "nothing is the gate", which turns the report off. */
 function parse_glob_list(value: string): string[] {
   return value
     .split(',')
@@ -424,6 +427,9 @@ export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
     ...(flags.testerModel !== undefined ? { tester_model: String(flags.testerModel) } : {}),
     ...(flags.contractModel !== undefined ? { contract_model: String(flags.contractModel) } : {}),
     ...(flags.verifierModel !== undefined ? { verifier_model: String(flags.verifierModel) } : {}),
+    ...(flags.verifierAllowHost !== undefined
+      ? { verifier_allow_hosts: [flags.verifierAllowHost].flat().flatMap((value) => parse_glob_list(String(value))) }
+      : {}),
     ...(flags.criticPrefilter !== undefined ? { critic_prefilter: String(flags.criticPrefilter) } : {}),
     ...(flags.leanSeats === true ? { lean_seats: true } : {}),
     ...(flags.holdout !== undefined ? { holdout: String(flags.holdout) } : {}),
@@ -697,6 +703,7 @@ async function main(argv: string[]): Promise<number> {
   with_critic_options(verify_command)
     .option('--contract-model <model>', "The contract seat's model, on the critic's provider (default: the critic's)")
     .option('--verifier-model <model>', "The verifier's model, on the critic's provider (default: the critic's)")
+    .option('--verifier-allow-host <host>', "A LAN host (a private or link-local IP, or a .local name) a claude_cli verifier's shell may reach, beside the run's seat URLs; repeat it or separate with commas (default: none)")
     .option('--lean-seats', 'Run the contract seat in a smaller Claude Code session, claude_cli only (default: off)')
     .option('--allow-unsandboxed-builder', "Permit a verifier other than claude_cli to run the build's code without a sandbox (real host bash)")
     .option('--gate-paths <globs>', 'Comma-separated globs naming the gate (tests, fixtures, check config); replaces the defaults')

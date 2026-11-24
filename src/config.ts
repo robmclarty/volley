@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { DEFAULT_GATE_PATTERNS } from './changes.js';
 import { resolve_check_runner } from './check/detect.js';
 import { detect_containment } from './containment.js';
-import { openrouter_api_key, SEAT_URL_PROVIDERS, takes_seat_url } from './engine.js';
+import { allowlist_host, is_lan_host, openrouter_api_key, SEAT_URL_PROVIDERS, takes_seat_url } from './engine.js';
 import { resolve_holdout } from './holdout.js';
 import { writable_gate_patterns } from './tester/tools.js';
 import { config_error } from './types.js';
@@ -583,6 +583,42 @@ export function resolve_verifier_model(value: unknown, seated: boolean): string 
   });
 }
 
+/** The hosts `--verifier-allow-host` (`verifier_allow_hosts`) names, each
+ * held to the LAN: a private or link-local IP, or a `.local` name, and
+ * refused by name otherwise (D53 (verifier-lan-only)). It applies only where
+ * a `claude_cli` verifier runs, the one seat whose shell Claude Code's
+ * sandbox holds to an allowlist; elsewhere naming one is an error rather than
+ * something quietly ignored. Absent when none is named. */
+export function resolve_verifier_allow_hosts(
+  value: unknown,
+  seated: boolean,
+  critic_provider: CriticProvider,
+): string[] | undefined {
+  const flag = '--verifier-allow-host (verifier_allow_hosts)';
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.some((host) => typeof host !== 'string')) {
+    throw config_error(`${flag} must be a list of host names; got: ${JSON.stringify(value)}`);
+  }
+  const hosts = (value as string[]).map(allowlist_host).filter((host) => host !== '');
+  if (hosts.length === 0) return undefined;
+  if (!seated) throw config_error(`${flag} applies only where a verifier runs, and this command runs none`);
+  if (critic_provider !== 'claude_cli') {
+    throw config_error(
+      `${flag} applies only to a claude_cli verifier, whose shell Claude Code's sandbox holds to a ` +
+        `list of hosts; a verifier on '${critic_provider}' is held by volley's sandbox container`,
+    );
+  }
+  for (const host of hosts) {
+    if (!is_lan_host(host)) {
+      throw config_error(
+        `${flag} refuses '${host}': it is not a LAN address (a private or link-local IP, or a ` +
+          `.local name), and a verifier's shell reaches no host beyond the local network`,
+      );
+    }
+  }
+  return [...new Set(hosts)];
+}
+
 /** Refuse a verifier whose shell nothing holds, before any spend (P1). A
  * verifier runs the builder's code, so on any provider but `claude_cli` it
  * needs the containment a builder needs (keyframes C2 (contained-builder)):
@@ -1053,6 +1089,7 @@ export function resolve_config(
   // Only `volley verify` seats a contract writer and a verifier so far.
   const contract_model = resolve_contract_model(raw.contract_model, verify);
   const verifier_model = resolve_verifier_model(raw.verifier_model, verify);
+  const verifier_allow_hosts = resolve_verifier_allow_hosts(raw.verifier_allow_hosts, verify, critic_provider);
   // A verifier runs the build's code with a shell of its own, so off
   // `claude_cli` it is held as a builder is, refused here before any spend.
   if (verify) {
@@ -1111,6 +1148,7 @@ export function resolve_config(
     tester_model,
     ...(contract_model !== undefined ? { contract_model } : {}),
     ...(verifier_model !== undefined ? { verifier_model } : {}),
+    ...(verifier_allow_hosts !== undefined ? { verifier_allow_hosts } : {}),
     critic_prefilter,
     lean_seats,
     holdout,

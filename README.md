@@ -944,6 +944,24 @@ volley verify --workspace ./build --baseline <seed-rev> \
   inside the sandbox container, or with `--allow-unsandboxed-builder`. A
   `claude_cli` verifier runs under Claude Code's own sandbox, and is refused
   where that isn't available.
+- **What a `claude_cli` verifier's shell can reach.** It writes and reads
+  only its copy. On macOS its commands may bind ports on localhost
+  (`allow_local_binding`), so it can start a web product and try it; that
+  also opens *every* port on localhost to them, so a local service that takes
+  no authentication (a local Ollama, a dev database) can be used by the
+  build's code from inside the sandbox. On Linux and WSL2 each command has a
+  loopback of its own, where it can start a server and reach it, and nothing
+  on the host's localhost. Beyond localhost it reaches the LAN hosts of the
+  run's own seat URLs (the machine your Ollama runs on) and each host you name
+  with `--verifier-allow-host`, and no other host: each must be a private or
+  link-local IP or a `.local` name, and any other is refused by name (exit 5).
+  `--dry-run` prints the list as `verifier network:`. The sandbox lets a
+  listed host in only through a proxy of its own, named in `HTTP_PROXY`, so
+  volley sets `NODE_USE_ENV_PROXY=1` for the seat and Node's `fetch` takes
+  it. The sandbox's `NO_PROXY` names the private IP ranges, though, so curl
+  sends a request for a private *IP* around the proxy, and the sandbox refuses
+  it: name the host by its `.local` name for curl. This machine's own LAN
+  address counts as localhost.
 - **The verdict** is the harness's tally: `satisfied`, `satisfied_unverified`
   (some item stood at `cannot_verify`), or `failed` (a red check or a
   confirmed failure). The run's state holds `contract.md`, `verdict.json` and
@@ -952,7 +970,8 @@ volley verify --workspace ./build --baseline <seed-rev> \
 - **Exit codes**: 0 for `satisfied` and `satisfied_unverified`, 2 for
   `failed` (`status: "rejected"`), 6 when the contract seat or the verifier
   fails, and the usual codes otherwise.
-- **Flags**: the critic's seat flags, `--check`, `--lean-seats`,
+- **Flags**: the critic's seat flags, `--verifier-allow-host <host>`
+  (repeat it, or separate hosts with commas), `--check`, `--lean-seats`,
   `--gate-paths`, `--state-dir`, `--run-id`, `--dry-run`, `--json`, and the
   output flags work as they do for a critique. Every flag only a builder or its
   loop uses is refused by name (exit 5), as are `--critic` and `--criteria`,

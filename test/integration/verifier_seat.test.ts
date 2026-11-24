@@ -9,11 +9,11 @@ import {
   VERIFIER_DISALLOWED_TOOLS,
 } from '../../src/claude_cli_permissions.js';
 import { parse_items, print_items } from '../../src/contract/schema.js';
-import { command_env, verifier_claude_cli_config } from '../../src/engine.js';
+import { command_env, verifier_claude_cli_config, verifier_network_allowlist } from '../../src/engine.js';
 import type { VerifierSandboxOptions } from '../../src/engine.js';
-import { verifier_sandbox_refusal } from '../../src/preflight.js';
+import { verifier_reach_line, verifier_sandbox_refusal } from '../../src/preflight.js';
 import { reproduce_report } from '../../src/verifier/reproduce.js';
-import { report_schema, run_verifier, verifier_model } from '../../src/verifier/run.js';
+import { report_schema, run_verifier, verifier_model, verifier_network } from '../../src/verifier/run.js';
 import type { ReportOutput, VerifierDeps, VerifierOutcome } from '../../src/verifier/run.js';
 import type { VerifierResult } from '../../src/verifier/schema.js';
 import { verifier_tools } from '../../src/verifier/tools.js';
@@ -455,7 +455,7 @@ describe('a claude_cli verifier', () => {
     try {
       const base = mock_engine(() => reports(PASSES));
       const seat = sandboxed(() => reports(PASSES));
-      const config = test_config({ workspace: site.build });
+      const config = test_config({ workspace: site.build, mode: 'verify', verifier_allow_hosts: ['mini.local'] });
       // On the host, with nothing set: a claude_cli verifier is not refused.
       const outcome = await verify(deps_for(base, site, config, { env: {}, sandbox_engine: seat.derive }));
       expect(outcome).toMatchObject({ ok: true });
@@ -467,6 +467,8 @@ describe('a claude_cli verifier', () => {
       expect(basename(dirname(copy_root))).toMatch(/^volley-verify-/);
       expect(copy_root.startsWith(site.build)).toBe(false);
       expect(seat.derived[0]?.options.linked_modules).toBeNull();
+      // Its shell may reach the hosts the operator named, and the seat runs on no URL of its own.
+      expect(seat.derived[0]?.options.network_allowlist).toEqual(['mini.local']);
       // The session's engine goes with the session, and so does the copy.
       expect(seat.disposed()).toBe(1);
       expect(existsSync(copy_root)).toBe(false);
@@ -488,6 +490,8 @@ describe('a claude_cli verifier', () => {
         claude_cli: {
           allowed_tools: ['Read(/**)', 'Edit(/**)', 'Bash'],
           extra_args: ['--disallowedTools', 'WebFetch,WebSearch,NotebookEdit'],
+          // Node's fetch takes the sandbox's proxy, the one way to an allowlisted host.
+          env: { NODE_USE_ENV_PROXY: '1' },
         },
       });
       expect([...VERIFIER_ALLOWED_TOOLS]).toEqual(['Read(/**)', 'Edit(/**)', 'Bash']);
@@ -518,6 +522,7 @@ describe('a claude_cli verifier', () => {
     const entry = verifier_claude_cli_config({
       copy_root: '/private/tmp/volley-verify-abc/build',
       linked_modules: null,
+      platform: 'darwin',
       env: { VOLLEY_AUTH_MODE: 'oauth', ANTHROPIC_API_KEY: 'sk-ant-secret' },
     });
     expect(entry.default_cwd).toBe('/private/tmp/volley-verify-abc/build');
@@ -532,6 +537,7 @@ describe('a claude_cli verifier', () => {
     const entry = verifier_claude_cli_config({
       copy_root: '/private/tmp/volley-verify-abc/build',
       linked_modules: '/work/repo/node_modules',
+      platform: 'darwin',
       env: {},
     });
     expect(entry.sandbox).toEqual({
@@ -539,6 +545,58 @@ describe('a claude_cli verifier', () => {
       allow_local_binding: true,
       additional_read_paths: ['/work/repo/node_modules'],
     });
+  });
+
+  it('binds localhost on macOS alone, where the key does something, and reaches its allowlist and no other host', () => {
+    const on = (platform: NodeJS.Platform, network_allowlist?: string[]) =>
+      verifier_claude_cli_config({
+        copy_root: '/tmp/volley-verify-abc/build',
+        linked_modules: null,
+        platform,
+        env: {},
+        ...(network_allowlist !== undefined ? { network_allowlist } : {}),
+      }).sandbox;
+    expect(on('darwin')).toEqual({ kind: 'claude_code', allow_local_binding: true });
+    // On Linux and WSL2 each command has its own loopback already.
+    expect(on('linux')).toEqual({ kind: 'claude_code' });
+    expect(on('darwin', ['192.168.1.20', 'mini.local'])).toEqual({
+      kind: 'claude_code',
+      network_allowlist: ['192.168.1.20', 'mini.local'],
+      allow_local_binding: true,
+    });
+    expect(on('linux', ['mini.local'])).toEqual({ kind: 'claude_code', network_allowlist: ['mini.local'] });
+    // An empty list is no network, as fascicle reads it, and is left off.
+    expect(on('darwin', [])).toEqual({ kind: 'claude_code', allow_local_binding: true });
+  });
+
+  it("lists the run's own seat URLs' hosts on the LAN and each named host, and nothing on the internet", () => {
+    const run = test_config({
+      workspace: '/w',
+      mode: 'run',
+      builder_provider: 'ollama',
+      builder_url: 'http://192.168.1.20:11434',
+      verifier_allow_hosts: ['studio.local', '192.168.1.20'],
+    });
+    expect(verifier_network_allowlist(verifier_network(run), {})).toEqual(['192.168.1.20', 'studio.local']);
+    // A seat that resolves its URL from the environment is read as it resolves it.
+    const from_env = test_config({ workspace: '/w', mode: 'run', builder_provider: 'ollama', builder_url: null });
+    expect(verifier_network_allowlist(verifier_network(from_env), { VOLLEY_OLLAMA_URL: 'http://mini.local:11434' })).toEqual([
+      'mini.local',
+    ]);
+    // Loopback needs no entry, and the internet gets none.
+    expect(verifier_network_allowlist(verifier_network(from_env), {})).toEqual([]);
+    const remote = test_config({ workspace: '/w', mode: 'run', builder_provider: 'openrouter', builder_url: null });
+    expect(verifier_network_allowlist(verifier_network(remote), {})).toEqual([]);
+    const public_url = test_config({ workspace: '/w', mode: 'run', builder_provider: 'ollama', builder_url: 'http://ollama.example.com:11434' });
+    expect(verifier_network_allowlist(verifier_network(public_url), {})).toEqual([]);
+    // A verify runs no builder, so a builder's URL is not its seat's.
+    const verify = test_config({ workspace: '/w', mode: 'verify', builder_provider: 'ollama', builder_url: 'http://192.168.1.20:11434' });
+    expect(verifier_network_allowlist(verifier_network(verify), {})).toEqual([]);
+    // Preflight says what the shell may reach.
+    expect(verifier_reach_line(run, {}, 'darwin')).toBe(
+      'verifier network: localhost (any port), 192.168.1.20, studio.local; no other host',
+    );
+    expect(verifier_reach_line(verify, {}, 'linux')).toBe("verifier network: its own commands' localhost; no other host");
   });
 
   it('is a config error where the sandbox is not available, in words that say what to do', () => {

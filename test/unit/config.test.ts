@@ -26,9 +26,12 @@ import {
   resolve_config,
   refuse_uncontained_verifier,
   resolve_contract_model,
+  resolve_verifier_allow_hosts,
   resolve_verifier_model,
   unguarded_builder,
 } from '../../src/config.js';
+import { is_lan_host } from '../../src/engine.js';
+import { EXIT_CONFIG_ERROR, exit_code_for_error } from '../../src/exit_codes.js';
 import { DEFAULT_GATE_PATTERNS } from '../../src/changes.js';
 import { detect_containment } from '../../src/containment.js';
 import {
@@ -1547,6 +1550,63 @@ describe('resolve_config: the verifier', () => {
 
   it("leaves a claude_cli verifier on the host, where Claude Code's own sandbox holds it", () => {
     expect(() => refuse_uncontained_verifier('claude_cli', false)).not.toThrow();
+  });
+
+  it('takes each --verifier-allow-host on the LAN, lower-cased and once, and none when nothing names one', () => {
+    expect(
+      resolve_verifier_allow_hosts([' Mini.local ', '192.168.1.20', '[fe80::1]', 'mini.local'], true, 'claude_cli'),
+    ).toEqual(['mini.local', '192.168.1.20', 'fe80::1']);
+    expect(resolve_verifier_allow_hosts(undefined, true, 'claude_cli')).toBeUndefined();
+    expect(resolve_verifier_allow_hosts(['', ' '], false, 'claude_cli')).toBeUndefined();
+    expect(merge_flags({} as VolleyConfig, { verifierAllowHost: ['mini.local', '10.0.0.4,192.168.1.2'] }).verifier_allow_hosts).toEqual(
+      ['mini.local', '10.0.0.4', '192.168.1.2'],
+    );
+    expect(merge_flags({} as VolleyConfig, { verifierAllowHost: 'mini.local' }).verifier_allow_hosts).toEqual(['mini.local']);
+  });
+
+  it('refuses a host that is not a LAN address by name, as a config error that exits 5', () => {
+    for (const host of ['example.com', '8.8.8.8', 'localhost', '127.0.0.1', '172.32.0.1', 'fc:1::2', 'mini.local.evil.com']) {
+      let thrown: unknown;
+      try {
+        resolve_verifier_allow_hosts(['mini.local', host], true, 'claude_cli');
+      } catch (err) {
+        thrown = err;
+      }
+      expect(String(thrown)).toContain(
+        `--verifier-allow-host (verifier_allow_hosts) refuses '${host}': it is not a LAN address (a private or ` +
+          "link-local IP, or a .local name), and a verifier's shell reaches no host beyond the local network",
+      );
+      expect(exit_code_for_error(thrown)).toBe(EXIT_CONFIG_ERROR);
+      expect(EXIT_CONFIG_ERROR).toBe(5);
+    }
+  });
+
+  it('reads the LAN as private and link-local IPs and .local names, and nothing else', () => {
+    for (const host of ['10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.0.10', '169.254.1.1', 'fd12:3456::1', 'fc00::1', 'fe80::1', 'febf::1', 'studio.local', 'mac-mini.lan.local']) {
+      expect(is_lan_host(host), host).toBe(true);
+    }
+    for (const host of ['', 'local', '.local', 'example.com', '1.1.1.1', '172.15.0.1', '192.169.0.1', '::1', 'fe00::1', 'fec0::1', '2001:db8::1', 'localhost', 'evil.local.com']) {
+      expect(is_lan_host(host), host).toBe(false);
+    }
+  });
+
+  it('refuses --verifier-allow-host where no verifier runs, or on a verifier off claude_cli', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      for (const mode of ['run', 'critique'] as const) {
+        expect(() =>
+          resolve_config({ ...base(workspace), verifier_allow_hosts: ['mini.local'] }, { env: {}, mode }),
+        ).toThrow('--verifier-allow-host (verifier_allow_hosts) applies only where a verifier runs');
+      }
+      expect(() => resolve_verifier_allow_hosts(['mini.local'], true, 'ollama')).toThrow(
+        "applies only to a claude_cli verifier, whose shell Claude Code's sandbox holds to a list of hosts",
+      );
+      expect(() => resolve_verifier_allow_hosts('mini.local', true, 'claude_cli')).toThrow('must be a list of host names');
+      // A run with none named resolves to the config it always did.
+      expect('verifier_allow_hosts' in resolve_config(base(workspace), { env: {} })).toBe(false);
+    } finally {
+      cleanup();
+    }
   });
 });
 

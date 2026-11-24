@@ -19,9 +19,10 @@
  *
  * - A `claude_cli` seat runs under Claude Code's own sandbox, on an engine
  *   derived for the session (`verifier_sandbox_engine`), with writes limited
- *   to the copy and no outside network (D28 (verifier-claude-sandbox)). A
- *   sandbox that can't start fails the call; nothing here falls back to an
- *   unconfined shell.
+ *   to the copy and no network beyond localhost and the LAN hosts
+ *   `verifier_network` names (D28 (verifier-claude-sandbox), as D53
+ *   (verifier-lan-only) amends it). A sandbox that can't start fails the
+ *   call; nothing here falls back to an unconfined shell.
  * - A seat on any other provider gets volley's tools (`./tools.ts`), whose
  *   `bash` runs where volley runs, so it is refused before any spend unless
  *   volley is inside its sandbox container or the operator opted out.
@@ -42,8 +43,8 @@ import { with_build_copy } from '../build_copy.js';
 import type { CopyOptions } from '../build_copy.js';
 import { VERIFIER_ALLOWED_TOOLS, VERIFIER_DISALLOWED_TOOLS } from '../claude_cli_permissions.js';
 import { refuse_uncontained_verifier, unguarded_builder } from '../config.js';
-import { command_env, seat_base_url, verifier_sandbox_engine } from '../engine.js';
-import type { VerifierSandboxOptions } from '../engine.js';
+import { command_env, seat_base_url, verifier_network_allowlist, verifier_sandbox_engine } from '../engine.js';
+import type { VerifierNetworkInput, VerifierSandboxOptions } from '../engine.js';
 import { prewarm_ollama_model } from '../prewarm.js';
 import type { ContractItem, ResolvedConfig } from '../types.js';
 import { workspace_inventory } from '../workspace_tools.js';
@@ -150,6 +151,15 @@ type VerifierStepDeps = {
  * verifier's permission list, or volley's, rooted at the copy. The CLI call
  * carries no `--settings`: the sandbox on its engine is the settings, file
  * blocks included. */
+/** What a `claude_cli` seat's session adds to the CLI's environment, which
+ * its sandboxed commands inherit. Claude Code's sandbox lets a listed host in
+ * only through a proxy it names in `HTTP_PROXY`, and Node's `fetch` reads that
+ * only with `NODE_USE_ENV_PROXY=1`, so without it a Node product the seat runs
+ * can't reach an allowlisted LAN host, the model server it calls included
+ * (D53 (verifier-lan-only)). Outside the sandbox no proxy is named and the
+ * setting does nothing. */
+const VERIFIER_SEAT_ENV: Readonly<Record<string, string>> = { NODE_USE_ENV_PROXY: '1' };
+
 function verifier_tool_options(
   deps: VerifierStepDeps,
 ): Pick<GenerateOptions<ReportOutput>, 'tools' | 'provider_options' | 'max_steps' | 'tool_error_policy'> {
@@ -159,6 +169,7 @@ function verifier_tool_options(
         claude_cli: {
           allowed_tools: [...VERIFIER_ALLOWED_TOOLS],
           extra_args: ['--disallowedTools', VERIFIER_DISALLOWED_TOOLS],
+          env: { ...VERIFIER_SEAT_ENV },
         },
       },
     };
@@ -326,6 +337,19 @@ export function settle_report(items: readonly ContractItem[], reported: ReportOu
   return { ok: true, value: { report: checked.value, notes } };
 }
 
+/** What a `claude_cli` verifier's network allowlist is read from: the run's
+ * URL-taking seats (the builder's only where a builder runs) and the hosts
+ * named with `--verifier-allow-host`. */
+export function verifier_network(config: ResolvedConfig): VerifierNetworkInput {
+  return {
+    seats: [
+      ...(config.mode === 'run' ? [{ provider: config.builder_provider, url: config.builder_url }] : []),
+      { provider: config.critic_provider, url: config.critic_url },
+    ],
+    allow_hosts: config.verifier_allow_hosts ?? [],
+  };
+}
+
 export type VerifierDeps = Omit<CopyOptions, 'prefix'> & {
   /** The run's engine for the critic's provider. A `claude_cli` seat's own
    * engine is derived from it for the session and disposed after. */
@@ -396,7 +420,12 @@ export async function run_verifier(
       const derive = deps.sandbox_engine ?? verifier_sandbox_engine;
       const sandboxed =
         provider === 'claude_cli'
-          ? derive(deps.engine, { copy_root: copy.root, linked_modules: deps.linked_modules, env })
+          ? derive(deps.engine, {
+              copy_root: copy.root,
+              linked_modules: deps.linked_modules,
+              network_allowlist: verifier_network_allowlist(verifier_network(config), env),
+              env,
+            })
           : null;
       try {
         const seat = make_verifier_step({

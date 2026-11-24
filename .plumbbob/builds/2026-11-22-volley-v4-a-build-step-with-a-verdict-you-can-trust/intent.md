@@ -48,18 +48,15 @@ this one. See D16 (cross-repo-record).*
   - `volley verify` runs the contract and verify parts on a build that already exists, and
     stage 0's table says how many known-bad builds got a confirmed `fail` and how many known-good
     builds got none, with 40 results for Rob to label.
-  - The gauntlet's runner has tried three task sources with a local builder, and a table says
-    which one puts a single builder between 30% and 70%.
   - `volley run --verify always` runs all six parts and ends in one of the four statuses, and
     the same run with no new flag makes the same model calls it makes today.
   - A plumbbob step, a runciter PRD and a Zed prompt each reach the full run, and every real run
     lands in a ledger Rob can mark right or wrong.
-  - Whether v4 is worth having is decided by stage 2's adopt rule, which this plan builds the
-    means for and does not run: the full run beats a retry at equal cost on yield with a
-    bootstrap 95% interval above zero, and its false-pass rate is below the retry's.
+  - Whether v4 is worth having is judged from real use, the ledger's marked runs above all;
+    the benchmarks and stage 2's adopt rule are parked for later, by D54 (build-and-use).
 - **Explicitly NOT doing:**
-  - Running stages 2, 3 and 4. Rob launches them from the gauntlet after range 8's stop; see
-    D15 (stage-runs-not-steps).
+  - Stages 1 to 4 and the real-repo stage 0, and the driver steps that serve them: parked in
+    `research/specs/volley-benchmarks-later.md` by D54 (build-and-use).
   - Mutation testing of the tester's tests, a browser-driving verifier, property-based test
     generation, ensembles, best-of-N builders, lanes, `volley optimize`, and any measure of
     maintainability.
@@ -90,7 +87,7 @@ goal + caller items (plumbbob proof: lines | runciter criteria | keyframes conte
    satisfied | satisfied, with unverified items | not converged | needs a person
 
 volley verify = parts 1 and 4 and the tally, on a build that already exists (stage 0).
-gauntlet driver: `s0` runs volley verify over the banks; `xr` runs three arms over a benchmark.
+gauntlet driver: `s0` runs volley verify over the banks; `xr` (three arms over a benchmark) is parked, D54.
 ```
 
 ## The keyframes.md diff (step 1)
@@ -173,6 +170,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 - **D51 (miss-split)**: a stage 0 finding splits each known-bad miss into contract coverage and the verifier's accuracy on covered items, by mapping the build's failing holdout cases to contract items with no model call, *because* a contract that never asked and a verifier that judged wrongly need different fixes, and no seat sees the holdout this way; settles Q35 (miss-split)
 - **D52 (stage0-trim)**: stage 0's sonnet arm finishes the V2 bank and the 51 mutants, the rest of the V1 bank and the haiku arm are held by this ruling, and haiku runs on the real-repo bank instead, *because* the V1 misses read as a coverage limit after 64 pairs and the real-repo bank is the better use of the meter; narrows D35 (stage0-budget); settles Q36 (stage0-remainder)
 - **D53 (verifier-lan-only)**: on macOS a `claude_cli` verifier's sandbox sets `allow_local_binding`, so its commands may start the product's server and reach localhost, and its `network_allowlist` holds the hosts of the run's own seat URLs (the mac mini's Ollama) plus any named with `--verifier-allow-host`, each refused unless it is a LAN address (a private or link-local IP, or a `.local` name), and no other host, *because* a verifier must run a web product to try it and Rob's model server is on his LAN, while the internet stays out of reach; amends D28 (verifier-claude-sandbox)'s no-network rule; settles Q37 (verifier-local-binding)
+- **D54 (build-and-use)**: the benchmark and calibration work is parked in `research/specs/volley-benchmarks-later.md`: steps 14 to 21, 35 to 37 and 43 to 45, their ranges and stage 2. Stage 0 is closed on the 97 sonnet results it had. The plan builds the full run and its three callers to be used on real work, with the real-use ledger (step 41) right after the full run. D9, D10, D11, D15, D17, D21, D25, D32, D34, D35, D36, D45 and D48 to D52 are parked with it, and the default flip (D29 (verify-opt-in)) and the version (D24 (version-at-last-stop)) are Rob's call from real use and the ledger, *because* a day of headless stage 0 stopped halfway on a guard that tripped on a warning, and Rob needs a volley that does real work before more measurement; Rob, 2026-11-24; amends D52 (stage0-trim), D24 and D29
 
 ## Constraints
 
@@ -247,49 +245,6 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - like: `../gauntlet/driver/lib/vt_replay.mjs`
     - proof: `cd ../gauntlet/driver && node --test test/s0_run.test.mjs` passes; on the stub, each task's contract is written once and reused, each subject-by-arm pair gets one result file, a second launch skips finished pairs, a STOP file ends the run between pairs, the arms and caps are those of D35 (stage0-budget), and the report counts confirmed fails on known-bad and on known-good builds per arm and draws a fixed-seed sample of 40 results into a label sheet
     - model: opus (resumable process control)
-14. [ ] docs(research): stage 0's calibration result and label sheet
-    - seam: `research/v4-stage0-finding.md`, `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - proof: `node ../gauntlet/driver/cli.mjs s0 report --check` passes; over the run Rob launched (D36 (rob-launches-long-runs)), every stage 0 pair has a result or a recorded hold, and the finding states per arm the known-good count, the confirmed-fail rate on known-bad builds, the rate on known-good builds, the cost per verify pass, 30 transcripts sorted into failure kinds, and where the 40-row label sheet is, and splits each known-bad miss into contract coverage and covered-item accuracy per arm (D51 (miss-split))
-    - model: opus (reading 30 transcripts into failure kinds)
-15. [ ] feat(driver): the experiment plan, arms by tasks by runs
-    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - gauntlet: `driver/lib/xr_config.mjs`, `driver/lib/xr_plan.mjs`, `driver/experiment.config.json`, `driver/test/xr_plan.test.mjs`
-    - like: `../gauntlet/driver/lib/vt_replay.mjs`
-    - proof: `cd ../gauntlet/driver && node --test test/xr_plan.test.mjs` passes; a config of sources, tasks, arms and runs expands to one task-run per combination with a stable id, a development split is kept apart from the scored tasks by a fixed seed, and a stage with no budget or no stop rule is refused
-    - model: sonnet (a plan expander, specified by the proof)
-16. [ ] feat(driver): arms one and two, a single builder and a retry
-    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - gauntlet: `driver/lib/xr_arms.mjs`, `driver/support/stub_volley.mjs`, `driver/test/xr_arms.test.mjs`
-    - like: `../gauntlet/driver/lib/vt_run.mjs`
-    - proof: `cd ../gauntlet/driver && node --test test/xr_arms.test.mjs` passes; arm one is `volley run --critic none` with one iteration, arm two is the same with iterations up to the arm's cap, both carry the same limits, and arm two's cap is D32 (equal-sessions)
-    - model: sonnet (argv construction on a stub)
-17. [ ] feat(driver): the runner, one task-run in a fresh container
-    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - gauntlet: `driver/lib/xr_run.mjs`, `driver/lib/xr_container.mjs`, `driver/cli.mjs`, `driver/support/stub_docker.mjs`, `driver/test/xr_run.test.mjs`, `driver/README.md`
-    - like: `../gauntlet/driver/lib/vt_replay.mjs`, `../gauntlet/driver/lib/vt_run.mjs`
-    - proof: `cd ../gauntlet/driver && node --test test/xr_run.test.mjs` passes; on stubs, each task-run starts its own container and removes it, runs go one at a time, a relaunch skips finished task-runs and retries an errored one at most twice, a wall cap kills and records a run, a STOP file or a reached cap ends the stage between runs, and the container is started with a network that reaches only the model endpoints the stage config names unless the source is marked as needing open network (D45 (no-answer-leaks))
-    - model: opus (containers and unattended process control)
-18. [ ] feat(driver): the Terminal-Bench 2 adapter through Harbor
-    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - gauntlet: `driver/lib/bench.mjs`, `driver/lib/bench_tb2.mjs`, `driver/support/stub_harbor.mjs`, `driver/test/bench_tb2.test.mjs`, `driver/README.md`
-    - proof: `cd ../gauntlet/driver && node --test test/bench_tb2.test.mjs` passes; an adapter lists tasks, gives a task's goal and seed workspace, the seed holding one commit, no remotes and no reflog (D45 (no-answer-leaks)), and grades a finished workspace with the task's own tests to pass or fail; the README records what `harbor run --help` and Harbor's agent docs say about running an agent that is not built in, read before any adapter code
-    - model: opus (an interface nobody has confirmed yet)
-19. [ ] feat(driver): SWE-rebench and NL2Repo-Bench adapters
-    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - gauntlet: `driver/lib/bench_swe_rebench.mjs`, `driver/lib/bench_nl2repo.mjs`, `driver/test/bench_sources.test.mjs`, `driver/README.md`
-    - like: `../gauntlet/driver/lib/bench_tb2.mjs`
-    - proof: `cd ../gauntlet/driver && node --test test/bench_sources.test.mjs` passes; each source either meets the adapter interface on a stub, one-commit seed included (D45 (no-answer-leaks)), or is recorded in the README as not runnable with the reason (no run-your-own-agent path, a licence, image size), which counts as that source's stage 1 result
-    - model: opus (two unknown harnesses)
-20. [ ] feat(driver): paired analysis with a bootstrap interval
-    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - gauntlet: `driver/lib/xr_analyze.mjs`, `driver/cli.mjs`, `driver/test/xr_analyze.test.mjs`
-    - like: `../gauntlet/driver/lib/analyze.mjs`
-    - proof: `cd ../gauntlet/driver && node --test test/xr_analyze.test.mjs` passes; per-task means and the difference between two arms come with a seeded bootstrap 95% interval over tasks, an interval spanning zero prints "inconclusive", the false-pass rate is satisfied verdicts the grader fails over all satisfied verdicts, cost per task prints beside both, the first-green hidden pass rate prints per arm where a result carries it (D46 (first-green-hidden)), fixed failures print by source over arm-three results (D47 (failure-source)), and fewer than 50 task pairs prints no decision line
-    - model: opus (statistics that have to be right)
-21. [ ] docs(research): stage 1's trial of three sources and the pick table
-    - seam: `research/v4-stage1-finding.md`, `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - proof: `node ../gauntlet/driver/cli.mjs xr report --stage 1 --check` passes; over the nights Rob launched on the mac mini (D36 (rob-launches-long-runs)), every stage 1 task-run (3 sources, 5 tasks each, a local builder, arms one and two) has a result or a recorded hold, and the finding gives per source the minutes per task-run, the setup failures and the single-builder pass rate, beside the pick rule
-    - model: sonnet (tabulating a finished run)
 22. [ ] feat(tester): one test per contract item, from the contract and seed
     - seam: `src/tester/run.ts`, `src/tester/prompt.ts`, `src/tester/tools.ts`, `src/tester/presets/tester.md`, `src/tester/schema.ts`, `src/config.ts`, `src/types.ts`, `test/unit/tester_prompt.test.ts`, `test/integration/red_first.test.ts`
     - proof: `pnpm exec vitest run test/unit/tester_prompt.test.ts test/integration/red_first.test.ts test/integration/tester_seat.test.ts` passes; under `--verify always` the tester's prompt holds the contract and no builder output, each test it returns names one item and how to run it, an item it can't test is listed as untested, and with the flag off today's tester is unchanged
@@ -347,21 +302,6 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/cli.ts`, `src/config.ts`, `src/flow.ts`, `src/phases.ts`, `src/loop_state.ts`, `src/critic/run.ts`, `src/claude_cli_permissions.ts`, `keyframes.md`, `README.md`, `CHANGELOG.md`, `test/integration/tester_seat.test.ts`, `test/integration/critic_prefilter.test.ts`
     - proof: `pnpm check` passes; per D22 (retire-tester-prefilter), both flags are refused naming what replaced them, the ladders and `--lean-seats` behave as before, and the keyframes held-by lines that named the removed tests point at tests that exist, shown as a diff for approval
     - model: opus (removal across the flow and keyframes held-by lines)
-35. [ ] feat(driver): arm three, the full run
-    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - gauntlet: `driver/lib/xr_arms.mjs`, `driver/support/stub_volley.mjs`, `driver/test/xr_arms.test.mjs`
-    - proof: `cd ../gauntlet/driver && node --test test/xr_arms.test.mjs` passes; arm three is `volley run --verify always` with the seat models the config names and the same limits as arms one and two, and its result file records the verdict status beside the grader's pass or fail, with the first-green hidden count (D46 (first-green-hidden)) and each confirmed failure's source (D47 (failure-source))
-    - model: sonnet (argv construction on a stub)
-36. [ ] feat(driver): a hard dollar cap for a stage
-    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - gauntlet: `driver/lib/xr_budget.mjs`, `driver/lib/xr_run.mjs`, `driver/test/xr_budget.test.mjs`, `driver/README.md`
-    - like: `../gauntlet/driver/lib/meter.mjs`
-    - proof: `cd ../gauntlet/driver && node --test test/xr_budget.test.mjs` passes; the stage's spend is the sum of every task-run's reported cost, a task-run starts only if the cap less the spend covers one run's `--max-cost-usd`, a stage with an OpenRouter seat and no cap is refused, and a reached cap writes STOP
-    - model: opus (the guard on real money)
-37. [ ] docs(research): cost per verify pass and the stage 2 budget sheet
-    - seam: `research/v4-stage2-budget.md`
-    - proof: `grep -q '^| Estimated stage 2 cost' research/v4-stage2-budget.md` passes; the sheet gives, per seat model that passed stage 0, the cost of one contract, test, verify and review pass from the runs on record, and from those the cost of 540 task-runs, for Rob to set the cap against
-    - model: sonnet (arithmetic from archived runs)
 38. [ ] feat(protocol): runciter criteria in as items, the verdict out
     - seam: `src/protocol/runciter_run.ts`, `src/protocol/serve.ts`, `README.md`, `test/unit/protocol.test.ts`, `test/integration/protocol_cli.test.ts`, `test/fixtures/runciter_run_input.json`
     - proof: `pnpm exec vitest run test/unit/protocol.test.ts test/integration/protocol_cli.test.ts` passes; under `--verify always` each line of `task.criteria` becomes a caller item, `RunOutput.data` carries the verdict and its evidence, each new status maps to one of runciter's fail reasons, and without the flag the output is byte-for-byte today's
@@ -382,23 +322,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `README.md`, `CHANGELOG.md`, `package.json`
     - proof: `pnpm check` passes; the README's opening says what volley is after keyframes' new Intent, How it works covers the six parts, the four statuses and `volley verify`, each of the three callers has its section, the limits are stated, and the CHANGELOG says what changed and why; the version is left for D24 (version-at-last-stop)
     - model: opus (truthful docs, limits included)
-43. [ ] feat(driver): a calibrated checkride gate for a benchmark task
-    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - gauntlet: `driver/lib/bench_gate.mjs`, `driver/test/bench_gate.test.mjs`, `driver/README.md`
-    - like: `../gauntlet/driver/lib/s0_subjects.mjs`
-    - proof: `cd ../gauntlet/driver && node --test test/bench_gate.test.mjs` passes; for a task, a `checkride.config.json` is written from checkride's language pack, the repo's own pinned tools and its existing test command, with no `struct`, `dead` or `dupes` and none of the task's hidden tests, accepted only when the seed and the developers' fix are both green under it apart from the hidden tests, and a task whose config fails is listed as dropped with the reason (D49 (fair-gate))
-    - model: opus (a gate that must not decide the result)
-44. [ ] feat(driver): stage 0's real-repo subjects from SWE-rebench
-    - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - gauntlet: `driver/lib/s0_rebench.mjs`, `driver/stage0.config.json`, `driver/test/s0_rebench.test.mjs`, `driver/README.md`
-    - like: `../gauntlet/driver/lib/s0_subjects.mjs`
-    - proof: `cd ../gauntlet/driver && node --test test/s0_rebench.test.mjs` passes; on a stub dataset, a task's developers' fix and its agent patches from the published trajectories become stage 0 subjects with a one-commit seed (D45 (no-answer-leaks)), the issue as the goal and step 43's calibrated gate, each known-bad when a hidden test fails, known-good when every hidden test and the full developer suite pass, and held otherwise (D48 (real-repo-bank)); a fixed seed draws the tasks, and nothing of the hidden tests is in a subject's directory (keyframes C12)
-    - model: opus (real repos, real labels, no answer in reach)
-45. [ ] docs(research): stage 0's real-repo result
-    - seam: `research/v4-stage0-finding.md`, `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
-    - proof: `node ../gauntlet/driver/cli.mjs s0 report --check` passes; over the real-repo run Rob launched (D36 (rob-launches-long-runs)), every pair has a result or a recorded hold, and the finding adds per arm the known-good count, the confirmed-fail rate on known-bad and on known-good builds, contract coverage and covered-item accuracy (D51 (miss-split)), and where its own 40-row label sheet is
-    - model: opus (reading real-repo transcripts into failure kinds)
-46. [ ] feat(driver): stage 0 pairs held by a ruling
+46. [x] feat(driver): stage 0 pairs held by a ruling
     - seam: `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md`
     - gauntlet: `driver/lib/s0_run.mjs`, `driver/lib/s0_report.mjs`, `driver/stage0.config.json`, `driver/test/s0_run.test.mjs`
     - like: `../gauntlet/driver/lib/s0_run.mjs`
@@ -412,43 +336,32 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 
 ## Build order
 
-46, 14, 15, 16, 17, 18, 19, 43, 44, 47, 20, 21, 45, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42
+47, 22, 23, 24, 25, 26, 27, 41, 28, 29, 30, 31, 32, 33, 34, 38, 39, 40, 42
 
 ## Build ranges
 
-Drive it as nine runs. The spec's five ranges are cut where a call falls inside one: range 1 is the keyframes diff, ranges 2 and 3 are the spec's range 1, ranges 4 and 5 its range 2, ranges 6 and 7 its range 3, range 8 its range 4 and range 9 its range 5. Ranges 4 and 5 are all in the gauntlet and need only step 4 from range 2, so `/plumbbob:run 4` can go before range 2 finishes.
+Re-cut on 2026-11-24 by D54 (build-and-use): ranges 3, 4, 5 and 11 held only parked steps and are gone, and their text is in `research/specs/volley-benchmarks-later.md`. As first cut: the spec's five ranges are cut where a call falls inside one: range 1 is the keyframes diff, ranges 2 and 3 are the spec's range 1, ranges 4 and 5 its range 2, ranges 6 and 7 its range 3, range 8 its range 4 and range 9 its range 5. Ranges 4 and 5 are all in the gauntlet and need only step 4 from range 2, so `/plumbbob:run 4` can go before range 2 finishes.
 
 1. `/plumbbob:build 1`, **stop:** at step 1's pause, approve the keyframes.md wording (the Intent, P4, C1, C2, C4, C12) before anything is built on it
    - model: opus
 2. `/plumbbob:build 2-13`, **stop:** launch stage 0 from the gauntlet under D35 (stage0-budget) and let it finish; the run spends the subscription and takes about a day, so it is Rob's to start
    - model: fable
    - note: the spec's range 1, less its result. Steps 12 and 13 commit in the gauntlet
-3. `/plumbbob:build 14`, **stop:** at step 14's pause, label the 40 stage 0 results real or not, then apply the stop rule: if confirmed failures aren't mostly real, or known-bad builds mostly pass, or known-good builds draw confirmed failures, stop and rethink before ranges 6 to 9
-   - model: opus
-   - note: these builds are Claude-made and Claude-graded, so the result shows only that the mechanism runs
-4. `/plumbbob:build 15-19,43-44,47,20`, **stop:** launch stage 1 on the mac mini, two or three nights with a local builder and no Claude spend, and the real-repo stage 0 run (D48 (real-repo-bank))
-   - model: opus
-   - note: the spec's range 2, all in the gauntlet. Before each night check `ollama ps` for another tenant's lease, and keep qwen3.6 out of any seat that returns a schema
-5. `/plumbbob:build 21`, **stop:** at step 21's pause, pick the task source from stage 1's table: the one where a single builder lands between 30% and 70% with the lowest wall-clock; if none does, change the builder model before the source
-   - model: sonnet
-6. `/plumbbob:build 22-24`, **stop:** run the spike D30 (second-user-shell) and D42 (host-builder-sandboxed) wait on and rule on both, since step 25 can't be built until hidden tests have a place neither a contained nor a host builder can read
+6. `/plumbbob:build 47,22-24`, **stop:** run the spike D30 (second-user-shell) and D42 (host-builder-sandboxed) wait on and rule on both, since step 25 can't be built until hidden tests have a place neither a contained nor a host builder can read
    - model: fable
-   - note: the first half of the spec's range 3
+   - note: the first half of the spec's range 3; step 47 joined it from range 4 on 2026-11-24, since a verifier must reach localhost to try a web product
 7. `/plumbbob:build 25-26`, **stop:** run red-first tests on one real task and read what was rejected, locked and hidden, before the full run is built on it
    - model: opus
    - note: the spec names no stop after its range 3; this one is a review, and it can be merged into range 8 if Rob would rather
-8. `/plumbbob:build 27-37`, **stop:** set stage 2's budget from the sheet (D21 (cap-at-budget-stop)) before it runs; launching stage 2 is Rob's
+8. `/plumbbob:build 27,41,28-34`, **stop:** run `volley run --verify always` on a real task of Rob's, read the verdict and its evidence, and mark the run in the ledger before the three callers are built on it
    - model: fable
-   - note: the spec's range 4. Steps 35 and 36 commit in the gauntlet
-9. `/plumbbob:build 38-42`, **stop:** review the three inputs and the ledger on one real run each, then rule on the version (D24 (version-at-last-stop)), the merge and the release
+   - note: the spec's range 4, re-cut 2026-11-24 by D54 (build-and-use): the stage 2 steps are parked and the ledger comes right after the full run
+9. `/plumbbob:build 38-40,42`, **stop:** review the three inputs and the ledger on one real run each, then rule on the version (D24 (version-at-last-stop)), the merge and the release
    - model: opus
    - note: the spec's range 5. Stage 4 starts here and has no end date
 10. `/plumbbob:build 46-46`, **stop:** relaunch stage 0's sonnet arm on the V2 bank and the 51 mutants under D52 (stage0-trim) and let it finish; it spends the subscription, so it is Rob's to start
    - model: sonnet
    - note: added 2026-11-23 at range 2's stop; it runs before range 3
-11. `/plumbbob:build 45`, **stop:** at step 45's pause, label its 40 real-repo results real or not, then apply range 3's stop rule to the real-repo builds before ranges 6 to 9
-   - model: opus
-   - note: added 2026-11-23 at range 2's stop; it runs after range 5
 
 ## Open questions
 
