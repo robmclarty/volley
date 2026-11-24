@@ -23,6 +23,7 @@ import { EMPTY_USAGE } from './cost.js';
 import { shown } from './render/format.js';
 import { config_error } from './types.js';
 import type {
+  AcceptedTest,
   BuilderPermissionMode,
   BuilderProvider,
   CheckArtifact,
@@ -32,6 +33,7 @@ import type {
   EffortRung,
   LoopState,
   PhaseRecord,
+  RejectedTest,
   ResolvedConfig,
   RunResult,
   RunStatus,
@@ -46,6 +48,7 @@ import {
   RUN_ID_PATTERN,
   run_state_dir,
   state_path,
+  write_atomic,
 } from './workspace.js';
 import type { StateLocation } from './workspace.js';
 
@@ -193,6 +196,64 @@ export function archive_tester_files(
     }
   }
   return kept;
+}
+
+/** Where a run's red-first tests are recorded, under its state directory. */
+const TESTS_DIR = 'tests';
+
+/** The record of the seed check, as a path from the run's state directory. */
+export const SEED_CHECK_FILE = join(TESTS_DIR, 'seed_check.json');
+
+/** A checked test as the record lists it: everything but its files' bodies,
+ * which a reader finds in the build root (accepted) or beside the record
+ * (rejected). */
+function test_entry<T extends { files: ReadonlyArray<{ path: string }> }>(test: T): Omit<T, 'files'> & { files: string[] } {
+  return { ...test, files: test.files.map((file) => file.path) };
+}
+
+/**
+ * Record what the seed check made of the red-first tester's tests, in the
+ * run's state directory: `tests/seed_check.json` lists every accepted test
+ * (with whether it was seen to fail), every rejected one with its reason, and
+ * every untested item, each test with its command and how its run on the seed
+ * ended. A rejected test's files never reach the workspace, so each is kept
+ * here as written, at `tests/rejected/<item>/<its path>.archived`, the suffix
+ * keeping it inert as it does a tester's file in an iteration's archive. The
+ * record is written by rename, since a resume reads it back. Returns
+ * `SEED_CHECK_FILE`.
+ */
+export function archive_seed_check(
+  config: ResolvedConfig,
+  checked: {
+    accepted: ReadonlyArray<AcceptedTest>;
+    rejected: ReadonlyArray<RejectedTest>;
+    untested: ReadonlyArray<{ item: string; reason: string }>;
+  },
+): string {
+  const run_dir = run_state_dir(config);
+  mkdirSync(join(run_dir, TESTS_DIR), { recursive: true });
+  for (const test of checked.rejected) {
+    const target = join(run_dir, TESTS_DIR, 'rejected', test.item);
+    for (const file of test.files) {
+      const destination = join(target, `${file.path}${ARCHIVED_SUFFIX}`);
+      if (relative(target, destination).startsWith('..')) continue;
+      mkdirSync(dirname(destination), { recursive: true });
+      write_atomic(destination, file.content);
+    }
+  }
+  write_atomic(
+    join(run_dir, SEED_CHECK_FILE),
+    `${JSON.stringify(
+      {
+        accepted: checked.accepted.map(test_entry),
+        rejected: checked.rejected.map(test_entry),
+        untested: checked.untested,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  return SEED_CHECK_FILE;
 }
 
 /** Archive one completed iteration: verdict files, check artifacts, the
@@ -802,6 +863,8 @@ export function load_resume_state(
     iteration_cost_usd: 0,
     halt: null,
     cost_warned: false,
+    // No resumed run has red-first tests to read back yet.
+    red_first: null,
   };
 
   return {

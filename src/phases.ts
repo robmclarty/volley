@@ -17,18 +17,19 @@ import { run_checkride } from './check/checkride.js';
 import { CHECK_REJECTED, rejected_check, run_command_check, skipped_check } from './check/command.js';
 import { builder_rungs } from './config.js';
 import { run_critic } from './critic/run.js';
-import { cost_cap_hit } from './cost.js';
+import { accumulate, cost_cap_hit } from './cost.js';
 import { command_env } from './engine.js';
 import type { CriticStep } from './critic/run.js';
 import { archive_holdout_log, score_build } from './holdout.js';
-import { archive_iteration, archive_tester_files, run_result_from_state } from './iteration.js';
+import { archive_iteration, archive_seed_check, archive_tester_files, run_result_from_state } from './iteration.js';
 import { climb_reason, critic_off, rung_for_build, tester_opened, tester_proof_of } from './loop_state.js';
 import type { Renderer } from './render/renderer.js';
 import { write_run_summary } from './summary.js';
-import { run_tester } from './tester/run.js';
-import type { TesterStep } from './tester/run.js';
+import { run_red_first_tester, run_tester, tester_model } from './tester/run.js';
+import type { RedFirstDeps, TesterStep } from './tester/run.js';
+import { check_on_seed, place_tests } from './tester/seed_check.js';
 import { error_kind, phase_error } from './types.js';
-import type { ChangeSet, CheckResult, LoopState, ResolvedConfig, Verdict } from './types.js';
+import type { ChangeSet, CheckResult, ContractItem, LoopState, ResolvedConfig, Verdict } from './types.js';
 import { git_checkpoint, run_state_dir, state_root_within } from './workspace.js';
 import { build_root, linked_modules, linked_modules_env } from './worktree.js';
 
@@ -400,6 +401,87 @@ export async function red_check_phase(
 export function skip_red_phase(deps: PhaseDeps, s: LoopState): LoopState {
   deps.renderer.warn('cost cap crossed during the tester; skipping the check, the build and the critic');
   return { ...s, tester_check: skipped_check('cost_cap') };
+}
+
+/** The red-first tester's seat: how to get an engine for a session in its
+ * copy of the seed, as `run_red_first_tester` takes it. */
+export type RedFirstSeat = Pick<RedFirstDeps, 'engine_for'>;
+
+/** `tests`: under `--verify always`, before the first build, the red-first
+ * tester writes one test per contract item in a throwaway copy of the build
+ * root, which is still the seed. The harness then runs each test alone on a
+ * copy of the seed, with no model call and the check's environment: one that
+ * passes there on a scenario item, or can't run, is rejected and kept in the
+ * run's archive with the reason, and never reaches the workspace. The
+ * accepted ones are written into the build root, recorded by hash as a
+ * tester's files are, so a build that leaves them alone edited no gate, and
+ * under `--git` checkpointed. It opens no iteration: the session's spend
+ * joins the run's totals, and its record is kept with the tests. */
+export async function red_first_phase(
+  deps: PhaseDeps,
+  seat: RedFirstSeat,
+  items: readonly ContractItem[],
+  s: LoopState,
+  ctx: RunContext,
+): Promise<LoopState> {
+  const { config, renderer } = deps;
+  renderer.phase_start(s.iteration, 'tester');
+  const root = resolve(build_root(config.workspace, config.worktree));
+  const copy = {
+    seed_root: root,
+    linked_modules: linked_modules(config.workspace, config.worktree),
+    keep_out: [config.workspace, run_state_dir(config)],
+  };
+  let wrote: Awaited<ReturnType<typeof run_red_first_tester>>;
+  try {
+    wrote = await run_red_first_tester(
+      { ...copy, config, engine_for: seat.engine_for, on_chunk: renderer.tester_chunk },
+      { items },
+      ctx,
+    );
+  } catch (err) {
+    throw phase_error('tester', s.iteration, err);
+  }
+  if (!wrote.ok) throw phase_error('tester', s.iteration, new Error(wrote.reason));
+  const { plan, notes, result } = wrote.value;
+  const folded = accumulate(s, 'tester', result, tester_model(config));
+  const record = folded.tester;
+  if (record === null) throw phase_error('tester', s.iteration, new Error("the tester's session left no record"));
+  renderer.phase_end(s.iteration, 'tester', true);
+  renderer.cost_line(s.iteration, 'tester', record.cost_usd, folded.total_cost_usd);
+  if (folded.cost_warned && !s.cost_warned) {
+    renderer.warn('cost unavailable for this phase; recording null (run totals sum what is known)');
+  }
+  notes.forEach((note) => renderer.warn(`tester: ${note.subject} ${note.reason}`));
+
+  const checked = await check_on_seed(plan.tests, { ...copy, env: check_env(deps), abort: ctx.abort });
+  checked.rejected.forEach((test) => renderer.warn(`tester: the test for ${test.item} was rejected: ${test.reason}`));
+  const guards = checked.accepted.filter((test) => !test.seen_to_fail).map((test) => test.item);
+  const archive = archive_seed_check(config, { ...checked, untested: plan.untested });
+  renderer.info(
+    `tests: ${String(checked.accepted.length)} accepted, ${String(checked.rejected.length)} rejected, ` +
+      `${String(plan.untested.length)} item(s) untested` +
+      (guards.length > 0 ? `; never seen to fail, kept as a guard: ${guards.join(', ')}` : ''),
+  );
+
+  const before = snapshot_changes(change_options(deps, root));
+  try {
+    place_tests(root, checked.accepted);
+  } catch (err) {
+    throw phase_error('tester', s.iteration, err);
+  }
+  const written = tester_written(change_options(deps, root), before);
+  if (config.git_checkpoints) {
+    git_checkpoint(root, 'volley: red-first tests', state_root_within(root, config.state_dir));
+  }
+  return {
+    ...folded,
+    // An iteration's field, and this session opened none: left as it was, so
+    // the first build opens round 1 itself.
+    tester: s.tester,
+    tester_hashes: { ...s.tester_hashes, ...written.hashes },
+    red_first: { tester: record, accepted: checked.accepted, rejected: checked.rejected, untested: plan.untested, archive },
+  };
 }
 
 /** `build`: one builder session at the build's rung edits the build root, then

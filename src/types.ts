@@ -662,6 +662,52 @@ export type LoopState = {
   iteration_cost_usd: number;
   halt: HaltReason;
   cost_warned: boolean;
+  /** The run's red-first tests, once the seed check has run; null before it,
+   * and on every run without `--verify always`. Kept for the whole run. */
+  red_first: RedFirstRecord | null;
+};
+
+/** How one test's command ended on a copy of the seed
+ * (`src/tester/seed_check.ts`): it exited, with the tail of what it printed;
+ * it ran past its time; it couldn't start; or no copy could be made for it. */
+export type SeedRun =
+  | { kind: 'exited'; exit_code: number | null; output: string; duration_ms: number }
+  | { kind: 'timed_out'; duration_ms: number }
+  | { kind: 'not_started'; error: string; duration_ms: number }
+  | { kind: 'no_copy'; reason: string };
+
+/** One of the red-first tester's tests after its run on the seed: the
+ * contract item it is for, its files as written, the command that runs it,
+ * what it checks in the tester's words, and how that run ended. */
+export type SeedCheckedTest = {
+  item: string;
+  files: Array<{ path: string; content: string }>;
+  command: string;
+  checks: string;
+  seed: SeedRun;
+};
+
+/** A test the seed check kept. `seen_to_fail` is false only for a constraint
+ * (C) item's test that passed on the seed: a guard, kept though it was never
+ * seen to fail. */
+export type AcceptedTest = SeedCheckedTest & { seen_to_fail: boolean };
+
+/** A test the seed check rejected, and why. `nothing_new`: a scenario (S)
+ * item's test that already passes on the seed. `unrunnable`: its command
+ * never tried the item. */
+export type RejectedTest = SeedCheckedTest & { rejected: 'nothing_new' | 'unrunnable'; reason: string };
+
+/** The red-first tests of a run under `--verify always`, as the harness
+ * holds them once the seed check is done: the tester's session, the tests it
+ * accepted (whose files are in the build root), the ones it rejected, the
+ * items the tester left untested, and where the record of all three is, as a
+ * path from the run's state directory. */
+export type RedFirstRecord = {
+  tester: PhaseRecord;
+  accepted: AcceptedTest[];
+  rejected: RejectedTest[];
+  untested: Array<{ item: string; reason: string }>;
+  archive: string;
 };
 
 export type RunInput = {

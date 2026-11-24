@@ -245,7 +245,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - like: `../gauntlet/driver/lib/vt_replay.mjs`
     - proof: `cd ../gauntlet/driver && node --test test/s0_run.test.mjs` passes; on the stub, each task's contract is written once and reused, each subject-by-arm pair gets one result file, a second launch skips finished pairs, a STOP file ends the run between pairs, the arms and caps are those of D35 (stage0-budget), and the report counts confirmed fails on known-bad and on known-good builds per arm and draws a fixed-seed sample of 40 results into a label sheet
     - model: opus (resumable process control)
-22. [ ] feat(tester): one test per contract item, from the contract and seed
+22. [x] feat(tester): one test per contract item, from the contract and seed
     - seam: `src/tester/run.ts`, `src/tester/prompt.ts`, `src/tester/tools.ts`, `src/tester/presets/tester.md`, `src/tester/schema.ts`, `src/config.ts`, `src/types.ts`, `test/unit/tester_prompt.test.ts`, `test/integration/red_first.test.ts`
     - proof: `pnpm exec vitest run test/unit/tester_prompt.test.ts test/integration/red_first.test.ts test/integration/tester_seat.test.ts` passes; under `--verify always` the tester's prompt holds the contract and no builder output, each test it returns names one item and how to run it, an item it can't test is listed as untested, and with the flag off today's tester is unchanged
     - model: fable (the tester that pinned a defect in place is what this replaces)

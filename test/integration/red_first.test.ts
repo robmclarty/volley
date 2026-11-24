@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run, step } from 'fascicle';
@@ -8,6 +9,9 @@ import { settings_args, TESTER_DISALLOWED_TOOLS } from '../../src/claude_cli_per
 import { resolve_config } from '../../src/config.js';
 import { parse_items } from '../../src/contract/index.js';
 import { with_seed_checkout } from '../../src/contract/run.js';
+import { red_first_step } from '../../src/flow.js';
+import { SEED_CHECK_FILE } from '../../src/iteration.js';
+import { initial_state } from '../../src/loop_state.js';
 import { resolve_red_first_prompt, resolve_tester_prompt } from '../../src/tester/prompt.js';
 import {
   make_tester_step,
@@ -16,9 +20,11 @@ import {
   tests_schema,
 } from '../../src/tester/run.js';
 import type { RedFirstOutcome, TestsOutput } from '../../src/tester/run.js';
-import type { TesterResult } from '../../src/tester/schema.js';
-import type { ContractItem, ResolvedConfig } from '../../src/types.js';
-import { temp_git_workspace, temp_workspace, test_config } from '../helpers/harness.js';
+import type { ItemTest, TesterResult } from '../../src/tester/schema.js';
+import { check_on_seed, place_tests } from '../../src/tester/seed_check.js';
+import type { ContractItem, LoopState, ResolvedConfig } from '../../src/types.js';
+import { run_state_dir } from '../../src/workspace.js';
+import { silent_renderer, temp_git_workspace, temp_workspace, test_config } from '../helpers/harness.js';
 import { mock_engine, prompt_text } from '../helpers/mock_engine.js';
 import type { MockEngine, MockReply } from '../helpers/mock_engine.js';
 
@@ -495,6 +501,305 @@ describe('the red-first tester under --verify always', () => {
       expect(missing.outcome.ok ? '' : missing.outcome.reason).toContain("the tester's copy was refused: ");
       expect(missing.engine.calls).toHaveLength(0);
     } finally {
+      cleanup();
+    }
+  });
+});
+
+/** A test as the tester's session hands it over: one file, and a command. */
+function item_test(item: string, path: string, command: string, content = `${item}\n`): ItemTest {
+  return { item, files: [{ path, content }], command, checks: `checks ${item}` };
+}
+
+describe('the seed check', () => {
+  const env = { PATH: process.env['PATH'] ?? '' };
+
+  function options(seed_root: string, timeout_ms?: number) {
+    return {
+      seed_root,
+      linked_modules: null,
+      keep_out: [],
+      env,
+      abort: new AbortController().signal,
+      ...(timeout_ms !== undefined ? { timeout_ms } : {}),
+    };
+  }
+
+  it('rejects a scenario test that passes on the seed, and keeps a constraint test that does as a guard', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      write(workspace, 'cli.js', 'console.log("ledger");\n');
+      const checked = await check_on_seed(
+        [
+          item_test('S1', 'test/balance.test.sh', 'grep -q balance cli.js'),
+          item_test('S2', 'test/ledger.test.sh', 'grep -q ledger cli.js'),
+          item_test('C1', 'test/runs.test.sh', 'node cli.js'),
+          item_test('C2', 'test/quiet.test.sh', 'test -z "$(node cli.js)"'),
+        ],
+        options(workspace),
+      );
+      expect(checked.accepted.map((test) => [test.item, test.seen_to_fail])).toEqual([
+        ['S1', true],
+        // A guard: kept, and marked as never seen to fail.
+        ['C1', false],
+        // A constraint's test that fails on the seed is red first like any other.
+        ['C2', true],
+      ]);
+      expect(checked.rejected).toEqual([
+        {
+          ...item_test('S2', 'test/ledger.test.sh', 'grep -q ledger cli.js'),
+          rejected: 'nothing_new',
+          reason: 'it passes on the seed, before any build, so it tests nothing new',
+          seed: { kind: 'exited', exit_code: 0, output: '', duration_ms: expect.any(Number) as number },
+        },
+      ]);
+      expect(checked.accepted[0]?.seed).toMatchObject({ kind: 'exited', exit_code: 1 });
+      expect(checked.accepted[1]?.seed).toMatchObject({ kind: 'exited', exit_code: 0, output: 'ledger\n' });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('rejects as unrunnable a test whose command errors before it runs', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      write(workspace, 'cli.js', 'x');
+      const checked = await check_on_seed(
+        [
+          item_test('S1', 'test/a.test.sh', 'no-such-runner-xyz test/a.test.sh'),
+          item_test('S2', 'test/b.test.sh', './test/b.test.sh'),
+          item_test('S3', 'test/c.test.sh', 'sleep 30'),
+          // The seed's own file is not a test's to write.
+          item_test('C1', 'cli.js', 'true'),
+        ],
+        options(workspace, 300),
+      );
+      expect(checked.accepted).toEqual([]);
+      expect(checked.rejected.map((test) => [test.item, test.rejected, test.reason])).toEqual([
+        ['S1', 'unrunnable', 'its command exited 127 on the seed: no such command'],
+        ['S2', 'unrunnable', 'its command exited 126 on the seed: the shell could not run it'],
+        ['S3', 'unrunnable', 'its command ran past 0.3s on the seed and was stopped'],
+        ['C1', 'unrunnable', expect.stringContaining('its files could not be written into the copy') as string],
+      ]);
+      expect(checked.rejected[2]?.seed.kind).toBe('timed_out');
+      // A seed that can't be copied tries no test, and says so for each.
+      const missing = await check_on_seed([item_test('S1', 'test/a.test.sh', 'true')], options(join(workspace, 'gone')));
+      expect(missing.rejected.map((test) => [test.rejected, test.seed.kind])).toEqual([['unrunnable', 'no_copy']]);
+      expect(missing.rejected[0]?.reason).toContain('it had no copy of the seed to run in: ');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("runs each test alone, on a copy of its own that holds no other test's files", async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      write(workspace, 'cli.js', 'x');
+      const checked = await check_on_seed(
+        [
+          // Leaves a file behind, in its copy.
+          item_test('S1', 'test/a.test.sh', 'touch left_behind.txt; test -e test/a.test.sh && exit 3'),
+          // Sees neither that file nor the first test's own.
+          item_test('C1', 'test/b.test.sh', 'test ! -e left_behind.txt && test ! -e test/a.test.sh && test -e test/b.test.sh'),
+        ],
+        options(workspace),
+      );
+      expect(checked.rejected).toEqual([]);
+      expect(checked.accepted.map((test) => test.seed)).toMatchObject([
+        { kind: 'exited', exit_code: 3 },
+        { kind: 'exited', exit_code: 0 },
+      ]);
+      // The seed took nothing: no test file, and nothing a test wrote.
+      expect(existsSync(join(workspace, 'test'))).toBe(false);
+      expect(existsSync(join(workspace, 'left_behind.txt'))).toBe(false);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('places a test only where nothing else is, and refuses a file with other content by name', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const tests = [item_test('S1', 'test/a.test.sh', 'true', 'A'), item_test('S2', 'test/deep/b.test.sh', 'true', 'B')];
+      expect(place_tests(workspace, tests)).toEqual(['test/a.test.sh', 'test/deep/b.test.sh']);
+      expect(readFileSync(join(workspace, 'test/deep/b.test.sh'), 'utf8')).toBe('B');
+      // Placed again, nothing changes.
+      expect(place_tests(workspace, tests)).toEqual(['test/a.test.sh', 'test/deep/b.test.sh']);
+      write(workspace, 'test/c.test.sh', 'SOMEONE ELSE');
+      expect(() => place_tests(workspace, [item_test('S3', 'test/c.test.sh', 'true', 'C')])).toThrow(
+        "the test for S3 can't be placed: test/c.test.sh is already in the build root with other content",
+      );
+      expect(readFileSync(join(workspace, 'test/c.test.sh'), 'utf8')).toBe('SOMEONE ELSE');
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('the red-first tests as a step of the flow', () => {
+  /** The step over `config`'s workspace, with a scripted tester. */
+  async function tests_step(
+    config: ResolvedConfig,
+    script: Script,
+    items: readonly ContractItem[] = ITEMS,
+  ): Promise<{ state: LoopState; engine: MockEngine }> {
+    let root = '';
+    let content: TestsOutput = { tests: [], untested: [] };
+    const engine = mock_engine((): MockReply => ({
+      get content() {
+        return content;
+      },
+      cost_usd: 0.05,
+      effect: async (opts) => {
+        const tools = Object.fromEntries((opts.tools ?? []).map((tool) => [tool.name, tool]));
+        content = await script({ tools, root });
+      },
+    }));
+    const flow = red_first_step({
+      config,
+      renderer: silent_renderer(),
+      baseline: git(config.workspace, ['rev-parse', 'HEAD']),
+      tester_engine: (copy_root) => {
+        root = copy_root;
+        return { engine, dispose: async () => {} };
+      },
+    });
+    const state = await run(flow, { round: initial_state(), items }, { install_signal_handlers: false });
+    return { state, engine };
+  }
+
+  /** A seeded repository: a CLI that prints "ledger", committed. */
+  function seeded(): { workspace: string; cleanup: () => void } {
+    const made = temp_git_workspace();
+    write(made.workspace, 'cli.js', 'console.log("ledger");\n');
+    git(made.workspace, ['add', '-A']);
+    git(made.workspace, ['commit', '-q', '-m', 'seed']);
+    return made;
+  }
+
+  it('archives each rejected test with its reason, and writes only the accepted ones into the workspace', async () => {
+    const { workspace, cleanup } = seeded();
+    const state_dir = mkdtempSync(join(tmpdir(), 'volley-test-state-'));
+    const key = process.env['ANTHROPIC_API_KEY'];
+    process.env['ANTHROPIC_API_KEY'] = 'sk-test-not-a-key';
+    try {
+      const config = local(workspace, { state_dir });
+      mkdirSync(run_state_dir(config), { recursive: true });
+      const { state, engine } = await tests_step(config, async ({ tools }) => {
+        const write_file = async (path: string, content: string): Promise<void> => {
+          await tools['write_file']?.execute({ path, content }, tool_ctx);
+        };
+        await write_file('test/balance.test.sh', 'RED');
+        await write_file('test/empty.test.sh', 'ALREADY GREEN');
+        await write_file('test/fixtures/empty.ledger', 'FIXTURE');
+        await write_file('test/broken.test.sh', 'CANNOT RUN');
+        await write_file('test/keys.test.sh', 'GUARD');
+        return {
+          tests: [
+            reported('S1', 'test/balance.test.sh', 'node cli.js | grep -q balance'),
+            {
+              item: 'S2',
+              files: ['test/empty.test.sh', 'test/fixtures/empty.ledger'],
+              command: 'node cli.js | grep -q ledger',
+              checks: 'checks S2',
+            },
+            reported('S3', 'test/broken.test.sh', 'no-such-runner-xyz test/broken.test.sh'),
+            // A test's command runs with no seat's key in its environment.
+            reported('C1', 'test/keys.test.sh', 'test -z "${ANTHROPIC_API_KEY:-}"'),
+          ],
+          untested: [],
+        };
+      });
+      expect(engine.calls).toHaveLength(1);
+
+      // Only the accepted tests reached the workspace.
+      expect(git(workspace, ['status', '--porcelain', '--untracked-files=all']).split('\n').toSorted()).toEqual([
+        '?? test/balance.test.sh',
+        '?? test/keys.test.sh',
+      ]);
+      expect(readFileSync(join(workspace, 'test/balance.test.sh'), 'utf8')).toBe('RED');
+
+      const tests = state.red_first;
+      if (tests === null) throw new Error('no red-first record');
+      expect(tests.accepted.map((test) => [test.item, test.seen_to_fail])).toEqual([
+        ['S1', true],
+        ['C1', false],
+      ]);
+      expect(tests.rejected.map((test) => [test.item, test.rejected])).toEqual([
+        ['S2', 'nothing_new'],
+        ['S3', 'unrunnable'],
+      ]);
+      expect(tests.untested).toEqual([]);
+      expect(tests.tester).toMatchObject({ model: 'qwen', cost_usd: 0.05 });
+
+      // Both rejections are on the record with the reason, and their files
+      // are kept beside it as written.
+      expect(tests.archive).toBe(SEED_CHECK_FILE);
+      const run_dir = run_state_dir(config);
+      const record = JSON.parse(readFileSync(join(run_dir, SEED_CHECK_FILE), 'utf8')) as {
+        accepted: Array<Record<string, unknown>>;
+        rejected: Array<Record<string, unknown>>;
+        untested: unknown[];
+      };
+      expect(record.rejected).toMatchObject([
+        {
+          item: 'S2',
+          files: ['test/empty.test.sh', 'test/fixtures/empty.ledger'],
+          command: 'node cli.js | grep -q ledger',
+          rejected: 'nothing_new',
+          reason: 'it passes on the seed, before any build, so it tests nothing new',
+          seed: { kind: 'exited', exit_code: 0 },
+        },
+        {
+          item: 'S3',
+          files: ['test/broken.test.sh'],
+          rejected: 'unrunnable',
+          reason: 'its command exited 127 on the seed: no such command',
+          seed: { kind: 'exited', exit_code: 127 },
+        },
+      ]);
+      expect(record.accepted).toMatchObject([
+        { item: 'S1', files: ['test/balance.test.sh'], seen_to_fail: true, seed: { kind: 'exited', exit_code: 1 } },
+        { item: 'C1', files: ['test/keys.test.sh'], seen_to_fail: false, seed: { kind: 'exited', exit_code: 0 } },
+      ]);
+      expect(readFileSync(join(run_dir, 'tests/rejected/S2/test/empty.test.sh.archived'), 'utf8')).toBe('ALREADY GREEN');
+      expect(readFileSync(join(run_dir, 'tests/rejected/S2/test/fixtures/empty.ledger.archived'), 'utf8')).toBe('FIXTURE');
+      expect(readFileSync(join(run_dir, 'tests/rejected/S3/test/broken.test.sh.archived'), 'utf8')).toBe('CANNOT RUN');
+      expect(existsSync(join(run_dir, 'tests/rejected/S1'))).toBe(false);
+
+      // It opened no iteration: the spend is the run's, and the first build
+      // opens round 1. The accepted files are held by hash, so a build that
+      // leaves them alone edited no gate.
+      expect(state).toMatchObject({ iteration: 0, tester: null, builds: 0, tester_cost_usd: 0.05, total_cost_usd: 0.05 });
+      expect(Object.keys(state.tester_hashes).toSorted()).toEqual(['test/balance.test.sh', 'test/keys.test.sh']);
+    } finally {
+      if (key === undefined) delete process.env['ANTHROPIC_API_KEY'];
+      else process.env['ANTHROPIC_API_KEY'] = key;
+      rmSync(state_dir, { recursive: true, force: true });
+      cleanup();
+    }
+  });
+
+  it('lists an item the tester left untested, and fails as the tester phase when the session is refused', async () => {
+    const { workspace, cleanup } = seeded();
+    const state_dir = mkdtempSync(join(tmpdir(), 'volley-test-state-'));
+    try {
+      const config = local(workspace, { state_dir });
+      mkdirSync(run_state_dir(config), { recursive: true });
+      const { state } = await tests_step(config, () => ({
+        tests: [],
+        untested: [{ item: 'S3', reason: 'No command decides whether prose reads clearly.' }],
+      }));
+      expect(state.red_first?.accepted).toEqual([]);
+      expect(state.red_first?.untested.map((entry) => entry.item)).toEqual(['S1', 'S2', 'S3', 'C1']);
+      expect(git(workspace, ['status', '--porcelain'])).toBe('');
+      await expect(tests_step(config, () => ({ tests: [], untested: [] }), [])).rejects.toMatchObject({
+        kind: 'phase_error',
+        phase: 'tester',
+        message: 'tester failed on iteration 0: the contract holds no item, so there is nothing to test',
+      });
+    } finally {
+      rmSync(state_dir, { recursive: true, force: true });
       cleanup();
     }
   });

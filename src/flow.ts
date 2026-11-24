@@ -41,6 +41,13 @@
  * copy with the harness's re-runs, the harness's tally and its archive, and
  * `record`. Nothing a seat says decides the verdict; the tally does.
  *
+ * The red-first tests (`red_first_step`) are one step a run under
+ * `--verify always` takes before its first build: the tester writes a test
+ * per contract item in a copy of the seed, the harness runs each alone on the
+ * seed, and only the ones it accepts are written into the build root. It
+ * takes the contract's items beside the state, since no run carries a
+ * contract yet; the full run composes it once one does.
+ *
  * fascicle's `describe.diagram` draws the tree below from the flow itself, and
  * `test/unit/flow_diagram.test.ts` holds it to the code: change a row by changing
  * its step's `description`, then paste `pnpm diagram --prefix ' *   '` over it.
@@ -130,6 +137,7 @@ import {
   prefilter_phase,
   record_phase,
   red_check_phase,
+  red_first_phase,
   skip_critic_phase,
   skip_red_phase,
   skip_verify_phase,
@@ -139,7 +147,15 @@ import type { PhaseDeps } from './phases.js';
 import { make_tester_step } from './tester/run.js';
 import type { TesterDeps } from './tester/run.js';
 import { phase_error } from './types.js';
-import type { Contract, LoopState, PhaseRecord, ResolvedConfig, RunInput, VolleyPhase } from './types.js';
+import type {
+  Contract,
+  ContractItem,
+  LoopState,
+  PhaseRecord,
+  ResolvedConfig,
+  RunInput,
+  VolleyPhase,
+} from './types.js';
 import { archive_verdict, tally_verdict } from './verdict.js';
 import type { ArchivedFiles, CheckedReport, VerdictRecord } from './verdict.js';
 import { reproduce_report } from './verifier/index.js';
@@ -409,6 +425,32 @@ export function build_flow(
     finish: (s, { converged }) => ({ value: s, converged }),
     max_rounds: remaining_iterations(config, resume_from),
   });
+}
+
+/** What the red-first tests' step is built from: the step bodies'
+ * dependencies, and the engine for the tester's session in its copy of the
+ * seed (built on the copy, since a `claude_cli` seat works in its engine's
+ * session directory). */
+export type RedFirstFlowDeps = PhaseDeps & { tester_engine: (copy_root: string) => HeldEngine };
+
+/** What the red-first tests' step takes: the run's state before its first
+ * build, and the contract's items. */
+export type RedFirstStepInput = { round: LoopState; items: readonly ContractItem[] };
+
+/** The red-first tests (`--verify always`, part 2): the tester's one session
+ * over a copy of the seed, then the harness's seed check, its archive, and
+ * the accepted tests written into the build root. It returns the run's state
+ * with the tests on it, for the first build to start from. */
+export function red_first_step(deps: RedFirstFlowDeps): Step<RedFirstStepInput, LoopState> {
+  return step(
+    'tests',
+    (given: RedFirstStepInput, ctx) =>
+      red_first_phase(deps, { engine_for: deps.tester_engine }, given.items, given.round, ctx),
+    {
+      description:
+        'model call writing one test per contract item in a copy of the seed, then each test alone on the seed: rejected and archived, or written into the build root',
+    },
+  );
 }
 
 /** What a critique's flow is built from: the step bodies' dependencies and the

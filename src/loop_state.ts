@@ -42,6 +42,7 @@ export function initial_state(): LoopState {
     iteration_cost_usd: 0,
     halt: null,
     cost_warned: false,
+    red_first: null,
   };
 }
 

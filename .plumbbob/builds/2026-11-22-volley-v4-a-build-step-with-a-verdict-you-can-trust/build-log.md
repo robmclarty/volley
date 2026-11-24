@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 22 — feat(tester): one test per contract item, from the contract and seed
+**Current step:** 23 — feat(tester): the seed check rejects a test that passes or can't run
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -36,7 +36,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 11. feat(cli): `volley verify`, the contract and verifier on a build
 - ☑ 12. feat(driver): stage 0 subjects from the banks
 - ☑ 13. feat(driver): stage 0 run and report over `volley verify`
-- ☐ 22. feat(tester): one test per contract item, from the contract and seed
+- ☑ 22. feat(tester): one test per contract item, from the contract and seed
 - ☐ 23. feat(tester): the seed check rejects a test that passes or can't run
 - ☐ 24. feat(tester): lock accepted tests and undo a builder's edit
 - ☐ 25. feat(tester): the hidden share, run at verdict time
@@ -743,3 +743,68 @@ folder, so it rides the branch into the PR.)*
   **5.** One file outside the seam: `src/matrix.ts`, one line.
 
   `VOLLEY_CONFIG_KEYS` is typed against `VolleyConfig` so that a new setting fails to compile until it is listed. `verifier_allow_hosts: 'strings'` is that line. C2 (baseline-holds) holds: the builder's `claude_cli_config` is untouched, and the gate ran `local_builder.test.ts` and `baseline_arm.test.ts` green.
+
+- 2026-11-24 — step 22 checkpointed · 276e56090 — feat(tester): one test per contract item, from the contract and seed (1 drift, 22m)
+
+  **Summary**: The red-first tester exists as a session the flow can call (`run_red_first_tester`): it reads the contract and a throwaway copy of the seed, and hands back one entry per contract item, either a test with its files and the command that runs it, or a place on the untested list with the reason. Today's `--tester on` call is untouched and `tester.md` is byte-identical. Three things to know before you approve: nothing calls the new session yet (steps 23 and 27 wire it in), `verify: 'always'` now resolves in the config but the CLI has no `--verify` flag and the flow ignores it until step 27, and the preset has only been run against scripted replies, never a real model. Five files outside the seam changed, each for a reason in section 4.
+
+  1. The tester writes in a throwaway copy of the seed and the harness lifts the files out.
+  2. Three rules the plan did not state, taken so the lock and the hidden share stay simple.
+  3. The preset is written against the V1 failure, and is untested on a live model.
+  4. Five files outside the seam, and one config choice.
+  5. What was checked.
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/unit/tester_promp…` · exit 0 · 6.6s
+  decisions    5 of 5 honored
+  constraints  8 of 8 honored
+  plumb        seam 8 · reach 1 · out 4
+               - src/contract/index.ts
+               - src/contract/schema.ts
+               - src/verifier/run.ts
+               - src/tester/presets/red_first.md
+  diff         +1549 -26 across 13 files
+               - src/config.ts +45 -10
+               - src/contract/index.ts +1 -0
+               - src/contract/schema.ts +9 -0
+               - src/matrix.ts +1 -0
+               - src/tester/presets/red_first.md +49 -0
+               - src/tester/prompt.ts +73 -1
+               - src/tester/run.ts +412 -4
+               - and 6 more
+  spent        22 min · 1 turn · 39s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Approve and checkpoint, then run `/plumbbob:build 23`. The step meets its proof and changes no run that exists today, and the open risk (a preset no real model has used) can only be judged once step 23 can run its tests on a seed.
+
+  **1.** The tester writes in a throwaway copy of the seed and the harness lifts the files out.
+
+  The plan says the tester "sees the contract and the seed" and steps 23 and 25 say only accepted, visible tests reach the workspace. So the session never writes in the workspace: it works in a `with_build_copy` of the seed, and `settle_tests` reads each named file out of the copy before it is removed. The outcome carries `{ item, files: [{ path, content }], command, checks }` per test, which is what step 23 needs to try a test alone on a seed copy, step 24 to hash and lock it, and step 25 to keep a third out of the workspace. This also holds keyframes C1 (only-the-builder-changes-the-build) by construction. The integration test runs it over a seed checkout while the workspace holds a build, and asserts the prompt, the system prompt and the tools show no file of the build and no path into the workspace.
+
+  **2.** Three rules the plan did not state, taken so the lock and the hidden share stay simple.
+
+  - New files only. A test may not change a file the seed already has: a hidden test that edits a seed file can't be hidden. The tool-loop seat's `write_file` and `edit_file` refuse it, and for a `claude_cli` seat, whose own tools the harness can't guard, `settle_tests` refuses the file afterwards and the edit goes with the copy.
+  - A file belongs to one test. A helper two tests share could be neither hidden with one nor shown with the other, so a second test claiming a file is stood down to untested.
+  - The prompt holds the contract, the writable patterns and the seed inventory, and not the goal. The spec's part 2 names the contract and the seed only, and contract items are written to stand alone. If tests come out too literal on real tasks, adding the goal is a one-line change to `RedFirstPromptInput`.
+
+  A test the harness can't keep (no command, no file, a file not written, outside the gate paths, a directory, through a symlink) is never silently cut: its item is listed as untested with the reason and a note is recorded.
+
+  **3.** The preset is written against the V1 failure, and is untested on a live model.
+
+  `src/tester/presets/red_first.md` is new. It tells the seat how its tests are used (run by the harness on the seed with no model, exit code only; a scenario's test must fail there; a constraint's is expected to pass and is kept as a guard, per D38 (constraint-guards); kept tests are locked and some are hidden), and spends most of its words on what the old tester got wrong: test the outcome the item states through the outside of the product, assert what the item says and no more, and make the assertion specific enough that a careless build fails it. It says an honest "untested" costs little because the verifier still tries every item. The seat has no shell, as today's tester has none, so it can't see its own test go red; the harness finds that out in step 23. Whether a real model writes good tests from this is the question range 7's stop is for.
+
+  **4.** Five files outside the seam, and one config choice.
+
+  - `src/tester/presets/red_first.md`: the seam names `tester.md`, but rewriting that would change today's tester, which the proof says stays as it is. Step 34 can fold the two when `--tester` is retired.
+  - `src/matrix.ts`: its settings table is typed against `VolleyConfig`, so adding `verify` would not compile until it was listed there.
+  - `src/contract/schema.ts`, `src/contract/index.ts`, `src/verifier/run.ts`: the gate's duplication check flagged the loose item-id reader copied from the verifier. It now lives once in the contract module as `named_item_id` and both seats import it. The verifier's behavior is unchanged and its tests are green.
+  - Config: `verify` takes `always` or `never`; `auto` is refused per D23 (auto-unset); `never` or unset leaves the resolved config exactly as it was (asserted by equality). `--tester on` beside `always` is a config error. `--tester-model` now also applies under `always`. A red-first tester off `claude_cli` is refused uncontained as today's is (keyframes C2), and the acp "ask" exception does not cover it, since nobody is asked about a write in the copy; step 40 can revisit that.
+
+  **5.** What was checked.
+
+  The proof command passes (43 tests), and so do `local_builder.test.ts` and `baseline_arm.test.ts` for C2 (baseline-holds). `plumbbob check` is green on all 8 slots that run, `intent` included. `src/tester/` appears in no Map entry of `keyframes.md` today, so D3 (map-follows-code) asked for no keyframes edit; that gap predates this step and is yours to rule on.
