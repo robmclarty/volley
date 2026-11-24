@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "ee609abef933851c1d9cae6dd0588090864e78f8f9d97f8172e90add71320131"
+    "sha256": "0265c2153ad5bef42c20159b35788e0efd492517eb40ddc2d9777a8c0964d2a8"
   },
   "contract_paths": [],
   "decisions": [
@@ -568,7 +568,7 @@
         "text": "`pnpm exec vitest run test/integration/full_run.test.ts test/unit/flow_diagram.test.ts test/integration/baseline_arm.test.ts` passes; `--verify always` runs contract, tests, build, check, hidden tests and verify in that order with a fresh session each and no critic, a critic preset beside it is a config error and the contract, tester, verifier and review seats take `--verify-provider`, `--verify-url` and `--verify-model`, each defaulting to the critic's value, with `--<seat>-model` on top (D39 (verify-seat-flags)), a confirmed `fail` reaches the next builder with its command and what it showed, `--verify never` is the default and today's run, `--verify auto` is refused per D23 (auto-unset), cost is counted per seat, and a resumed run keeps its contract, tests and refuted list"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-28",

@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** none (at the boundary)
+**Current step:** 41 — feat(ledger): the real-use ledger and `volley ledger mark`
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -41,7 +41,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 24. feat(tester): lock accepted tests and undo a builder's edit
 - ☑ 25. feat(tester): the hidden share, run at verdict time
 - ☑ 26. feat(builder): flag a test that conflicts with the goal
-- ☐ 27. feat(loop): the full run under `--verify always`
+- ☑ 27. feat(loop): the full run under `--verify always`
 - ☐ 28. feat(review): the read-only review seat, findings as leads
 - ☐ 29. feat(verifier): leads go to the verifier, the rest to a ledger
 - ☐ 30. feat(loop): narrow rounds, a regression re-run with no model call
@@ -1034,3 +1034,5 @@ folder, so it rides the branch into the PR.)*
   **4.** Step 25 held the hidden share away from every seat
 
   Hidden tests run alone in copies under the state root's `.hidden-runs/`. Raw output goes only to `iterations/NNN/hidden.json`. Each green gate records `hidden { passed, total, failed_items }` (D46 (first-green-hidden)), and failures are marked `hidden_test` (D47 (failure-source)). A `claude_cli` builder under `--verify always` runs in Claude Code's sandbox with the state root denied (D42 (host-builder-sandboxed)). Inside the container, `--verify always` is refused with exit 5 until step 48 (D55 (landlock-in-container)).
+
+- 2026-11-24 — step 27 checkpointed · 1a72e99e7 — feat(loop): the full run under `--verify always` (1 drift)

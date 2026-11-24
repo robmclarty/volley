@@ -34,6 +34,7 @@ import {
 import { parse_items } from './contract/index.js';
 import { make_contract } from './contract/schema.js';
 import { run_critique, run_verify, run_volley } from './orchestrator.js';
+import { mark_use_run, use_ledger_report } from './use_ledger.js';
 import { preflight } from './preflight.js';
 import { process_io, RUN_PROTOCOL, serve_protocol } from './protocol/index.js';
 import { colors_enabled, escaped, shown } from './render/format.js';
@@ -532,6 +533,44 @@ function report_error(err: unknown): number {
   return exit_code_for_error(err);
 }
 
+/** `volley ledger`: with no words, every recorded full run with its verdict
+ * and Rob's mark, then the false-pass count over the marked ones; with
+ * `mark <run-id> right|wrong`, his label, dated today. People read it on
+ * stderr, and `--json` puts it on stdout alone (keyframes C5
+ * (machine-stdout)). */
+function ledger_command(root: string, words: readonly string[], flags: { force: boolean; json: boolean }): number {
+  const [action, run_id, label, ...rest] = words;
+  if (action === 'mark') {
+    if (run_id === undefined || label === undefined || rest.length > 0) {
+      throw config_error('volley ledger mark takes a run id and a label: volley ledger mark <run-id> right|wrong');
+    }
+    const mark = mark_use_run(root, run_id, label, { force: flags.force });
+    if (flags.json) process.stdout.write(`${JSON.stringify(mark, null, 2)}\n`);
+    else process.stderr.write(`ledger: marked ${run_id} ${mark.label} on ${mark.marked_on}\n`);
+    return EXIT_SUCCESS;
+  }
+  if (action !== undefined) {
+    throw config_error(`volley ledger takes no words, or mark <run-id> right|wrong; got: ${words.join(' ')}`);
+  }
+  if (flags.force) throw config_error('--force applies only to volley ledger mark');
+  const report = use_ledger_report(root);
+  if (flags.json) {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    return EXIT_SUCCESS;
+  }
+  for (const { run, mark } of report.runs) {
+    process.stderr.write(
+      `${run.run_id}  ${run.recorded_at.slice(0, 10)}  ${run.caller}  ${run.status}  ` +
+        `${run.verdict ?? 'no verdict'}  ${mark === null ? 'unmarked' : `${mark.label} (${mark.marked_on})`}\n`,
+    );
+  }
+  process.stderr.write(
+    `ledger: ${String(report.runs.length)} run(s), ${String(report.marked)} marked; false passes: ` +
+      `${String(report.false_passes)} of ${String(report.marked_satisfied)} marked run(s) volley called satisfied\n`,
+  );
+  return EXIT_SUCCESS;
+}
+
 async function main(argv: string[]): Promise<number> {
   const cli = cac('volley');
 
@@ -620,7 +659,7 @@ async function main(argv: string[]): Promise<number> {
         exit_code = await preflight(config, renderer, process.env);
         return;
       }
-      const result = await run_volley(config, { renderer });
+      const result = await run_volley(config, { renderer, caller: 'cli' });
       exit_code = emit_result(config, result, renderer);
     });
 
@@ -666,7 +705,7 @@ async function main(argv: string[]): Promise<number> {
       renderer.info(
         `resuming run ${run_id} at iteration ${String(resume.iterations_completed + 1)}`,
       );
-      const result = await run_volley(config, { renderer }, resume.state);
+      const result = await run_volley(config, { renderer, caller: 'cli' }, resume.state);
       exit_code = emit_result(config, result, renderer);
     });
 
@@ -717,6 +756,16 @@ async function main(argv: string[]): Promise<number> {
     });
     exit_code = emit_result(config, result, renderer);
   });
+
+  cli
+    .command('ledger [...words]', 'The real-use ledger of full runs: list them and the false-pass count, or `ledger mark <run-id> right|wrong`')
+    .option('--state-dir <path>', 'State root the runs were started under (default: $XDG_STATE_HOME/volley, else ~/.local/state/volley)')
+    .option('--force', 'With mark, mark a run already marked, the new mark winning')
+    .option('--json', 'Machine mode: the ledger, or the mark, as JSON on stdout')
+    .action((words: string[], flags: CliFlags & { force?: boolean }) => {
+      const root = flags.stateDir === undefined ? default_state_root(process.env) : resolve(flags.stateDir);
+      exit_code = ledger_command(root, words, { force: flags.force === true, json: flags.json === true });
+    });
 
   const verify_command = cli
     .command('verify', 'Draft a contract and verify a build already made against it, once, with no builder')

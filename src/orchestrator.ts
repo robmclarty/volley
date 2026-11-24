@@ -44,6 +44,7 @@ import { full_run, initial_state, status_of } from './loop_state.js';
 import { verifier_sandbox_refusal } from './preflight.js';
 import { write_run_summary } from './summary.js';
 import { trust_key_path } from './trust.js';
+import { record_use_run } from './use_ledger.js';
 import type { Renderer } from './render/renderer.js';
 import { config_error, error_kind } from './types.js';
 import type { Contract, LoopState, ResolvedConfig, RunResult, RunStatus, VerifySummary } from './types.js';
@@ -97,6 +98,9 @@ export type OrchestratorDeps = {
   /** What a full run's `claude_cli` verifier's sandbox is judged by; the
    * machine's own unless a test says. */
   sandbox_probes?: SandboxProbes;
+  /** Who is calling, as a full run's entry in the real-use ledger names it:
+   * `cli`, `acp` or `protocol`; `api` when an embedder names none. */
+  caller?: string;
 };
 
 export async function run_volley(
@@ -137,45 +141,54 @@ export async function run_volley(
   // (config.worktree), so the default path never touches git here.
   const branch = worktree_branch(config.run_id);
   const fate = worktree_fate(config);
-  const outcome = await with_worktree<RunResult>(
-    {
-      enabled: config.worktree,
-      workspace: config.workspace,
-      branch,
-      log: (message) => renderer.info(message),
-      // The one case teardown must keep rather than force-delete: a converged run
-      // that integrated nothing, whose only copy of its work is the worktree.
-      salvage: (result) => fate === 'salvage' && result.status === 'success',
-    },
-    async () => {
-      // Whole-process containment: volley runs *inside* its hardened
-      // container already — the operator/example's `docker run … <volley args>`
-      // launched it — so there is no container lifecycle to orchestrate here. `bash`
-      // is the local `host_bash_executor` running in-container (null executor,
-      // the host `spawnSync` default) and the file tools write straight to the
-      // bind-mounted worktree; the retired `docker exec` path is gone. The
-      // hardened `docker run` invocation spec the example uses lives in
-      // `src/sandbox.ts`.
-      // The commit every iteration's change set is measured against, read after
-      // the worktree exists and before the builder writes anything. Null when the
-      // build root is not a git repo — then the run reports no changes at all
-      // rather than guessing at them.
-      const baseline = capture_baseline(build_root(config.workspace, config.worktree));
-      const result = await run_loop(config, deps, resume_from, null, baseline);
-      // Integration: a *successful* `--worktree --git` run squash-merges the
-      // phase branch's checkpoints onto the workspace branch before teardown
-      // discards it. Any non-success outcome (cost cap, budget, interrupt,
-      // error) is abandoned — teardown discards the branch wholesale, nothing
-      // integrated. Gated on `--git` too (`fate === 'integrate'`), so volley only
-      // commits to the workspace branch when the operator opted into checkpoints;
-      // without it the same work is salvaged onto its own branch instead.
-      if (fate === 'integrate' && result.status === 'success') {
-        integrate_worktree(config.workspace, branch, `volley run ${config.run_id}: integrate worktree (squash)`);
-        renderer.info(`worktree: squash-merged ${branch} onto the workspace branch`);
-      }
-      return result;
-    },
-  );
+  const caller = deps.caller ?? 'api';
+  let outcome: Awaited<ReturnType<typeof with_worktree<RunResult>>>;
+  try {
+    outcome = await with_worktree<RunResult>(
+      {
+        enabled: config.worktree,
+        workspace: config.workspace,
+        branch,
+        log: (message) => renderer.info(message),
+        // The one case teardown must keep rather than force-delete: a converged run
+        // that integrated nothing, whose only copy of its work is the worktree.
+        salvage: (result) => fate === 'salvage' && result.status === 'success',
+      },
+      async () => {
+        // Whole-process containment: volley runs *inside* its hardened
+        // container already — the operator/example's `docker run … <volley args>`
+        // launched it — so there is no container lifecycle to orchestrate here. `bash`
+        // is the local `host_bash_executor` running in-container (null executor,
+        // the host `spawnSync` default) and the file tools write straight to the
+        // bind-mounted worktree; the retired `docker exec` path is gone. The
+        // hardened `docker run` invocation spec the example uses lives in
+        // `src/sandbox.ts`.
+        // The commit every iteration's change set is measured against, read after
+        // the worktree exists and before the builder writes anything. Null when the
+        // build root is not a git repo — then the run reports no changes at all
+        // rather than guessing at them.
+        const baseline = capture_baseline(build_root(config.workspace, config.worktree));
+        const result = await run_loop(config, deps, resume_from, null, baseline);
+        // Integration: a *successful* `--worktree --git` run squash-merges the
+        // phase branch's checkpoints onto the workspace branch before teardown
+        // discards it. Any non-success outcome (cost cap, budget, interrupt,
+        // error) is abandoned — teardown discards the branch wholesale, nothing
+        // integrated. Gated on `--git` too (`fate === 'integrate'`), so volley only
+        // commits to the workspace branch when the operator opted into checkpoints;
+        // without it the same work is salvaged onto its own branch instead.
+        if (fate === 'integrate' && result.status === 'success') {
+          integrate_worktree(config.workspace, branch, `volley run ${config.run_id}: integrate worktree (squash)`);
+          renderer.info(`worktree: squash-merged ${branch} onto the workspace branch`);
+        }
+        return result;
+      },
+    );
+  } catch (err) {
+    // A full run that stopped short is real use too, and the ledger says how
+    // it ended.
+    record_use_run(config, { status: failed_status(err) }, caller);
+    throw err;
+  }
 
   if (outcome.kept_path !== null) {
     renderer.warn(
@@ -184,7 +197,10 @@ export async function run_volley(
         'the next --worktree run rotates the directory aside instead of destroying it.',
     );
   }
-  if (outcome.salvaged_branch === null) return outcome.value;
+  if (outcome.salvaged_branch === null) {
+    record_use_run(config, outcome.value, caller);
+    return outcome.value;
+  }
   renderer.info(
     `worktree: this run was not integrated; its work is preserved on branch ` +
       `${outcome.salvaged_branch} (git switch ${outcome.salvaged_branch}, or cherry-pick it).`,
@@ -193,6 +209,7 @@ export async function run_volley(
   // re-stamp it: the run's `summary.json` and `--json` both name the survivor.
   const salvaged: RunResult = { ...outcome.value, salvaged_branch: outcome.salvaged_branch };
   write_run_summary(config, salvaged);
+  record_use_run(config, salvaged, caller);
   return salvaged;
 }
 
@@ -331,11 +348,16 @@ function without_model_chunks(inner: TrajectoryLogger): TrajectoryLogger {
 
 /** Best-effort status stamp on the run summary when the loop threw; the
  * on-disk iteration state is already consistent (record runs per round). */
-function finalize_failed_run(config: ResolvedConfig, err: unknown): void {
+/** The status a run that threw ends on: `interrupted` for a stop, else
+ * `error`. */
+function failed_status(err: unknown): RunStatus {
   const kind = error_kind(err);
   const cause = kind === 'phase_error' ? error_kind((err as { cause?: unknown }).cause) : null;
-  const status: RunStatus =
-    kind === 'aborted_error' || cause === 'aborted_error' ? 'interrupted' : 'error';
+  return kind === 'aborted_error' || cause === 'aborted_error' ? 'interrupted' : 'error';
+}
+
+function finalize_failed_run(config: ResolvedConfig, err: unknown): void {
+  const status = failed_status(err);
   try {
     // Preserve accumulated totals when `record` already wrote a summary.
     const summary_path = state_path(config, 'summary.json');

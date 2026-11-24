@@ -23,6 +23,17 @@ export type { SandboxNetwork } from './sandbox.js';
 // The root a run keeps its state under by default, so a harness mounts the
 // one volley uses on the host.
 export { default_state_root } from './workspace.js';
+// The real-use ledger of full runs under that root, for a harness that reads
+// or marks it as `volley ledger` does.
+export { mark_use_run, read_use_ledger, use_ledger_report, USE_LEDGER_FILE } from './use_ledger.js';
+export type {
+  UseLabel,
+  UseLedgerEntry,
+  UseLedgerReport,
+  UseLedgerRun,
+  UseMarkEntry,
+  UseRunEntry,
+} from './use_ledger.js';
 export {
   exit_code_for_error,
   exit_code_for_status,

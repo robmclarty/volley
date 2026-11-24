@@ -386,12 +386,48 @@ tester. It measures, and never gates.
   (`kill -9`) stays in the temporary directory until the OS clears it. `volley
   critique`, `volley acp` and protocol mode refuse it.
 
+### The full run (`--verify always`)
+
+`volley run --verify always` replaces the critic with seats that check the
+build by running it, and the harness, not a seat, tallies the verdict. It is
+opt-in: `--verify never`, the default, is the run described above, and
+`--verify auto` is refused until there is data for what it should key on.
+
+- **The contract.** Before anything is built, a contract seat reads the goal
+  (and `--criteria`, which is optional here) and a throwaway copy of the
+  workspace, and drafts at most 12 items in keyframes form. They are written
+  to `contract.json` and `contract.md` in the run's state directory.
+- **Red-first tests.** A tester writes one test per item in a copy of the
+  seed. The harness keeps only the tests that fail there, locks the visible
+  ones, and hides a share (below).
+- **Each round.** A fresh builder gets the goal, the contract and the visible
+  tests, then the check runs, then the hidden tests, then, on a green gate
+  whose hidden tests passed, a fresh verifier with a shell in a copy of the
+  build tries each item. The harness re-runs every command the verifier
+  recorded in clean copies before it counts anything. A `fail` it confirms
+  goes to the next builder under `CONFIRMED FAILURES`, with the command and
+  what it showed. A command it refutes is logged in `refuted.json` and never
+  runs again.
+- **When it stops.** On a green gate, passed hidden tests and a tally that
+  isn't `failed`; or on the iteration cap, the cost cap, a gate edit refused
+  by `--fail-on-gate-edit`, or a test conflict. The four statuses and their
+  exit codes aren't built yet: a run that ends satisfied exits 0, and one
+  that runs out of iterations exits 2 as `budget_exhausted`.
+- **The seats.** `--verify-provider`, `--verify-url` and `--verify-model`
+  set the contract, tester and verifier seats, each defaulting to the
+  critic's value; `--contract-model`, `--tester-model` and `--verifier-model`
+  override one seat. A critic preset or `--critic-prefilter` beside the flag
+  is refused (exit 5), since no critic runs. Each seat's spend is in the
+  summary: `contract_cost_usd`, `tester_cost_usd`, `verifier_cost_usd`.
+- **Resume.** A resumed full run keeps its contract, its tests and its
+  refuted commands, so neither the contract seat nor the tester runs again.
+- **Where it runs.** On the host with a `claude_cli` builder only, for now
+  (see the hidden tests' confinement below).
+
 ### Hidden tests under `--verify always`
 
-The full run (`--verify always`) keeps a share of its own red-first tests
-hidden, and unlike the holdout, they gate the run. `volley run` doesn't compose
-the full run yet, so what follows is the part already built, which the full run
-will use.
+The full run keeps a share of its own red-first tests hidden, and unlike the
+holdout, they gate the run.
 
 - **Which.** A third of the tests the seed check accepted, unless
   `--hidden-share <0..1>` says otherwise, rounded down, with one hidden once
@@ -961,6 +997,28 @@ With no builder, a local critic needs no sandbox opt-in. The check still runs
 whatever the repository's check runs, though, so review an untrusted change
 with `volley critique` inside the container, its run directory mounted as a
 run's would be ([Local builder](#local-builder)).
+
+### The real-use ledger
+
+Every full run appends one line to `ledger.jsonl` under the state root when it
+ends, however it ends: its run id, who called it (`cli`, or `api` for an
+embedder), its status, its verdict, and the paths of its contract, its
+`verdict.json` and its evidence files. A resumed run appends another line,
+and the latest wins. Runs without `--verify always` aren't recorded.
+
+```sh
+volley ledger mark <run-id> right    # or wrong, once you have used the result
+volley ledger                        # every run, its verdict and its mark
+```
+
+- `volley ledger mark` records your label with today's date. A run already
+  marked is refused (exit 5) unless you pass `--force`, which appends a new
+  mark that wins over the old one.
+- `volley ledger` ends on the false-pass count: of the marked runs volley
+  called `satisfied` or `satisfied_unverified`, how many you marked wrong.
+  That number is the one the full run is judged by.
+- People read both on stderr; `--json` puts the ledger, or the mark, on stdout
+  alone. `--state-dir` names a root other than the default.
 
 ### Verify a fixed build
 
