@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "a305500423e3cc085f6348f73ffc0d3414b78445cf87ff673ea564f7e99c0b06"
+    "sha256": "75580aad216c1b6b7e3ce56b47818af02ec8647ad06c097acc42c8e36164cff1"
   },
   "contract_paths": [],
   "decisions": [
@@ -651,7 +651,7 @@
         "text": "`pnpm exec vitest run test/integration/narrow_rounds.test.ts` passes; from round 2 the harness re-runs every recorded command in a copy before any model call, a `pass` that now fails opens that item as a confirmed failure, and the verifier's prompt holds only the open failures and the fix's diff"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-31",

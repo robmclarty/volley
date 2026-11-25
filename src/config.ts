@@ -32,6 +32,10 @@ import type {
 export const DEFAULT_BUILDER_MODEL = 'opus';
 const DEFAULT_CRITIC_MODEL = 'opus';
 export const DEFAULT_MAX_ITERATIONS = 10;
+/** `--max-iterations` under `--verify always`, where it caps the rounds from
+ * the seed: the first ones, and the ones after the run's one restart
+ * (`research/specs/volley-spec-v4.md`, part 6). */
+export const DEFAULT_FULL_RUN_ROUNDS = 3;
 export const DEFAULT_BUILDER_MAX_STEPS = 50;
 export const DEFAULT_BUILDER_MAX_TOOL_CALLS = 1;
 export const DEFAULT_BUILDER_MAX_OUTPUT_TOKENS = 16384;
@@ -1038,7 +1042,8 @@ export function resolve_config(
       ? ''
       : expand_at_file(raw.criteria, cwd);
 
-  const max_iterations = raw.max_iterations ?? (critique ? 1 : DEFAULT_MAX_ITERATIONS);
+  const max_iterations =
+    raw.max_iterations ?? (critique ? 1 : full_run ? DEFAULT_FULL_RUN_ROUNDS : DEFAULT_MAX_ITERATIONS);
   if (!Number.isInteger(max_iterations) || max_iterations < 1) {
     throw config_error(`--max-iterations must be a positive integer; got: ${String(raw.max_iterations)}`);
   }

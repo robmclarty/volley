@@ -53,7 +53,16 @@ import {
 import { contract_model, make_contract_step, run_contract } from './contract/run.js';
 import type { ContractDeps } from './contract/run.js';
 import { archive_ledger, lead_slugs, merge_ledger, open_leads, read_ledger, settle_leads } from './ledger.js';
-import { climb_reason, critic_off, rung_for_build, tester_opened, tester_proof_of } from './loop_state.js';
+import {
+  climb_reason,
+  critic_off,
+  half_spent,
+  half_start,
+  repeated_failures,
+  rung_for_build,
+  tester_opened,
+  tester_proof_of,
+} from './loop_state.js';
 import type { Renderer } from './render/renderer.js';
 import { review_model, run_review } from './review/run.js';
 import type { ReviewDeps } from './review/run.js';
@@ -80,7 +89,7 @@ import type {
   Verdict,
 } from './types.js';
 import { git_checkpoint, iteration_dir, run_state_dir, state_root_within } from './workspace.js';
-import { build_root, linked_modules, linked_modules_env } from './worktree.js';
+import { build_root, linked_modules, linked_modules_env, reset_worktree, worktree_branch } from './worktree.js';
 
 /** A round's build starting. `after_test` marks the build of the round the
  * tester opened, which its `test_start` announced first. */
@@ -289,16 +298,19 @@ function next_iteration(s: LoopState): LoopState {
     review: null,
     verification: null,
     regression: null,
+    repeats: [],
   };
 }
 
 /** What the builder of the iteration after `s` hears about it beyond the
  * critic's feedback: its check, whether its builder ran out of steps, and
  * each item whose hidden test failed there, by id and text alone. Null
- * before the first iteration. A resumed run's state carries the first two,
- * read back from the last archived iteration. */
+ * before the first iteration, and before the first one after a full run's
+ * restart, whose builder hears nothing of the rounds before it. A resumed
+ * run's state carries the first two, read back from the last archived
+ * iteration. */
 function previous_round(config: ResolvedConfig, s: LoopState): PreviousRound | null {
-  if (s.iteration === 0) return null;
+  if (s.iteration === half_start(s)) return null;
   const hidden_failed = failed_hidden_items(s.red_first?.hidden, s.hidden);
   const confirmed = confirmed_failures(s.contract, s.verification?.report ?? null);
   return {
@@ -876,6 +888,7 @@ export async function verifier_round_phase(
     verification: { report, verdict, files, ...(settled !== null ? { leads: settled } : {}) },
     refuted: report.refuted,
     failures: verdict.failures,
+    repeats: repeated_failures(s.failures, verdict.failures, n),
     recorded: record_commands(report, n, slugs),
     verified_hashes: Object.fromEntries(snapshot_changes(change_options(deps, root))),
   };
@@ -999,6 +1012,49 @@ export async function regress_phase(deps: PhaseDeps, s: LoopState, ctx: RunConte
       (regressed.length > 0 ? `, now failing: ${regressed.map((result) => result.item).join(', ')}` : ''),
   );
   return { ...s, regression };
+}
+
+/** How a restart's line names why it came. */
+function restart_cause(s: LoopState, reason: ReturnType<typeof half_spent>): string {
+  const round = String(s.iteration);
+  if (reason !== 'repeat_failure') return `round ${round} ended with the work not accepted, at the round cap`;
+  const subjects = s.failures.filter((record) => s.repeats.includes(record.key)).map((record) => record.subject);
+  return `${subjects.join(', ')} failed the same way in rounds ${String(s.iteration - 1)} and ${round}`;
+}
+
+/** `restart`: the full run's first rounds ran out under `--worktree`, at the
+ * round cap or on the same failure twice running (D41 (repeat-restarts)), so
+ * the worktree goes back to the seed and each locked red-first test is put
+ * back from the harness's copy. The rounds that follow are counted from
+ * here, and the first of them is built by a session that hears nothing of
+ * the ones before: no check, no failed item, no confirmed failure. The
+ * contract, the tests, the refuted commands, the failure record and the
+ * commands on the record are kept, so the next verified round re-runs that
+ * record against the new build before any model call; its narrow pass is
+ * shown the whole of the new build's diff, since nothing of the last one is
+ * left to read a fix against. It makes no model call. Only the worktree is
+ * ever reset, never the caller's workspace (D37 (no-caller-commits)). */
+export function restart_phase(deps: PhaseDeps, s: LoopState): LoopState {
+  const { config, renderer } = deps;
+  const n = s.iteration;
+  const reason = half_spent(config, s);
+  if (!config.worktree || reason === null) {
+    throw phase_error('builder', n, new Error('a restart needs --worktree and a spent first half, and has neither'));
+  }
+  if (deps.baseline === null) {
+    throw phase_error('builder', n, new Error("the worktree has no commit to go back to, so the run can't restart"));
+  }
+  try {
+    reset_worktree({ workspace: config.workspace, branch: worktree_branch(config.run_id), seed: deps.baseline });
+    restore_locked(resolve(build_root(config.workspace, true)), run_state_dir(config), s.red_first?.lock ?? []);
+  } catch (err) {
+    throw phase_error('builder', n, err);
+  }
+  renderer.warn(
+    `restart: ${restart_cause(s, reason)}; the worktree is back at the seed with the locked tests, and a fresh ` +
+      `builder gets up to ${String(config.max_iterations)} more round(s), told nothing of the first ${String(n)}`,
+  );
+  return { ...s, feedback: null, verified_hashes: {}, restart: { after_round: n, reason } };
 }
 
 /** `build`: one builder session at the build's rung edits the build root, then
@@ -1372,7 +1428,7 @@ export async function hidden_phase(deps: PhaseDeps, s: LoopState, ctx: RunContex
       (hidden.failed_items.length > 0 ? `; failed: ${hidden.failed_items.join(', ')}` : '') +
       `; output in ${join(run_dir, hidden.log)}`,
   );
-  return { ...s, hidden, failures };
+  return { ...s, hidden, failures, repeats: repeated_failures(s.failures, failures, s.iteration) };
 }
 
 /** Where the hidden runs' copies go: under the state root, beside the

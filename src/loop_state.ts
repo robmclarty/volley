@@ -6,7 +6,17 @@
  */
 import type { CheckrideSummary } from './check/checkride.js';
 import { cost_cap_hit, EMPTY_USAGE } from './cost.js';
-import type { CheckResult, ClimbReason, LoopState, ResolvedConfig, RunStatus, TesterProof } from './types.js';
+import type {
+  CheckResult,
+  ClimbReason,
+  FailureRecord,
+  HaltReason,
+  LoopState,
+  ResolvedConfig,
+  RestartReason,
+  RunStatus,
+  TesterProof,
+} from './types.js';
 
 export function initial_state(): LoopState {
   return {
@@ -58,6 +68,8 @@ export function initial_state(): LoopState {
     recorded: [],
     verified_hashes: {},
     regression: null,
+    repeats: [],
+    restart: null,
   };
 }
 
@@ -205,12 +217,59 @@ export function tester_proof_of(baseline: CheckResult | null, red: CheckResult |
 }
 
 /** How many rounds the loop may still run: the whole budget on a fresh run, what
- * the resumed run's completed iterations left of it otherwise. */
+ * the resumed run's completed iterations left of it otherwise. The full run's
+ * rounds are counted by its guard instead (`half_spent`), since its budget is
+ * one per half. */
 export function remaining_iterations(
   config: ResolvedConfig,
   resume_from: LoopState | null,
 ): number {
   return config.max_iterations - (resume_from?.iteration ?? 0);
+}
+
+/** The round the full run's current half started after: none before a
+ * restart, the round the restart came after from then on. */
+export function half_start(s: LoopState): number {
+  return s.restart?.after_round ?? 0;
+}
+
+/** Whether the full run may still go back to the seed: once, and only under
+ * `--worktree`, since the harness never resets the caller's own workspace
+ * (D37 (no-caller-commits)). */
+function restart_open(config: ResolvedConfig, s: LoopState): boolean {
+  return config.worktree && s.restart === null;
+}
+
+/**
+ * The failures open in `round` that were open in the round before it with
+ * the same reproduction (D41 (repeat-restarts)), by key. `before` is the
+ * record as the round found it and `after` the record folded with the
+ * round's open failures: a record last seen open in the round before, whose
+ * command is the one that shows it now, is the same failure twice. A hidden
+ * test has no command a seat may see, so the same item's hidden test failing
+ * twice is its repeat. A round whose gate was red folds nothing, so a
+ * failure on either side of it is not one in consecutive rounds.
+ */
+export function repeated_failures(
+  before: readonly FailureRecord[],
+  after: readonly FailureRecord[],
+  round: number,
+): string[] {
+  const last = new Map(before.filter((record) => record.last_round === round - 1).map((record) => [record.key, record.command]));
+  return after
+    .filter((record) => record.last_round === round && !record.gone_at_end)
+    .filter((record) => last.has(record.key) && last.get(record.key) === record.command)
+    .map((record) => record.key);
+}
+
+/** Why the full run's current half is spent, or null while it has a round
+ * left: the same failure in two consecutive rounds, which ends the first
+ * half early where a restart can follow it, or `max_iterations` rounds run
+ * since the half started. A repeat with no restart to follow changes
+ * nothing, and the half runs to its cap. */
+export function half_spent(config: ResolvedConfig, s: LoopState): RestartReason | null {
+  if (restart_open(config, s) && s.repeats.length > 0) return 'repeat_failure';
+  return s.iteration - half_start(s) >= config.max_iterations ? 'round_cap' : null;
 }
 
 /** Did this iteration's builder edit the gate that judges it, with the operator
@@ -220,10 +279,8 @@ function gate_edit_halt(config: ResolvedConfig, state: LoopState): boolean {
   return config.fail_on_gate_edit && (state.changes?.gate_edits.length ?? 0) > 0;
 }
 
-/** All stopping conditions live here: acceptance (`accepted`), cost cap, the gate
- * edit refusal, a tester's test passing before any build, a build's flag that
- * a test conflicts with the goal, and — implicitly via `max_rounds` — the
- * iteration budget.
+/** What the guard rules on one iteration's state, the round budget aside:
+ * whether its work is accepted, and what halts the run.
  * Success wins when it and the cap land on the same iteration.
  *
  * A gate edit is the one condition that *beats* success rather than losing to
@@ -232,27 +289,60 @@ function gate_edit_halt(config: ResolvedConfig, state: LoopState): boolean {
  * that just edited the gate is not a promising candidate to be asked again.
  * A test conflict beats everything: that build's work went unchecked, and the
  * item it named is a person's to rule on (D13 (conflict-by-file)). */
+function ruling(config: ResolvedConfig, state: LoopState, options: GateOptions): { success: boolean; halt: HaltReason } {
+  const conflict = state.test_conflict !== null;
+  const gate_edit = gate_edit_halt(config, state);
+  const success = accepted(config, state, options) && !gate_edit && !conflict;
+  const halt = conflict
+    ? 'test_conflict'
+    : gate_edit
+      ? 'gate_edit'
+      : tester_passed_early(state)
+        ? 'tester_passed_early'
+        : !success && cost_cap_hit(config, state)
+          ? 'cost_cap'
+          : null;
+  return { success, halt };
+}
+
+/** Whether a flow that verifies has run its current half out: the work is
+ * not accepted, nothing halts the run, and the half is spent. Never so for a
+ * flow that doesn't verify, whose budget is the loop's `max_rounds`. */
+export function ran_out(config: ResolvedConfig, state: LoopState, options: GateOptions = {}): boolean {
+  if (options.verifies !== true) return false;
+  const { success, halt } = ruling(config, state, options);
+  return !success && halt === null && half_spent(config, state) !== null;
+}
+
+/** Whether the full run goes back to the seed for a fresh builder now: its
+ * first half ran out, under `--worktree`, with its one restart not yet
+ * taken. Read off the state alone, so a resumed run comes to the same
+ * answer the run that stopped would have. */
+export function restart_due(config: ResolvedConfig, s: LoopState): boolean {
+  return full_run(config) && restart_open(config, s) && ran_out(config, s, { verifies: true });
+}
+
+/** Whether a run resumed from `s` has a round left: iterations under the cap,
+ * and for the full run a round left in its half, or a restart due. */
+export function rounds_remain(config: ResolvedConfig, s: LoopState): boolean {
+  if (!full_run(config)) return s.iteration < config.max_iterations;
+  return s.iteration - half_start(s) < config.max_iterations || restart_due(config, s);
+}
+
+/** All stopping conditions live here: acceptance (`accepted`), cost cap, the gate
+ * edit refusal, a tester's test passing before any build, a build's flag that
+ * a test conflicts with the goal (`ruling`), and the iteration budget:
+ * implicitly via `max_rounds`, or, where the flow verifies, the half the run
+ * is in running out (`ran_out`), which stops the rounds with nothing
+ * accepted and no halt. */
 export function gate(
   config: ResolvedConfig,
   state: LoopState,
   options: GateOptions = {},
 ): { stop: boolean; state: LoopState } {
-  const conflict = state.test_conflict !== null;
-  const gate_edit = gate_edit_halt(config, state);
-  const success = accepted(config, state, options) && !gate_edit && !conflict;
-  const cap = cost_cap_hit(config, state);
-  const passed_early = tester_passed_early(state);
-  const halt = conflict
-    ? 'test_conflict'
-    : gate_edit
-      ? 'gate_edit'
-      : passed_early
-        ? 'tester_passed_early'
-        : !success && cap
-          ? 'cost_cap'
-          : null;
+  const { success, halt } = ruling(config, state, options);
   return {
-    stop: success || cap || gate_edit || passed_early || conflict,
+    stop: success || halt !== null || ran_out(config, state, options),
     state: { ...state, halt },
   };
 }

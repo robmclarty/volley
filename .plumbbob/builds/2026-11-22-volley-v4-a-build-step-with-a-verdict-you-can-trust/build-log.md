@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 30 — feat(loop): narrow rounds, a regression re-run with no model call
+**Current step:** 31 — feat(loop): three rounds, one restart with a fresh builder, then stop
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -44,7 +44,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 27. feat(loop): the full run under `--verify always`
 - ☑ 28. feat(review): the read-only review seat, findings as leads
 - ☑ 29. feat(verifier): leads go to the verifier, the rest to a ledger
-- ☐ 30. feat(loop): narrow rounds, a regression re-run with no model call
+- ☑ 30. feat(loop): narrow rounds, a regression re-run with no model call
 - ☐ 31. feat(loop): three rounds, one restart with a fresh builder, then stop
 - ☐ 32. feat(verdict): the four statuses and their exit codes
 - ☐ 33. feat(render): the verdict in the summary, `--json` and on stderr
@@ -71,8 +71,10 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] one of two live verifier sessions on fascicle 0.19.2 listed only StructuredOutput in result.tool_calls though its report quoted code it must have read: check before step 10 archives tool calls as evidence
 - [x] verifier sandbox NO_PROXY: Claude Code's sandbox lists the private ranges in NO_PROXY, so curl to an allowlisted LAN *IP* goes direct and is refused; drop them for the seat if curl-by-IP matters (NODE_USE_ENV_PROXY=1 was set in step 47 at Rob's ask, so Node's fetch already gets through)
 - [x] hidden tests run the builder's code unsandboxed on the host (as the holdout and the check do), so build code that copies what it finds at test time into the workspace would carry a hidden test to the next session: decide whether hidden runs go under the claude_code sandbox or a write-restricted sandbox-exec
-- [ ] the review seat's spend joins the run total but has no review_cost_usd counter of its own; step 33 (render) is the natural home
-- [ ] the review reads the whole diff from the baseline, so the harness-placed visible red-first tests show as added files it could raise leads on; consider filtering them out of the review's patch
+- [x] the review seat's spend joins the run total but has no review_cost_usd counter of its own; step 33 (render) is the natural home
+- [x] the review reads the whole diff from the baseline, so the harness-placed visible red-first tests show as added files it could raise leads on; consider filtering them out of the review's patch
+- [ ] a resumed --worktree run starts from a fresh checkout of HEAD: the interrupted run's teardown discards its worktree, so the builds before the stop are lost while their feedback is still handed to the next builder (seen at step 31; older than v4)
+- [ ] a full run's builder prompt says ITERATION: n by the run's count, so the fresh builder after a restart is told it is on iteration 4 over a seed; src/builder.ts could number it from the restart (seen at step 31)
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -101,6 +103,9 @@ Harvest results this boundary:
 - **tangent**: park 6 · verifier sandbox NO_PROXY: Claude Code's sandbox lists the private ranges in NO_PROXY, so curl to an allowlisted LAN *IP* goes direct and is refused; drop them for the seat if curl-by-IP matters (NODE_USE_ENV_PROXY=1 was set in step 47 at Rob's ask, so Node's fetch already gets through) → Node's fetch and `.local` names already reach a listed host, so curl by private IP is a corner nothing ahead waits on
 - 2026-11-24, at the step 25 boundary: 1 parked idea, classified.
 - **tangent**: park 7 · hidden tests run the builder's code unsandboxed on the host (as the holdout and the check do), so build code that copies what it finds at test time into the workspace would carry a hidden test to the next session: decide whether hidden runs go under the claude_code sandbox or a write-restricted sandbox-exec → the hidden run trusts the builder's code as much as the check and the holdout already do, so steps 26 and 27 don't depend on changing it, and the fix (a sandbox around the harness's own commands) is its own step to weigh once a real run shows whether builders do this
+- 2026-11-25, at the step 30 boundary: 2 parked ideas, classified.
+- **tangent**: park 8 · the review seat's spend joins the run total but has no review_cost_usd counter of its own; step 33 (render) is the natural home → step 33's render can add the counter when it lays out per-seat spend, and nothing before it reads one
+- **tangent**: park 9 · the review reads the whole diff from the baseline, so the harness-placed visible red-first tests show as added files it could raise leads on; consider filtering them out of the review's patch → a lead on a harness-placed test goes to the verifier or the ledger and never sends work back, so it costs noise, not correctness
 
 ## Log
 
@@ -1162,3 +1167,54 @@ folder, so it rides the branch into the PR.)*
   **4.** src/ledger.ts joins M8, at Rob's word
 
   D3 says a new file's Map path goes into keyframes.md in the step that creates it. My first try was refused, and Rob then asked for it at the pause, so `src/ledger.ts` now ends M8's `paths:` line.
+
+- 2026-11-25 — step 30 checkpointed · 3f99cd1fc — feat(loop): narrow rounds, a regression re-run with no model call (1 drift, 37m)
+
+  **Summary**: From the second verified round of a full run, a new `regress` step re-runs every command on the record in clean copies of the build. It makes no model call and comes before the round's review or verifier. A recorded `pass` that now fails twice opens its item as a confirmed failure, and no `pass` the verifier offers can undo it. The verifier then gets a narrow prompt: the goal, the open items and findings with what the re-run showed for each, and the diff of the files the fix changed. It no longer gets the whole contract or the copy's inventory. One reading of the proof to check: "before any model call" means before the round's review and verifier, after its builder, because re-running before the build would only repeat the last round's results.
+
+  1. The record, and the re-run that reads it
+  2. What counts as open, and how the two reports merge
+  3. The fix's diff is per file, not per hunk
+  4. Outside the seam
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/integration/narro…` · exit 0 · 5.3s
+  decisions    5 of 5 honored
+  constraints  8 of 8 honored
+  plumb        seam 6 · reach 2 · out 2
+               - src/verifier/index.ts
+               - src/verifier/run.ts
+  diff         +949 -52 across 10 files
+               - src/flow.ts +22 -12
+               - src/iteration.ts +28 -3
+               - src/loop_state.ts +3 -0
+               - src/phases.ts +192 -30
+               - src/types.ts +13 -0
+               - src/verifier/index.ts +2 -2
+               - src/verifier/prompt.ts +89 -0
+               - and 3 more
+  spent        37 min · 1 turn · 49s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Approve it. The proof test covers the order of runs, the regression that opens a failure and the narrow prompt, and the gate is green. The two choices to check are that the re-run happens after the builder and that a `fixed` failure still goes to the verifier.
+
+  **1.** The record, and the re-run that reads it
+
+  Each verified round now leaves `recorded` on the loop state. That is every item `pass` or `fail` that stood with a command, plus every confirmed finding. It goes into each iteration's `summary.json` and is read back on resume, along with the file hashes the next fix's diff is measured against. `rerun_recorded` (`src/verifier/reproduce.ts`) judges each command the way D27 (exit-code-reproduction) judges a `fail`, two runs to confirm, but it never checks or writes the refuted log. A recorded pass that exits 0 still holds. One that fails twice becomes a regression with `claimed: pass, status: fail`. One that is flaky or can't run drops to `cannot_verify`, as D33 (pass-reproduced) has it, so a flaky command can't open a false failure. A recorded failure that now exits 0 gets a new `fixed` outcome.
+
+  **2.** What counts as open, and how the two reports merge
+
+  An item stands only if its recorded pass reproduced. Every other item is open for the verifier: one that failed last time (fixed or not), one whose pass now fails, and one with no standing command yet. A failure the re-run calls `fixed` still goes to the verifier, because the builder was shown that exact command and could have written code to satisfy it alone. The prompt says so and asks the verifier to try the item another way. `merge_narrow` combines the two reports in this order: a confirmed `fail` from either side stands, the re-run's first (D8 (harness-tallies)); then a `pass` from either, the verifier's first; then whatever is left. Findings on the record also count as open, so a narrow pass can run on findings alone, and `run_verifier` now allows zero items in that case. If nothing at all is open, neither the review nor the verifier is called, and the re-run alone is tallied.
+
+  **3.** The fix's diff is per file, not per hunk
+
+  The prompt's THE FIX section lists every file whose content hash changed since the last verified round. Each one appears as its whole diff from the baseline, and files put back to baseline are named. This is not a true round-to-round hunk diff. Getting that would mean snapshotting file contents at each verification, or writing tree objects into the caller's `.git`, which I avoided under D37 (no-caller-commits). The prompt labels the section honestly. Files changed only in earlier rounds, the locked tests among them, stay out.
+
+  **4.** Outside the seam
+
+  All of these are in the computed reach except one. `src/types.ts` holds the three new state fields. `src/iteration.ts` writes them to the summary and reads them back on resume. `src/verifier/index.ts` holds the exports. `src/verifier/run.ts` is the one file in neither seam nor reach: it passes `narrow` to the prompt and relaxes the zero-item guard for a narrow pass. Two gate findings are fixed: a `for` in a step body broke `flow-no-loops`, and the holdout's copy options were cloned, now shared as `copy_run_options`. The full-run diagram in the `src/flow.ts` header is regenerated with the `regress` row. The existing leads, full-run, resume and baseline-arm suites pass unchanged.

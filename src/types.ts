@@ -756,7 +756,25 @@ export type LoopState = {
   /** This iteration's regression re-run of the record, or null: no record
    * yet, or no verifier due this iteration. */
   regression: RegressionRun | null;
+  /** The keys of the confirmed failures open this iteration that were open
+   * in the one before it with the same reproduction: the same command, or
+   * the same item's hidden test (D41 (repeat-restarts)). Empty in every
+   * other iteration, and on every run but the full one. */
+  repeats: string[];
+  /** The full run's one restart, once it has gone back to the seed for a
+   * fresh builder; null before it, in a run that never restarts, and on
+   * every other run. Kept for the whole run, and read back on resume. */
+  restart: RestartRecord | null;
 };
+
+/** Why a full run's first rounds ended with a restart: the round cap came
+ * with the work not accepted, or the same failure showed in two consecutive
+ * rounds (D41 (repeat-restarts)). */
+export type RestartReason = 'round_cap' | 'repeat_failure';
+
+/** A full run's restart: the round it came after, which the rounds since
+ * are counted from, and why. */
+export type RestartRecord = { after_round: number; reason: RestartReason };
 
 /** One round's verification, as the full run holds it: the report after the
  * harness's re-runs, the tally of it, and where the archive put them, as

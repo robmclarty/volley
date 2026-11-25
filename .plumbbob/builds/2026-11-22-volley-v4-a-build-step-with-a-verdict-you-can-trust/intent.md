@@ -283,7 +283,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/ledger.ts`, `src/verifier/prompt.ts`, `src/phases.ts`, `src/flow.ts`, `src/iteration.ts`, `src/summary.ts`, `test/integration/leads.test.ts`
     - proof: `pnpm exec vitest run test/integration/leads.test.ts` passes; the verifier's next pass is handed the open leads, a lead it turns into a reproduced `fail` blocks like any other and is marked as raised by a review lead (D47 (failure-source)), every other lead is written to the run's ledger and the summary, and a run whose only findings are ledger entries ends satisfied
     - model: opus (the policy that keeps review from sending work back)
-30. [ ] feat(loop): narrow rounds, a regression re-run with no model call
+30. [x] feat(loop): narrow rounds, a regression re-run with no model call
     - seam: `src/phases.ts`, `src/flow.ts`, `src/verifier/prompt.ts`, `src/verifier/reproduce.ts`, `src/loop_state.ts`, `test/integration/narrow_rounds.test.ts`
     - proof: `pnpm exec vitest run test/integration/narrow_rounds.test.ts` passes; from round 2 the harness re-runs every recorded command in a copy before any model call, a `pass` that now fails opens that item as a confirmed failure, and the verifier's prompt holds only the open failures and the fix's diff
     - model: opus (state carried between rounds)

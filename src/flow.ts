@@ -66,36 +66,49 @@
  * its item as a confirmed failure, and the verifier is handed only the items
  * left open and the fix's diff. No critic runs and no seat's word ends the
  * run: the guard reads the tally (D8 (harness-tallies)). A confirmed `fail`
- * goes to the next builder with its command and what it showed. A resumed
- * full run keeps its contract and its tests, so neither seat runs again.
+ * goes to the next builder with its command and what it showed. The rounds
+ * stop at `max_iterations`, three unless the caller says. Under `--worktree`
+ * the run then goes back to the seed once, as it does early when the same
+ * failure shows twice running: a fresh builder, told nothing of the rounds
+ * before, gets as many rounds again, with the contract, the tests and the
+ * recorded commands kept. With no worktree there is no restart, since the
+ * harness never resets the caller's workspace. A resumed full run keeps its
+ * contract and its tests, so neither seat runs again, and lands in the half
+ * it stopped in.
  * Drawn the same way:
  *
- *   volley_full                     sequence
- *   ├─ open                         the run's state: fresh, or the resumed run's
- *   ├─ contract                     model call drafting the contract over a throwaway copy of the seed
- *   ├─ tests                        model call writing one test per contract item in a copy of the seed, then each test alone on the seed: rejected and archived, or written into the build root
- *   ├─ hand_over                    the contract and the tests go to the first build
- *   └─ volley                       loop: one round per iteration, up to max_iterations
- *      ├─ iteration                 sequence
- *      │  ├─ build                  open the iteration unless the tester did, run the builder, measure the change
- *      │  │  └─ builder             model call: one agentic session in the build root
- *      │  ├─ gate_check             branch: did the build alone cross the cost cap, or flag a test conflict?
- *      │  │  ├─ then  skip_check    record the check as skipped: no check, hidden test or verifier this iteration
- *      │  │  └─ else  check         the deterministic gate: checkride, a command, or none
- *      │  ├─ hide                   branch: did this iteration build to a green gate, with hidden tests kept?
- *      │  │  ├─ then  hidden        run the hidden tests in copies of the build root; a seat hears only a failed item
- *      │  │  └─ else  no_hidden     no hidden test due this iteration
- *      │  ├─ prove                  branch: did this iteration build to a green gate whose hidden tests passed?
- *      │  │  ├─ then  verify_round  sequence
- *      │  │  │  ├─ regress          from the second verified round, re-run every command on the record in clean copies of the build root, before any model call
- *      │  │  │  ├─ review           model call reading the change read-only in a throwaway copy, for leads on the lines it adds
- *      │  │  │  └─ verifier         model call with a shell in a throwaway copy of the build root, handed the review's leads (a later round: only the open items and the fix's diff), then the harness's re-runs, its tally and the ledger
- *      │  │  └─ else  no_verifier   nothing to verify this iteration
- *      │  ├─ score                  branch: did this iteration build, with --holdout set?
- *      │  │  ├─ then  holdout       run the hidden holdout in a copy of the build root and archive its output; no seat sees either
- *      │  │  └─ else  no_holdout    nothing to score this iteration
- *      │  └─ record                 archive the iteration and rewrite the run summary
- *      └─ guard  gate               stop on a green check, passed hidden tests and a tally that isn't failed, the cost cap, a gate edit, or a test conflict
+ *   volley_full                           sequence
+ *   ├─ open                               the run's state: fresh, or the resumed run's
+ *   ├─ contract                           model call drafting the contract over a throwaway copy of the seed
+ *   ├─ tests                              model call writing one test per contract item in a copy of the seed, then each test alone on the seed: rejected and archived, or written into the build root
+ *   └─ halves                             loop: the rounds from the seed, then under --worktree once more from the seed with a fresh builder
+ *      ├─ half                            sequence
+ *      │  ├─ again                        branch: did the rounds so far run out, under --worktree, with the one restart not yet taken?
+ *      │  │  ├─ then  restart             put the worktree back at the seed with the locked tests (no model call); the contract and the recorded commands are kept, and the next builder hears nothing of the rounds before
+ *      │  │  └─ else  no_restart          the rounds go on from where the run is
+ *      │  ├─ hand_over                    the contract and the tests go to the next build
+ *      │  └─ volley                       loop: one round per iteration, up to max_iterations
+ *      │     ├─ iteration                 sequence
+ *      │     │  ├─ build                  open the iteration unless the tester did, run the builder, measure the change
+ *      │     │  │  └─ builder             model call: one agentic session in the build root
+ *      │     │  ├─ gate_check             branch: did the build alone cross the cost cap, or flag a test conflict?
+ *      │     │  │  ├─ then  skip_check    record the check as skipped: no check, hidden test or verifier this iteration
+ *      │     │  │  └─ else  check         the deterministic gate: checkride, a command, or none
+ *      │     │  ├─ hide                   branch: did this iteration build to a green gate, with hidden tests kept?
+ *      │     │  │  ├─ then  hidden        run the hidden tests in copies of the build root; a seat hears only a failed item
+ *      │     │  │  └─ else  no_hidden     no hidden test due this iteration
+ *      │     │  ├─ prove                  branch: did this iteration build to a green gate whose hidden tests passed?
+ *      │     │  │  ├─ then  verify_round  sequence
+ *      │     │  │  │  ├─ regress          from the second verified round, re-run every command on the record in clean copies of the build root, before any model call
+ *      │     │  │  │  ├─ review           model call reading the change read-only in a throwaway copy, for leads on the lines it adds
+ *      │     │  │  │  └─ verifier         model call with a shell in a throwaway copy of the build root, handed the review's leads (a later round: only the open items and the fix's diff), then the harness's re-runs, its tally and the ledger
+ *      │     │  │  └─ else  no_verifier   nothing to verify this iteration
+ *      │     │  ├─ score                  branch: did this iteration build, with --holdout set?
+ *      │     │  │  ├─ then  holdout       run the hidden holdout in a copy of the build root and archive its output; no seat sees either
+ *      │     │  │  └─ else  no_holdout    nothing to score this iteration
+ *      │     │  └─ record                 archive the iteration and rewrite the run summary
+ *      │     └─ guard  gate               stop on a green check, passed hidden tests and a tally that isn't failed, the cost cap, a gate edit, a test conflict, max_iterations rounds since the seed, or the same failure twice running with a restart left
+ *      └─ guard  settled                  stop unless the rounds ran out with a restart left: only under --worktree, and once
  *
  * fascicle's `describe.diagram` draws the tree below from the flow itself, and
  * `test/unit/flow_diagram.test.ts` holds it to the code: change a row by changing
@@ -176,7 +189,9 @@ import {
   initial_state,
   prefilter_due,
   prefilter_rejected,
+  ran_out,
   remaining_iterations,
+  restart_due,
   tester_opened,
   tester_opens,
   tester_passed_early,
@@ -200,6 +215,7 @@ import {
   skip_verify_phase,
   test_phase,
   regress_phase,
+  restart_phase,
   review_round_phase,
   verifier_round_phase,
 } from './phases.js';
@@ -568,11 +584,15 @@ export function build_flow(
     guard: step('gate', (s: LoopState) => gate(config, s, verifies), {
       description:
         verifier !== undefined
-          ? "stop on a green check, passed hidden tests and a tally that isn't failed, the cost cap, a gate edit, or a test conflict"
+          ? "stop on a green check, passed hidden tests and a tally that isn't failed, the cost cap, a gate edit, a test conflict, max_iterations rounds since the seed, or the same failure twice running with a restart left"
           : 'stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, a test conflict, or a green check before any build',
     }),
-    finish: (s, { converged }) => ({ value: s, converged }),
-    max_rounds: remaining_iterations(config, resume_from),
+    // Where the flow verifies, the guard also stops rounds that ran out, and
+    // those converged on nothing.
+    finish: (s, { converged }) => ({ value: s, converged: converged && !ran_out(config, s, verifies) }),
+    // The full run's guard counts its rounds from the seed it last started
+    // from, a resumed run's included, so the loop's own bound is the cap.
+    max_rounds: verifier !== undefined ? config.max_iterations : remaining_iterations(config, resume_from),
   });
 }
 
@@ -610,6 +630,10 @@ export type FullFlowDeps = FlowDeps & {
   seed_engine: SeatEngineFor;
 };
 
+/** The full run's rounds, twice at most: the rounds from the seed, and under
+ * `--worktree`, when those ran out, the rounds from the seed again. */
+const MAX_HALVES = 2;
+
 /**
  * The full run (`--verify always`): the contract seat over a copy of the
  * seed, the red-first tests from that contract, then the run's rounds, each
@@ -617,6 +641,14 @@ export type FullFlowDeps = FlowDeps & {
  * critic (D39 (verify-seat-flags)). The contract and the tests are each
  * written once a run: a resume that finds them skips their seat (`kept_*`).
  * Every seat's call is a session of its own (keyframes D2 (fresh-context)).
+ *
+ * The rounds are two fascicle loops, one inside the other (keyframes C9
+ * (flow-owns-iteration)). The inner one is a run's own, a round per
+ * iteration, whose guard stops it at `max_iterations` rounds since the seed.
+ * The outer one runs it again once, under `--worktree`, when the first rounds
+ * ran out: `restart` puts the worktree back at the seed and the next builder
+ * hears nothing of them (D41 (repeat-restarts)). Both read where the run is
+ * off its state alone, so a resumed run lands in the half it stopped in.
  */
 export function build_full_flow(deps: FullFlowDeps, resume_from: LoopState | null): Step<RunInput, LoopOutcome> {
   const contract: Step<LoopState, LoopState> =
@@ -639,6 +671,32 @@ export function build_full_flow(deps: FullFlowDeps, resume_from: LoopState | nul
               'model call writing one test per contract item in a copy of the seed, then each test alone on the seed: rejected and archived, or written into the build root',
           },
         );
+  const { config } = deps;
+  const restart: Step<LoopOutcome, LoopState> = branch({
+    name: 'again',
+    description: 'did the rounds so far run out, under --worktree, with the one restart not yet taken?',
+    when: (outcome: LoopOutcome) => restart_due(config, outcome.value),
+    // oxlint-disable-next-line unicorn/no-thenable
+    then: step('restart', (outcome: LoopOutcome) => restart_phase(deps, outcome.value), {
+      description:
+        'put the worktree back at the seed with the locked tests (no model call); the contract and the recorded commands are kept, and the next builder hears nothing of the rounds before',
+    }),
+    otherwise: step('no_restart', (outcome: LoopOutcome) => outcome.value, {
+      description: 'the rounds go on from where the run is',
+    }),
+  });
+  const half: Step<LoopOutcome, LoopOutcome> = sequence(
+    [
+      restart,
+      step('hand_over', (s: LoopState): RunInput => ({ resume_from: s }), {
+        description: 'the contract and the tests go to the next build',
+      }),
+      // The review seat reads its own copy of the build, through an engine
+      // made on that copy as the contract seat's and the tester's are.
+      build_flow({ ...deps, seats: { ...deps.seats, review: { engine_for: deps.seed_engine } } }, resume_from),
+    ],
+    { name: 'half' },
+  );
   return sequence(
     [
       step('open', (input: RunInput) => input.resume_from ?? initial_state(), {
@@ -646,12 +704,17 @@ export function build_full_flow(deps: FullFlowDeps, resume_from: LoopState | nul
       }),
       contract,
       tests,
-      step('hand_over', (s: LoopState): RunInput => ({ resume_from: s }), {
-        description: 'the contract and the tests go to the first build',
+      loop<LoopState, LoopOutcome, LoopOutcome>({
+        name: 'halves',
+        description: 'the rounds from the seed, then under --worktree once more from the seed with a fresh builder',
+        init: (s) => ({ value: s, converged: false }),
+        body: half,
+        guard: step('settled', (outcome: LoopOutcome) => ({ stop: !restart_due(config, outcome.value), state: outcome }), {
+          description: 'stop unless the rounds ran out with a restart left: only under --worktree, and once',
+        }),
+        finish: (outcome) => outcome,
+        max_rounds: MAX_HALVES,
       }),
-      // The review seat reads its own copy of the build, through an engine
-      // made on that copy as the contract seat's and the tester's are.
-      build_flow({ ...deps, seats: { ...deps.seats, review: { engine_for: deps.seed_engine } } }, resume_from),
     ],
     { name: 'volley_full' },
   );

@@ -283,6 +283,40 @@ export function create_worktree(options: {
   return { path, branch: options.branch };
 }
 
+/**
+ * Return the run's worktree to the seed: the commit `seed` checked out as it
+ * was, with everything a build left since thrown away, tracked or not,
+ * ignored or not, and any checkpoint commit dropped from the run branch. The
+ * linked `node_modules` stays, since it is the workspace's install and not
+ * the run's work. A full run's restart calls it, so a fresh builder starts
+ * from what the first one did.
+ *
+ * Only ever the worktree: the harness never resets the caller's workspace
+ * (D37 (no-caller-commits) in
+ * `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/`).
+ * A build can delete the checkout's `.git` file, and git run there would then
+ * find whatever repository holds the directory, so the reset is refused
+ * unless git names the worktree itself as the top of its tree, on the run's
+ * own branch.
+ */
+export function reset_worktree(options: { workspace: string; branch: string; seed: string }): void {
+  const path = worktree_path(options.workspace);
+  if (!existsSync(path)) {
+    throw check_error(`the run's worktree is gone from ${path}, so it can't go back to the seed`);
+  }
+  const top = git(path, ['rev-parse', '--show-toplevel']);
+  const head = git(path, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const at_top = top.status === 0 && realpathSync(top.stdout.trim()) === realpathSync(path);
+  if (!at_top || head.stdout.trim() !== options.branch) {
+    throw check_error(
+      `${path} is no longer the run's worktree on ${options.branch}, so it is left as it is, with no reset; ` +
+        'check what the build did to its .git file or its branch',
+    );
+  }
+  git_ok(path, ['reset', '--hard', '--quiet', options.seed]);
+  git_ok(path, ['clean', '-ffdxq', '-e', 'node_modules']);
+}
+
 /** What a teardown left behind. Both fields are null on the discarding path —
  * branch and checkout are gone, which is the point. */
 export type TeardownOutcome = {

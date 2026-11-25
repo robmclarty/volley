@@ -23,6 +23,7 @@ import { resolve_baseline } from './changes.js';
 import { uses_claude_cli } from './claude_cli_permissions.js';
 import { exit_code_for_error, exit_code_for_status, EXIT_SUCCESS } from './exit_codes.js';
 import { find_run_state, load_resume_state } from './iteration.js';
+import { full_run, rounds_remain } from './loop_state.js';
 import {
   EXIT_MATRIX_INCOMPLETE,
   load_arms_file,
@@ -605,7 +606,7 @@ async function main(argv: string[]): Promise<number> {
     .option('--hidden-share <share>', "With --verify always, the share of the accepted tests, 0 to 1, kept out of the workspace and run only after a green gate, rounded down with one hidden once three are accepted (default: a third)")
     .option('--critic-prefilter <model[@effort]>', "After a green check, a cheap read-only seat on the critic's provider judges first: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides (default: off)")
     .option('--lean-seats', 'Run the read-mostly seats (critic, tester, prefilter) in a smaller Claude Code session, claude_cli only (default: off)')
-    .option('--max-iterations <n>', 'Iteration cap')
+    .option('--max-iterations <n>', 'Iteration cap (default: 10). With --verify always, the rounds from the seed (default: 3); under --worktree a run that uses them all, or sees the same failure twice running, restarts once from the seed with a fresh builder for as many again')
     .option('--max-cost-usd <usd>', 'Hard USD ceiling, enforced in the loop guard')
     .option('--git', 'Auto-commit after each phase (workspace must be a git repo)')
     .option('--worktree', 'Isolate the builder run in a per-run git worktree (workspace must be a git repo)')
@@ -695,9 +696,15 @@ async function main(argv: string[]): Promise<number> {
         started_at: resume.started_at,
         state_dir,
       });
-      if (resume.iterations_completed >= config.max_iterations) {
+      if (!rounds_remain(config, resume.state)) {
+        // A full run counts its rounds from the seed it last started from,
+        // and may have a restart to take first.
         throw config_error(
-          `run already completed ${String(resume.iterations_completed)} of ${String(config.max_iterations)} iterations`,
+          full_run(config)
+            ? `run already completed its rounds: ${String(resume.iterations_completed)} iteration(s), at ` +
+                `${String(config.max_iterations)} a seed${resume.state.restart === null ? '' : ', with its restart taken'}. ` +
+                'There is nothing left to resume; start a new run'
+            : `run already completed ${String(resume.iterations_completed)} of ${String(config.max_iterations)} iterations`,
         );
       }
       const renderer = make_renderer(config);

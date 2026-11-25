@@ -355,14 +355,24 @@ export function archive_refuted(config: ResolvedConfig, refuted: LoopState['refu
  * completed iteration its failure record, its hidden run and its
  * verification, which the next builder hears of, and the record of commands
  * the next round re-runs, with the hashes its narrow pass's diff is read
- * against. Each is what the run had
+ * against, the failures it saw twice running, and its restart, which say
+ * which half the run stopped in. Each is what the run had
  * before it stopped, or none when it hadn't got that far. */
 function archived_full_run(
   run: StateLocation,
   completed: number,
 ): Pick<
   LoopState,
-  'contract' | 'red_first' | 'refuted' | 'failures' | 'hidden' | 'verification' | 'recorded' | 'verified_hashes'
+  | 'contract'
+  | 'red_first'
+  | 'refuted'
+  | 'failures'
+  | 'hidden'
+  | 'verification'
+  | 'recorded'
+  | 'verified_hashes'
+  | 'repeats'
+  | 'restart'
 > {
   const contract = read_json(state_path(run, CONTRACT_FILE)) as Contract | null;
   const red_first = read_json(state_path(run, RED_FIRST_FILE)) as RedFirstRecord | null;
@@ -380,7 +390,20 @@ function archived_full_run(
     verification: (recorded?.['verification'] ?? null) as Verification | null,
     recorded: Array.isArray(recorded?.['recorded']) ? (recorded['recorded'] as LoopState['recorded']) : [],
     verified_hashes: (recorded?.['verified_hashes'] ?? {}) as LoopState['verified_hashes'],
+    repeats: Array.isArray(recorded?.['repeats'])
+      ? recorded['repeats'].filter((key): key is string => typeof key === 'string')
+      : [],
+    restart: archived_restart(recorded?.['restart']),
   };
+}
+
+/** An archived restart, or null for none: a run that hasn't taken it, or an
+ * archive from before a run could. */
+function archived_restart(recorded: unknown): LoopState['restart'] {
+  if (typeof recorded !== 'object' || recorded === null) return null;
+  const { after_round, reason } = recorded as Record<string, unknown>;
+  if (typeof after_round !== 'number' || !Number.isInteger(after_round) || after_round < 1) return null;
+  return reason === 'round_cap' || reason === 'repeat_failure' ? { after_round, reason } : null;
 }
 
 /** Archive one completed iteration: verdict files, check artifacts, the
@@ -529,6 +552,12 @@ export function archive_iteration(
           regression: state.regression,
           recorded: state.recorded,
           verified_hashes: state.verified_hashes,
+          // The failures open this iteration and the one before it with the
+          // same reproduction, and the run's restart once it has taken it:
+          // the round it came after and why (D41 (repeat-restarts)). A
+          // resumed run reads both back, to land in the half it stopped in.
+          repeats: state.repeats,
+          restart: state.restart,
         }
       : {}),
     iteration_cost_usd: state.iteration_cost_usd,
@@ -1096,6 +1125,8 @@ export function load_resume_state(
           verification: null,
           recorded: [],
           verified_hashes: {},
+          repeats: [],
+          restart: null,
         }),
     regression: null,
   };
