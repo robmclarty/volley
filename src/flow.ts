@@ -56,36 +56,41 @@
  * contract seat drafts the items over a copy of the seed, the red-first tests
  * are written from them, and each round is a fresh builder, the check, the
  * hidden tests and then, on a green gate whose hidden tests passed, a fresh
- * verifier in a copy of the build, whose every command the harness re-runs
- * before it tallies the round. No critic runs and no seat's word ends the
+ * read-only review of the change's diff and a fresh verifier in a copy of
+ * the build, handed the review's leads, whose every command the harness
+ * re-runs before it tallies the round. A lead the verifier turned into a
+ * confirmed finding blocks as any finding does; every other lead goes to the
+ * run's ledger and sends no work back. No critic runs and no seat's word ends the
  * run: the guard reads the tally (D8 (harness-tallies)). A confirmed `fail`
  * goes to the next builder with its command and what it showed. A resumed
  * full run keeps its contract and its tests, so neither seat runs again.
  * Drawn the same way:
  *
- *   volley_full                    sequence
- *   ├─ open                        the run's state: fresh, or the resumed run's
- *   ├─ contract                    model call drafting the contract over a throwaway copy of the seed
- *   ├─ tests                       model call writing one test per contract item in a copy of the seed, then each test alone on the seed: rejected and archived, or written into the build root
- *   ├─ hand_over                   the contract and the tests go to the first build
- *   └─ volley                      loop: one round per iteration, up to max_iterations
- *      ├─ iteration                sequence
- *      │  ├─ build                 open the iteration unless the tester did, run the builder, measure the change
- *      │  │  └─ builder            model call: one agentic session in the build root
- *      │  ├─ gate_check            branch: did the build alone cross the cost cap, or flag a test conflict?
- *      │  │  ├─ then  skip_check   record the check as skipped: no check, hidden test or verifier this iteration
- *      │  │  └─ else  check        the deterministic gate: checkride, a command, or none
- *      │  ├─ hide                  branch: did this iteration build to a green gate, with hidden tests kept?
- *      │  │  ├─ then  hidden       run the hidden tests in copies of the build root; a seat hears only a failed item
- *      │  │  └─ else  no_hidden    no hidden test due this iteration
- *      │  ├─ prove                 branch: did this iteration build to a green gate whose hidden tests passed?
- *      │  │  ├─ then  verifier     model call with a shell in a throwaway copy of the build root, then the harness's re-runs and its tally
- *      │  │  └─ else  no_verifier  nothing to verify this iteration
- *      │  ├─ score                 branch: did this iteration build, with --holdout set?
- *      │  │  ├─ then  holdout      run the hidden holdout in a copy of the build root and archive its output; no seat sees either
- *      │  │  └─ else  no_holdout   nothing to score this iteration
- *      │  └─ record                archive the iteration and rewrite the run summary
- *      └─ guard  gate              stop on a green check, passed hidden tests and a tally that isn't failed, the cost cap, a gate edit, or a test conflict
+ *   volley_full                     sequence
+ *   ├─ open                         the run's state: fresh, or the resumed run's
+ *   ├─ contract                     model call drafting the contract over a throwaway copy of the seed
+ *   ├─ tests                        model call writing one test per contract item in a copy of the seed, then each test alone on the seed: rejected and archived, or written into the build root
+ *   ├─ hand_over                    the contract and the tests go to the first build
+ *   └─ volley                       loop: one round per iteration, up to max_iterations
+ *      ├─ iteration                 sequence
+ *      │  ├─ build                  open the iteration unless the tester did, run the builder, measure the change
+ *      │  │  └─ builder             model call: one agentic session in the build root
+ *      │  ├─ gate_check             branch: did the build alone cross the cost cap, or flag a test conflict?
+ *      │  │  ├─ then  skip_check    record the check as skipped: no check, hidden test or verifier this iteration
+ *      │  │  └─ else  check         the deterministic gate: checkride, a command, or none
+ *      │  ├─ hide                   branch: did this iteration build to a green gate, with hidden tests kept?
+ *      │  │  ├─ then  hidden        run the hidden tests in copies of the build root; a seat hears only a failed item
+ *      │  │  └─ else  no_hidden     no hidden test due this iteration
+ *      │  ├─ prove                  branch: did this iteration build to a green gate whose hidden tests passed?
+ *      │  │  ├─ then  verify_round  sequence
+ *      │  │  │  ├─ review           model call reading the change read-only in a throwaway copy, for leads on the lines it adds
+ *      │  │  │  └─ verifier         model call with a shell in a throwaway copy of the build root, handed the review's leads, then the harness's re-runs, its tally and the ledger
+ *      │  │  └─ else  no_verifier   nothing to verify this iteration
+ *      │  ├─ score                  branch: did this iteration build, with --holdout set?
+ *      │  │  ├─ then  holdout       run the hidden holdout in a copy of the build root and archive its output; no seat sees either
+ *      │  │  └─ else  no_holdout    nothing to score this iteration
+ *      │  └─ record                 archive the iteration and rewrite the run summary
+ *      └─ guard  gate               stop on a green check, passed hidden tests and a tally that isn't failed, the cost cap, a gate edit, or a test conflict
  *
  * fascicle's `describe.diagram` draws the tree below from the flow itself, and
  * `test/unit/flow_diagram.test.ts` holds it to the code: change a row by changing
@@ -189,9 +194,10 @@ import {
   skip_red_phase,
   skip_verify_phase,
   test_phase,
+  review_round_phase,
   verifier_round_phase,
 } from './phases.js';
-import type { PhaseDeps, SeatEngineFor, VerifierRoundSeat } from './phases.js';
+import type { PhaseDeps, ReviewRoundSeat, SeatEngineFor, VerifierRoundSeat } from './phases.js';
 import { make_tester_step } from './tester/run.js';
 import type { TesterDeps } from './tester/run.js';
 import { phase_error } from './types.js';
@@ -232,7 +238,13 @@ export type TesterSeat = Pick<TesterDeps, 'engine' | 'tools' | 'tool_set' | 'on_
  * seat's model wiring and the builder's `bash` executor. The two seats share
  * one engine unless they reach one provider at different URLs. */
 export type FlowDeps = PhaseDeps & {
-  seats: { builder: BuilderSeat; critic: CriticSeat; tester?: TesterSeat; verifier?: VerifierRoundSeat };
+  seats: {
+    builder: BuilderSeat;
+    critic: CriticSeat;
+    tester?: TesterSeat;
+    verifier?: VerifierRoundSeat;
+    review?: ReviewRoundSeat;
+  };
   /** The local builder's `bash` executor, or null for the host `spawnSync`
    * default (and for `claude_cli`, which supplies no volley tools). */
   bash_executor: BashExecutor | null;
@@ -416,21 +428,37 @@ function hidden_step(deps: PhaseDeps): Step<LoopState, LoopState> {
   });
 }
 
-/** The verifier (`--verify always`): after a green gate whose hidden tests
- * passed, a fresh verifier session tries each contract item in a copy of
- * the build, the harness re-runs what it recorded and tallies the round, and
- * the guard reads the tally. Every other iteration passes straight through.
- * Only a flow built with a verifier seat has this step. */
-function prove_step(deps: PhaseDeps, seat: VerifierRoundSeat): Step<LoopState, LoopState> {
+/** The review and the verifier (`--verify always`): after a green gate
+ * whose hidden tests passed, a fresh read-only review session reads the
+ * change's diff for leads, then a fresh verifier session tries each
+ * contract item in a copy of the build and is handed those leads to
+ * reproduce. The harness re-runs what it recorded and tallies the round,
+ * a lead it confirmed blocking as any finding does and every other going to
+ * the run's ledger, and the guard reads the tally. Every other iteration
+ * passes straight through. Only a flow built with a verifier seat has this
+ * step; one built without a review seat runs the verifier alone. */
+function prove_step(deps: PhaseDeps, seat: VerifierRoundSeat, review: ReviewRoundSeat | undefined): Step<LoopState, LoopState> {
+  const verifier = step('verifier', (s: LoopState, ctx) => verifier_round_phase(deps, seat, s, ctx), {
+    description:
+      "model call with a shell in a throwaway copy of the build root, handed the review's leads, then the harness's re-runs, its tally and the ledger",
+  });
   return branch({
     name: 'prove',
     description: 'did this iteration build to a green gate whose hidden tests passed?',
     when: (s: LoopState) => verify_due(s),
     // oxlint-disable-next-line unicorn/no-thenable
-    then: step('verifier', (s: LoopState, ctx) => verifier_round_phase(deps, seat, s, ctx), {
-      description:
-        "model call with a shell in a throwaway copy of the build root, then the harness's re-runs and its tally",
-    }),
+    then:
+      review === undefined
+        ? verifier
+        : sequence(
+            [
+              step('review', (s: LoopState, ctx) => review_round_phase(deps, review, s, ctx), {
+                description: 'model call reading the change read-only in a throwaway copy, for leads on the lines it adds',
+              }),
+              verifier,
+            ],
+            { name: 'verify_round' },
+          ),
     otherwise: step('no_verifier', (s: LoopState) => s, { description: 'nothing to verify this iteration' }),
   });
 }
@@ -514,7 +542,7 @@ export function build_flow(
               otherwise: check,
             }),
             hidden_step(deps),
-            prove_step(deps, verifier),
+            prove_step(deps, verifier, deps.seats.review),
             score_step(deps),
             record,
           ],
@@ -611,7 +639,9 @@ export function build_full_flow(deps: FullFlowDeps, resume_from: LoopState | nul
       step('hand_over', (s: LoopState): RunInput => ({ resume_from: s }), {
         description: 'the contract and the tests go to the first build',
       }),
-      build_flow(deps, resume_from),
+      // The review seat reads its own copy of the build, through an engine
+      // made on that copy as the contract seat's and the tester's are.
+      build_flow({ ...deps, seats: { ...deps.seats, review: { engine_for: deps.seed_engine } } }, resume_from),
     ],
     { name: 'volley_full' },
   );

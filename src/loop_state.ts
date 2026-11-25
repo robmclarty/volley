@@ -52,6 +52,7 @@ export function initial_state(): LoopState {
     contract_cost_usd: 0,
     verifier: null,
     verifier_cost_usd: 0,
+    review: null,
     verification: null,
     refuted: [],
   };

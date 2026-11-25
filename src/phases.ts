@@ -26,7 +26,7 @@ import { run_checkride } from './check/checkride.js';
 import { CHECK_REJECTED, rejected_check, run_command_check, skipped_check } from './check/command.js';
 import { builder_rungs } from './config.js';
 import { run_critic } from './critic/run.js';
-import { accumulate, cost_cap_hit } from './cost.js';
+import { accumulate, add_usage, cost_cap_hit, phase_record } from './cost.js';
 import { command_env } from './engine.js';
 import type { CriticStep } from './critic/run.js';
 import {
@@ -52,8 +52,11 @@ import {
 } from './iteration.js';
 import { contract_model, make_contract_step, run_contract } from './contract/run.js';
 import type { ContractDeps } from './contract/run.js';
+import { archive_ledger, lead_slugs, merge_ledger, open_leads, read_ledger, settle_leads } from './ledger.js';
 import { climb_reason, critic_off, rung_for_build, tester_opened, tester_proof_of } from './loop_state.js';
 import type { Renderer } from './render/renderer.js';
+import { review_model, run_review } from './review/run.js';
+import type { ReviewDeps } from './review/run.js';
 import { write_run_summary } from './summary.js';
 import { run_red_first_tester, run_tester, tester_model } from './tester/run.js';
 import type { RedFirstDeps, TesterStep } from './tester/run.js';
@@ -281,6 +284,7 @@ function next_iteration(s: LoopState): LoopState {
     hidden: null,
     test_conflict: null,
     verifier: null,
+    review: null,
     verification: null,
   };
 }
@@ -685,6 +689,67 @@ export function contract_line(contract: Contract, left_out: number): string {
   );
 }
 
+/** The review seat of a run: how it gets an engine on its copy of the
+ * build, as `run_review` takes it. */
+export type ReviewRoundSeat = Pick<ReviewDeps, 'engine_for'>;
+
+/** `review`: under `--verify always`, on a round the verifier is due, one
+ * fresh read-only session over a throwaway copy of the build reads the
+ * change's diff from the baseline for what running can't see (part 5). The
+ * leads it raises on lines the change added are held for the verifier's
+ * pass that follows, which reproduces them or leaves them for the ledger;
+ * none reaches a builder (D18 (review-own-seat)). A change with no diff, or
+ * a build root outside git, has nothing to review, and the seat isn't
+ * called. Its spend joins the run's and the round's totals. */
+export async function review_round_phase(
+  deps: PhaseDeps,
+  seat: ReviewRoundSeat,
+  s: LoopState,
+  ctx: RunContext,
+): Promise<LoopState> {
+  const { config, renderer } = deps;
+  const n = s.iteration;
+  const contract = s.contract;
+  if (contract === null) throw phase_error('review', n, new Error('there is no contract to review against'));
+  const root = build_root(config.workspace, config.worktree);
+  const patch = collect_patch(change_options(deps, root))?.text.toString('utf8') ?? '';
+  if (patch.trim() === '') return { ...s, review: null };
+  renderer.phase_start(n, 'review');
+  let ran: Awaited<ReturnType<typeof run_review>>;
+  try {
+    ran = await run_review(
+      {
+        build_root: resolve(root),
+        linked_modules: linked_modules(config.workspace, config.worktree),
+        keep_out: [config.workspace, run_state_dir(config)],
+        ...seat,
+        config,
+        on_chunk: renderer.critic_chunk,
+      },
+      { goal: config.prompt, items: contract.items, patch },
+      ctx,
+    );
+  } catch (err) {
+    throw phase_error('review', n, err);
+  }
+  if (!ran.ok) throw phase_error('review', n, new Error(ran.reason));
+  const { leads, dropped, result } = ran.value;
+  const record = phase_record(result, review_model(config));
+  const cost = record.cost_usd ?? 0;
+  const kept = open_leads(leads);
+  renderer.phase_end(n, 'review', true, `${String(kept.length)} lead(s)`);
+  renderer.cost_line(n, 'review', record.cost_usd, s.total_cost_usd + cost);
+  dropped.forEach((lead) => renderer.info(`review: dropped a lead at ${lead.lead.file}:${String(lead.lead.line)}, ${lead.reason}`));
+  return {
+    ...s,
+    review: { record, leads: kept, dropped },
+    total_usage: add_usage(s.total_usage, result.usage),
+    total_cost_usd: s.total_cost_usd + cost,
+    iteration_cost_usd: s.iteration_cost_usd + cost,
+    cost_warned: s.cost_warned || record.cost_usd === null,
+  };
+}
+
 /** The verifier seat of a run: the engine its session goes through, the
  * environment its guard and commands read, and how a `claude_cli` seat's
  * sandboxed engine is derived, as `run_verifier` takes them. */
@@ -692,14 +757,18 @@ export type VerifierRoundSeat = Pick<VerifierDeps, 'engine' | 'env' | 'sandbox_e
 
 /** `verifier`: under `--verify always`, after a green gate whose hidden
  * tests all passed, one fresh verifier session in a throwaway copy of the
- * build root tries each contract item (part 4). The harness then re-runs
- * every command it recorded in clean copies, with no model call, skipping
- * any it refuted in an earlier round (D27 (exit-code-reproduction), D33
- * (pass-reproduced)), and tallies the round (D8 (harness-tallies)): a
- * confirmed `fail` sends the work back, with its command and what it showed,
- * and nothing the seat says ends the run. The tally, the contract and each
- * item's evidence are archived in the run's state directory, the refuted
- * commands beside them, each by rename. */
+ * build root tries each contract item (part 4), and is handed the round's
+ * review leads to reproduce. The harness then re-runs every command it
+ * recorded in clean copies, with no model call, skipping any it refuted in
+ * an earlier round (D27 (exit-code-reproduction), D33 (pass-reproduced)),
+ * and tallies the round (D8 (harness-tallies)): a confirmed `fail` sends the
+ * work back, with its command and what it showed, and nothing the seat says
+ * ends the run. A lead the verifier turned into a confirmed finding blocks
+ * as any finding does, raised by a review lead (D47 (failure-source)); every
+ * other lead goes to the run's ledger, which never sends work back. The
+ * tally, the contract, each item's evidence and the ledger are archived in
+ * the run's state directory, the refuted commands beside them, each by
+ * rename. */
 export async function verifier_round_phase(
   deps: PhaseDeps,
   seat: VerifierRoundSeat,
@@ -717,11 +786,12 @@ export async function verifier_round_phase(
     linked_modules: linked_modules(config.workspace, config.worktree),
     keep_out: [config.workspace, run_dir],
   };
+  const leads = s.review?.leads ?? [];
   let ran: Awaited<ReturnType<typeof run_verifier>>;
   try {
     ran = await run_verifier(
       { ...copy, ...seat, config, on_chunk: renderer.critic_chunk },
-      { goal: config.prompt, items: contract.items },
+      { goal: config.prompt, items: contract.items, ...(leads.length > 0 ? { leads } : {}) },
       ctx,
     );
   } catch (err) {
@@ -743,15 +813,23 @@ export async function verifier_round_phase(
     hidden: s.hidden === null ? null : { passed: s.hidden.passed, total: s.hidden.total, failed_items: s.hidden.failed_items },
     round: n,
     history: s.failures,
+    lead_slugs: lead_slugs(leads),
   });
   const files = archive_verdict(run_dir, contract, report, verdict);
   archive_refuted(config, report.refuted);
+  const settled = s.review === null ? null : settle_leads(leads, report, n);
+  if (settled !== null && settled.ledger.length > 0) {
+    archive_ledger(run_dir, merge_ledger(read_ledger(run_dir), settled.ledger));
+    settled.ledger.forEach((entry) =>
+      renderer.info(`ledger: ${entry.slug} at ${entry.file}:${String(entry.line)}, a lead the verifier did not reproduce`),
+    );
+  }
   renderer.phase_end(n, 'verifier', verdict.status !== 'failed', verdict.status);
   renderer.cost_line(n, 'verifier', folded.verifier?.cost_usd ?? null, folded.total_cost_usd);
   renderer.info(`verdict: ${verdict.status}${verdict.reasons.length > 0 ? ` (${verdict.reasons.join('; ')})` : ''}`);
   return {
     ...folded,
-    verification: { report, verdict, files },
+    verification: { report, verdict, files, ...(settled !== null ? { leads: settled } : {}) },
     refuted: report.refuted,
     failures: verdict.failures,
   };

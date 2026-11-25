@@ -46,6 +46,7 @@ import { refuse_uncontained_verifier, unguarded_builder } from '../config.js';
 import { named_item_id } from '../contract/index.js';
 import { command_env, seat_base_url, verifier_network_allowlist, verifier_sandbox_engine } from '../engine.js';
 import type { VerifierNetworkInput, VerifierSandboxOptions } from '../engine.js';
+import type { OpenLead } from '../ledger.js';
 import { prewarm_ollama_model } from '../prewarm.js';
 import type { ContractItem, ResolvedConfig } from '../types.js';
 import { workspace_inventory } from '../workspace_tools.js';
@@ -367,6 +368,9 @@ export type VerifierInput = {
   goal: string;
   /** The contract's items, each of which gets one result. */
   items: readonly ContractItem[];
+  /** The review seat's open leads, for this pass to reproduce or leave;
+   * absent on a pass no review preceded. */
+  leads?: readonly OpenLead[];
 };
 
 /** What the seat's session came to: its report as the harness holds it, what
@@ -435,6 +439,7 @@ export async function run_verifier(
           items: input.items,
           inventory: workspace_inventory(copy.root),
           left_out: copy.left_out,
+          ...(input.leads !== undefined ? { leads: input.leads } : {}),
         });
         return await ctx.call(seat, prompt);
       } finally {

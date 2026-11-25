@@ -18,6 +18,8 @@
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { EFFORT_RUNGS } from './config.js';
+import { read_ledger } from './ledger.js';
+import type { LedgerEntry } from './ledger.js';
 import type {
   BuilderProvider,
   CriticProvider,
@@ -29,7 +31,7 @@ import type {
   TesterProof,
   Verdict,
 } from './types.js';
-import { state_path } from './workspace.js';
+import { run_state_dir, state_path } from './workspace.js';
 
 /** How a role reached the model. volley stays on the `ai_sdk` transport for the
  * local providers (fascicle 0.14.0 defaults `transport` to `'ai_sdk'`, so
@@ -154,7 +156,10 @@ export type ComparisonSummary = {
 };
 
 /** `RunResult` plus the comparison block; the run's `summary.json` mirrors this. */
-export type RunSummary = RunResult & { comparison: ComparisonSummary };
+/** A run's summary: its result, the comparison block, and on a full run
+ * the run's ledger, the review leads that never became evidence and so sent
+ * no work back. */
+export type RunSummary = RunResult & { comparison: ComparisonSummary; ledger?: LedgerEntry[] };
 
 /** The subset of an archived per-iteration summary (written by
  * `archive_iteration`) the comparison block reads. Every field is optional so a
@@ -389,6 +394,10 @@ export function build_run_summary(config: ResolvedConfig, result: RunResult): Ru
       holdout_final: holdout_final(archives, holdout_points),
       ladder_flat: config.mode !== 'run' || ladder_flat(archives, config.builder_model),
     },
+    // The full run's ledger: every review lead the verifier didn't turn into
+    // a confirmed finding (`./ledger.ts`). Reported, never a reason the run
+    // went back. Absent on every other run. Additive.
+    ...(config.verify === 'always' ? { ledger: read_ledger(run_state_dir(config)) } : {}),
   };
 }
 

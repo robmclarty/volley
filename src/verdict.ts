@@ -152,7 +152,13 @@ export function tally_verdict(input: TallyInput): VerdictRecord {
     reasons.push(`${String(hidden.total - hidden.passed)} of ${String(hidden.total)} hidden tests failed`);
   }
   for (const item of items.filter((entry) => entry.status === 'fail')) reasons.push(`${item.id} (${item.slug}) failed, reproduced`);
-  for (const finding of confirmed_findings) reasons.push(`a finding beyond the contract, ${finding.slug}, reproduced`);
+  for (const finding of confirmed_findings) {
+    reasons.push(
+      input.lead_slugs?.has(finding.slug) === true
+        ? `a review lead, ${finding.slug}, reproduced`
+        : `a finding beyond the contract, ${finding.slug}, reproduced`,
+    );
+  }
   const failed = reasons.length > 0;
   if (!failed && unverified.length > 0) reasons.push(`not verified: ${unverified.join(', ')}`);
 

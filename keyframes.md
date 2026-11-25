@@ -70,7 +70,7 @@ evidence, and nothing else: planning stays inside the builder's own autonomy.
     src/contract/prompt.ts, src/verifier/schema.ts, src/verifier/reproduce.ts,
     src/verifier/index.ts, src/verifier/run.ts, src/verifier/prompt.ts, src/verifier/tools.ts,
     src/verdict.ts, src/hidden_tests.ts, src/use_ledger.ts, src/review/run.ts,
-    src/review/prompt.ts, src/review/presets/review.md, src/review/schema.ts
+    src/review/prompt.ts, src/review/presets/review.md, src/review/schema.ts, src/ledger.ts
 
 ## Constraints
 

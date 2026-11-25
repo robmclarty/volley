@@ -274,7 +274,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - like: `test/integration/tester_seat.test.ts`
     - proof: `pnpm exec vitest run test/integration/full_run.test.ts test/unit/flow_diagram.test.ts test/integration/baseline_arm.test.ts` passes; `--verify always` runs contract, tests, build, check, hidden tests and verify in that order with a fresh session each and no critic, a critic preset beside it is a config error and the contract, tester, verifier and review seats take `--verify-provider`, `--verify-url` and `--verify-model`, each defaulting to the critic's value, with `--<seat>-model` on top (D39 (verify-seat-flags)), a confirmed `fail` reaches the next builder with its command and what it showed, `--verify never` is the default and today's run, `--verify auto` is refused per D23 (auto-unset), cost is counted per seat, and a resumed run keeps its contract, tests and refuted list
     - model: fable (the whole topology, under keyframes C9)
-28. [ ] feat(review): the read-only review seat, findings as leads
+28. [x] feat(review): the read-only review seat, findings as leads
     - seam: `src/review/run.ts`, `src/review/prompt.ts`, `src/review/presets/review.md`, `src/review/schema.ts`, `src/config.ts`, `src/cli.ts`, `src/claude_cli_permissions.ts`, `src/types.ts`, `keyframes.md`, `test/unit/review_prompt.test.ts`, `test/integration/review_seat.test.ts`
     - like: `src/critic/run.ts`
     - proof: `pnpm exec vitest run test/unit/review_prompt.test.ts test/integration/review_seat.test.ts test/unit/claude_cli_permissions.test.ts` passes; the seat has no write tool and no shell, each lead carries a file and a line the change introduced, a lead on an untouched line is dropped, and no lead reaches the builder

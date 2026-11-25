@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 28 — feat(review): the read-only review seat, findings as leads
+**Current step:** 29 — feat(verifier): leads go to the verifier, the rest to a ledger
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -42,7 +42,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 25. feat(tester): the hidden share, run at verdict time
 - ☑ 26. feat(builder): flag a test that conflicts with the goal
 - ☑ 27. feat(loop): the full run under `--verify always`
-- ☐ 28. feat(review): the read-only review seat, findings as leads
+- ☑ 28. feat(review): the read-only review seat, findings as leads
 - ☐ 29. feat(verifier): leads go to the verifier, the rest to a ledger
 - ☐ 30. feat(loop): narrow rounds, a regression re-run with no model call
 - ☐ 31. feat(loop): three rounds, one restart with a fresh builder, then stop
@@ -71,6 +71,8 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] one of two live verifier sessions on fascicle 0.19.2 listed only StructuredOutput in result.tool_calls though its report quoted code it must have read: check before step 10 archives tool calls as evidence
 - [x] verifier sandbox NO_PROXY: Claude Code's sandbox lists the private ranges in NO_PROXY, so curl to an allowlisted LAN *IP* goes direct and is refused; drop them for the seat if curl-by-IP matters (NODE_USE_ENV_PROXY=1 was set in step 47 at Rob's ask, so Node's fetch already gets through)
 - [x] hidden tests run the builder's code unsandboxed on the host (as the holdout and the check do), so build code that copies what it finds at test time into the workspace would carry a hidden test to the next session: decide whether hidden runs go under the claude_code sandbox or a write-restricted sandbox-exec
+- [ ] the review seat's spend joins the run total but has no review_cost_usd counter of its own; step 33 (render) is the natural home
+- [ ] the review reads the whole diff from the baseline, so the harness-placed visible red-first tests show as added files it could raise leads on; consider filtering them out of the review's patch
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -1037,3 +1039,67 @@ folder, so it rides the branch into the PR.)*
 
 - 2026-11-24 — step 27 checkpointed · 1a72e99e7 — feat(loop): the full run under `--verify always` (1 drift)
 - 2026-11-24 — step 41 checkpointed · 0a4bef7ee — feat(ledger): the real-use ledger and `volley ledger mark` (5m)
+- 2026-11-24 — step 28 checkpointed · ccb84a66c — feat(review): the read-only review seat, findings as leads (1 drift, 78m)
+
+  **Summary**: The review seat is built and its proof passes. It is one read-only session over a throwaway copy of the build, with no write tool and no shell on any provider. Its leads must each name a file and a line the change added, and the harness drops any other lead, with the reason. Leads go only to the caller, never to the build. At your word, `keyframes.md`'s M8 paths dropped the four `(new)` markers and gained `src/use_ledger.ts`, and the gate is green.
+
+  1. The keyframes.md Map edit, made at your word
+  2. A lead is held to the lines the change added
+  3. The prompt is written to stay quiet
+  4. Confinement, and `--review-model`
+  5. Outside the seam, and one packaging gap
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/unit/review_promp…` · exit 0 · 1.9s
+  decisions    3 of 3 honored
+  constraints  8 of 8 honored
+  plumb        seam 11 · reach 4 · out 2
+               - test/integration/cli.test.ts
+               - test/unit/lean_seats.test.ts
+  diff         +759 -6 across 17 files
+               - keyframes.md +2 -2
+               - src/claude_cli_permissions.ts +13 -3
+               - src/cli.ts +3 -0
+               - src/config.ts +13 -0
+               - src/iteration.ts +1 -0
+               - src/matrix.ts +1 -0
+               - src/review/presets/review.md +13 -0
+               - and 10 more
+  spent        78 min · 2 turns · 44s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Reply "looks good" to land step 28. Then type `/plumbbob:run` again for steps 29 to 34, since the halt ended the run's grant.
+
+  **1.** The keyframes.md Map edit, made at your word
+
+  `keyframes check --strict` fails with `built-not-new` on each of `src/review/run.ts`, `src/review/prompt.ts`, `src/review/presets/review.md` and `src/review/schema.ts`. Step 1 listed them as `(new)`, and they resolve now. D3 (map-follows-code) lets the creating step take that edit, and step 28's seam names `keyframes.md`. Earlier in this run, at step 41, the session's classifier refused a `keyframes.md` edit under AGENTS.md's rule ("Don't edit `keyframes.md` unless a person asks you to"), so I didn't try again here. The edit I'd make is to M8's paths, which also brings in the ledger's path that step 41 couldn't add:
+
+  ```diff
+  -    src/verdict.ts, src/hidden_tests.ts, src/review/run.ts (new), src/review/prompt.ts (new),
+  -    src/review/presets/review.md (new), src/review/schema.ts (new)
+  +    src/verdict.ts, src/hidden_tests.ts, src/use_ledger.ts, src/review/run.ts,
+  +    src/review/prompt.ts, src/review/presets/review.md, src/review/schema.ts
+  ```
+
+  Every other slot is green: types, lint, struct, dead, dupes, links and the whole test suite.
+
+  **2.** A lead is held to the lines the change added
+
+  `introduced_lines` reads the run's unified diff into each changed file's `+` lines, numbered in the new tree. A deleted file adds none. `keep_introduced` keeps a lead only when its file and line are among them. It drops a lead on an untouched line or file, and a repeat, each with a reason the caller can record. The seat's schema asks for `file`, `line`, `slug` and `text`, and allows null for an empty list, as the other tool-holding seats do.
+
+  **3.** The prompt is written to stay quiet
+
+  `src/review/presets/review.md` names the three things running can't see: an unrequested feature, an out-of-scope change, and a constraint broken in structure. It rules out style, naming, performance, refactors, and anything the contract's items already cover. It says an empty list is the usual, correct answer, and that a lead is only a lead until the verifier reproduces it. The call's prompt carries the goal, the contract and the diff, cut at 60,000 characters with a pointer to the copy.
+
+  **4.** Confinement, and `--review-model`
+
+  A `claude_cli` seat gets `REVIEW_ALLOWED_TOOLS` (`Read(/**)`) and `REVIEW_DISALLOWED_TOOLS` (every write and Bash) plus the `--settings` blocks. Every other provider gets volley's three read tools rooted at the copy. Under `--lean-seats` it holds `Read,Grep,Glob`. `--review-model` sets its model on the full run, defaults to `--verify-model`, is refused anywhere else, and is recorded for a resume. The seat isn't wired into the full run yet: step 29 sends its leads to the verifier and the ledger.
+
+  **5.** Outside the seam, and one packaging gap
+
+  All of these are in the computed reach: `src/iteration.ts` and `src/workspace.ts` (the model recorded and read back), and `src/matrix.ts` (the setting's kind). In neither the seam nor the reach: `test/unit/lean_seats.test.ts`, whose exact map of lean tools gains `review`, and `test/integration/cli.test.ts`, whose help-order list gains `--review-model`. `package.json`'s `files` doesn't list `src/review/presets` yet, so a published build would miss `review.md`. It is in step 34's reach, and I'll add it there.

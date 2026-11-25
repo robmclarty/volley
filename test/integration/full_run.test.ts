@@ -47,7 +47,7 @@ const NAMES = { S1: 'alpha', S2: 'beta', S3: 'gamma' } as const;
 type ItemId = keyof typeof NAMES;
 const IDS = Object.keys(NAMES) as ItemId[];
 
-type Seat = 'contract' | 'tester' | 'builder' | 'verifier' | 'critic';
+type Seat = 'contract' | 'tester' | 'builder' | 'review' | 'verifier' | 'critic';
 
 /** Which seat a call is, by its system prompt: each new seat's opens on its
  * own name, and the builder's names none of them. */
@@ -56,6 +56,7 @@ function seat_of(call: MockCall): Seat {
   if (system.startsWith('You are the contract writer')) return 'contract';
   if (system.startsWith('You are the tester')) return 'tester';
   if (system.startsWith('You are the verifier')) return 'verifier';
+  if (system.startsWith('You are the reviewer')) return 'review';
   return call.role === 'critic' ? 'critic' : 'builder';
 }
 
@@ -161,6 +162,11 @@ function builder_reply(f: Fixture, work: () => void): MockReply {
   };
 }
 
+/** A review that raises no lead, as most should. */
+function review_reply(f: Fixture): MockReply {
+  return { content: { leads: [] }, cost_usd: 0.005, effect: () => appendFileSync(f.log, 'review\n') };
+}
+
 function verifier_reply(f: Fixture, report: ReportOutput): MockReply {
   return { content: report, cost_usd: 0.03, effect: () => appendFileSync(f.log, 'verifier\n') };
 }
@@ -196,6 +202,7 @@ describe('the full run under --verify always', () => {
         const seat = seat_of(call);
         if (seat === 'contract') return contract_reply(f);
         if (seat === 'tester') return tester_reply(f);
+        if (seat === 'review') return review_reply(f);
         if (seat === 'verifier') return verifier_reply(f, all_pass());
         return builder_reply(f, () => write_features(f));
       });
@@ -204,7 +211,7 @@ describe('the full run under --verify always', () => {
       expect(result.status).toBe('success');
       expect(result.iterations_completed).toBe(1);
       const seats = engine.calls.map(seat_of);
-      expect(seats).toEqual(['contract', 'tester', 'builder', 'verifier']);
+      expect(seats).toEqual(['contract', 'tester', 'builder', 'review', 'verifier']);
       // Every call is a session of its own: none resumes another.
       for (const call of engine.calls) expect(JSON.stringify(call.opts.provider_options ?? {})).not.toContain('resume');
 
@@ -238,6 +245,7 @@ describe('the full run under --verify always', () => {
         const seat = seat_of(call);
         if (seat === 'contract') return contract_reply(f);
         if (seat === 'tester') return tester_reply(f);
+        if (seat === 'review') return review_reply(f);
         if (seat === 'verifier') return verifier_reply(f, all_pass());
         return builder_reply(f, () => write_features(f));
       });
@@ -247,7 +255,8 @@ describe('the full run under --verify always', () => {
       expect(result.builder_cost_usd).toBeCloseTo(0.1);
       expect(result.verifier_cost_usd).toBeCloseTo(0.03);
       expect(result.critic_cost_usd).toBe(0);
-      expect(result.total_cost_usd).toBeCloseTo(0.16);
+      // The review's spend joins the run's total.
+      expect(result.total_cost_usd).toBeCloseTo(0.165);
       const summary = JSON.parse(readFileSync(join(run_state_dir(f.config), 'summary.json'), 'utf8')) as Record<string, unknown>;
       expect(summary['verifier_cost_usd']).toBeCloseTo(0.03);
     } finally {
@@ -264,6 +273,7 @@ describe('the full run under --verify always', () => {
         const seat = seat_of(call);
         if (seat === 'contract') return contract_reply(f);
         if (seat === 'tester') return tester_reply(f);
+        if (seat === 'review') return review_reply(f);
         if (seat === 'verifier') {
           verifications += 1;
           if (verifications > 1) return verifier_reply(f, all_pass());
@@ -314,6 +324,7 @@ describe('the full run under --verify always', () => {
         const seat = seat_of(call);
         if (seat === 'contract') return contract_reply(f);
         if (seat === 'tester') return tester_reply(f);
+        if (seat === 'review') return review_reply(f);
         if (seat === 'verifier') {
           return verifier_reply(f, {
             results: [
@@ -350,6 +361,7 @@ describe('the full run under --verify always', () => {
       expect(config.verify).toBe('always');
       const second = mock_engine((call) => {
         const seat = seat_of(call);
+        if (seat === 'review') return review_reply(f);
         if (seat === 'verifier') {
           return verifier_reply(f, {
             results: [
@@ -366,7 +378,7 @@ describe('the full run under --verify always', () => {
       const result = await run(f, second, config, resume.state);
 
       // Neither the contract seat nor the tester runs again.
-      expect(second.calls.map(seat_of)).toEqual(['builder', 'verifier']);
+      expect(second.calls.map(seat_of)).toEqual(['builder', 'review', 'verifier']);
       // The resumed builder hears the confirmed failure of the round before.
       expect(prompt_text(second.calls[0])).toContain('command: test -f src/alpha.done');
       const evidence = JSON.parse(

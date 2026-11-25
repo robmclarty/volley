@@ -75,6 +75,7 @@ function seat_of(call: MockCall): string {
   if (system.startsWith('You are the contract writer')) return 'contract';
   if (system.startsWith('You are the tester')) return 'tester';
   if (system.startsWith('You are the verifier')) return 'verifier';
+  if (system.startsWith('You are the reviewer')) return 'review';
   return 'builder';
 }
 
@@ -103,6 +104,7 @@ function full_run_engine(f: Fixture, builder?: () => MockReply): ReturnType<type
         },
       };
     }
+    if (seat === 'review') return { content: { leads: [] }, cost_usd: 0.005 };
     if (seat === 'verifier') {
       return {
         content: { results: [{ item: 'S1', status: 'pass', command: 'test -f src/hello.txt', saw: 'there' }], findings: [] },

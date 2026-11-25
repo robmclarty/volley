@@ -6,6 +6,8 @@
  * substrate's shapes, not a re-derivation.
  */
 import type { EffortLevel, FinishReason, Throughput, UsageTotals } from 'fascicle';
+import type { LeadOutcome, OpenLead } from './ledger.js';
+import type { DroppedLead } from './review/schema.js';
 import type { ArchivedFiles, CheckedReport, VerdictRecord } from './verdict.js';
 
 export type Verdict = 'approved' | 'changes_requested';
@@ -729,6 +731,10 @@ export type LoopState = {
   verifier: PhaseRecord | null;
   /** The verifier's spend across the run, apart from the other seats'. */
   verifier_cost_usd: number;
+  /** This iteration's review: the seat's session, the leads the harness
+   * kept for the verifier and the ones it dropped; null when no review ran,
+   * as on every round the verifier skips and every run but the full one. */
+  review: ReviewRound | null;
   /** This iteration's verification: the verifier's report after the
    * harness re-ran it, the tally, and its archive's files; null when no
    * verifier ran. */
@@ -742,7 +748,20 @@ export type LoopState = {
 /** One round's verification, as the full run holds it: the report after the
  * harness's re-runs, the tally of it, and where the archive put them, as
  * paths from the run's state directory. */
-export type Verification = { report: CheckedReport; verdict: VerdictRecord; files: ArchivedFiles };
+export type Verification = {
+  report: CheckedReport;
+  verdict: VerdictRecord;
+  files: ArchivedFiles;
+  /** What became of the round's review leads: those a confirmed finding
+   * stands for, and those that went to the run's ledger. Absent when no
+   * review preceded the verifier. */
+  leads?: LeadOutcome;
+};
+
+/** One round's review, as the full run holds it: the seat's session, the
+ * leads the harness kept (each under the slug the verifier reports it by),
+ * and the ones it dropped, with why. None of it reaches a builder. */
+export type ReviewRound = { record: PhaseRecord; leads: OpenLead[]; dropped: DroppedLead[] };
 
 /** One red-first test kept out of the workspace: the item it is for, with
  * the item's text (the one thing of it a builder may hear), the command
@@ -889,7 +908,7 @@ export type RunResult = {
   run_state_dir: string;
 };
 
-export type VolleyPhase = 'builder' | 'critic' | 'tester' | 'prefilter' | 'check' | 'contract' | 'verifier';
+export type VolleyPhase = 'builder' | 'critic' | 'tester' | 'prefilter' | 'check' | 'contract' | 'verifier' | 'review';
 
 /** Recoverable domain failures surface as `kind`-tagged Error values (the
  * same discrimination style as fascicle's error taxonomy) so the top-level

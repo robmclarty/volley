@@ -500,13 +500,21 @@ export function archive_iteration(
     // file it wrote, lifted out to this folder (D13 (conflict-by-file)).
     // Null on every iteration that flagged none. Additive.
     test_conflict: state.test_conflict,
-    // The full run's verifier session and its verification: the report
-    // after the harness's re-runs, the tally, and where the archive put
-    // them. Null when no verifier ran this iteration, and absent on every
-    // other run. A resumed run reads the verification back, for its next
-    // builder. Additive.
+    // The full run's review and verifier sessions and its verification:
+    // the leads the review kept and dropped, the report after the harness's
+    // re-runs, the tally with what became of each lead, and where the
+    // archive put them. Null when no review or verifier ran this iteration,
+    // and absent on every other run. A resumed run reads the verification
+    // back, for its next builder. Additive.
     ...(config.verify === 'always'
-      ? { verifier: phase_summary(state.verifier), verification: state.verification }
+      ? {
+          review:
+            state.review === null
+              ? null
+              : { ...phase_summary(state.review.record), leads: state.review.leads, dropped: state.review.dropped },
+          verifier: phase_summary(state.verifier),
+          verification: state.verification,
+        }
       : {}),
     iteration_cost_usd: state.iteration_cost_usd,
     iteration_total_cost_usd: state.total_cost_usd,
@@ -1058,6 +1066,7 @@ export function load_resume_state(
     contract_cost_usd: summary?.contract_cost_usd ?? 0,
     verifier: null,
     verifier_cost_usd: summary?.verifier_cost_usd ?? 0,
+    review: null,
     // A full run keeps its contract, its red-first tests and its refuted
     // commands, so no seat that wrote them runs again, and a refuted command
     // never runs again. Every other run has none of them.

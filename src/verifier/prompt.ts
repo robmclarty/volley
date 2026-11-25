@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { LeftOut } from '../build_copy.js';
 import { print_items } from '../contract/index.js';
+import type { OpenLead } from '../ledger.js';
 import { config_error } from '../types.js';
 import type { ContractItem, CriticProvider } from '../types.js';
 
@@ -80,6 +81,10 @@ export type VerifierPromptInput = {
   /** Links the build holds that the copy doesn't, because they lead outside
    * the build or nowhere (`with_build_copy`). */
   left_out: readonly LeftOut[];
+  /** The review seat's open leads for this pass, each under the slug a
+   * finding for it takes; none, or absent, when no review ran or it raised
+   * none. */
+  leads?: readonly OpenLead[];
 };
 
 /** The links the copy lacks, so the seat doesn't take a missing one for the
@@ -93,6 +98,26 @@ function left_out_section(left_out: readonly LeftOut[]): string[] {
     'The build holds these links to places outside it. The copy leaves them out, as does',
     'the copy your commands are re-run in, so a path through one is missing in both:',
     ...left_out.map((link) => `  ${link.path} -> ${link.target}`),
+  ];
+}
+
+/** The review's leads, for the verifier to reproduce or leave: a lead it
+ * shows by running something comes back as a finding under the lead's slug,
+ * on a finding's terms, and any other is only recorded. Empty when there are
+ * none, so a pass with no lead is composed as before. */
+function leads_section(leads: readonly OpenLead[]): string[] {
+  if (leads.length === 0) return [];
+  return [
+    '',
+    'REVIEW LEADS',
+    '------------',
+    'A read-only reviewer read the change and raised these leads. None of them counts for',
+    'anything unless you show it by running something. For each lead you can show, report a',
+    'finding whose slug is the lead\'s slug exactly, on the same terms as any finding: a',
+    'command that exits non-zero while the problem is there and would exit 0 once it is',
+    'fixed, and what it showed. For a lead you cannot show that way, report nothing; it is',
+    'recorded and sends no work back. Trying the contract items comes first.',
+    ...leads.map((lead) => `- ${lead.slug} (${lead.file}:${String(lead.line)}): ${lead.text}`),
   ];
 }
 
@@ -111,6 +136,7 @@ export function compose_verifier_prompt(input: VerifierPromptInput): string {
     '--------------------',
     input.inventory,
     ...left_out_section(input.left_out),
+    ...leads_section(input.leads ?? []),
     '',
     `Try ${count} now, and report one result for each.`,
   ].join('\n');

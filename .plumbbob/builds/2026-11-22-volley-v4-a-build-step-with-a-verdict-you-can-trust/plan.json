@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "72872f363183928b8c19f52d6eec77818320033229e2986248c23c4c1a8be7b1"
+    "sha256": "7cd27b6bcb9795c880d60938c1d43e75deee136c67ab4a6ce493914e6a37e73f"
   },
   "contract_paths": [],
   "decisions": [
@@ -600,7 +600,7 @@
         "text": "`pnpm exec vitest run test/unit/review_prompt.test.ts test/integration/review_seat.test.ts test/unit/claude_cli_permissions.test.ts` passes; the seat has no write tool and no shell, each lead carries a file and a line the change introduced, a lead on an untouched line is dropped, and no lead reaches the builder"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-29",
