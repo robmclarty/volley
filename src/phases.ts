@@ -23,10 +23,12 @@ import {
 } from './changes.js';
 import type { CollectChangesOptions } from './changes.js';
 import { run_checkride } from './check/checkride.js';
+import type { CheckLaunch } from './check/checkride.js';
 import { CHECK_REJECTED, rejected_check, run_command_check, skipped_check } from './check/command.js';
 import { builder_rungs } from './config.js';
 import { run_critic } from './critic/run.js';
 import { accumulate, add_usage, phase_record } from './cost.js';
+import { detect_containment } from './containment.js';
 import { command_env } from './engine.js';
 import type { CriticStep } from './critic/run.js';
 import {
@@ -66,7 +68,9 @@ import { write_run_summary } from './summary.js';
 import { run_red_first_tester, tester_model } from './tester/run.js';
 import type { RedFirstDeps } from './tester/run.js';
 import { check_on_seed, place_tests } from './tester/seed_check.js';
-import { error_kind, phase_error } from './types.js';
+import { landlock_exec_argv, landlock_launcher } from './landlock.js';
+import { seatbelt_argv, unconfined_check_reason } from './seatbelt.js';
+import { config_error, error_kind, phase_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
 import type { CheckedReport } from './verdict.js';
 import { merge_narrow, record_commands, reproduce_report, rerun_recorded, standing_items } from './verifier/index.js';
@@ -226,13 +230,41 @@ function check_env(deps: PhaseDeps): Record<string, string> {
   return deps.check?.env === undefined ? command_env(process.env, linked) : { ...deps.check.env, ...linked };
 }
 
-/** Run the configured check, checkride or a command, with `check_env`. */
+/**
+ * How the gate check starts (D56 (check-holds-no-hidden)): under `--verify
+ * always` with the state root out of reach, since the check runs code the
+ * builder wrote and its output reaches the next builder, and the run's hidden
+ * tests and their copies sit under that root. Inside the container and on a
+ * Linux host it starts through step 48's Landlock launcher, on macOS through
+ * `sandbox-exec` with a profile denying the root; resolving the config
+ * already refused a host where neither holds. A run without the flag starts
+ * its check as it always has (C2 (baseline-holds)), and so does one with no
+ * state root of its own, which resolving the config refuses under the flag.
+ */
+export function check_confinement(
+  config: Pick<ResolvedConfig, 'verify' | 'state_dir'>,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  platform: NodeJS.Platform = process.platform,
+): CheckLaunch | undefined {
+  if (config.verify !== 'always' || config.state_dir === null) return undefined;
+  const deny = [config.state_dir];
+  if (detect_containment(env) || platform === 'linux') {
+    const launcher = landlock_launcher();
+    return (file, args) => landlock_exec_argv(launcher, deny, file, args);
+  }
+  if (platform === 'darwin') return (file, args) => seatbelt_argv(deny, file, args);
+  throw config_error(unconfined_check_reason(platform));
+}
+
+/** Run the configured check, checkride or a command, with `check_env`, and
+ * confined under a full run (`check_confinement`). */
 async function execute_check(deps: PhaseDeps, abort: AbortSignal): Promise<CheckResult> {
   const { config } = deps;
   // The check gates the tree the builder actually wrote: the worktree
   // under `--worktree`, else the workspace.
   const root = build_root(config.workspace, config.worktree);
-  const options = { abort, env: check_env(deps) };
+  const confine = check_confinement(config);
+  const options = { abort, env: check_env(deps), ...(confine !== undefined ? { confine } : {}) };
   return config.check_resolved === 'checkride'
     ? run_checkride({ ...options, workspace: root })
     : run_command_check({ ...options, command: config.check, workspace: root });

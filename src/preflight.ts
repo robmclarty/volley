@@ -36,8 +36,9 @@
  * With `--lean-seats`, the dry run says the critic will run in the lean
  * Claude Code session.
  *
- * Under `--verify always`, the full run's tester seat is named, and inside the
- * container the builder shell's Landlock ABI.
+ * Under `--verify always`, the full run's tester seat is named, the gate
+ * check's confinement, and inside the container the builder shell's Landlock
+ * ABI.
  *
  * The probes are injectable so the exit-code contract is unit-testable without
  * a daemon, a git repo, or a live model endpoint.
@@ -331,6 +332,8 @@ export type PreflightProbes = {
   sandbox?: SandboxProbes;
   /** The kernel's Landlock, read for a contained full run's builder shell. */
   landlock?: (reach: { deny: readonly string[]; workspace: string } | null) => LandlockProbe;
+  /** The host's platform, which names the full run's check confinement. */
+  platform?: NodeJS.Platform;
 };
 
 /** The canary drives the same engine construction the run itself uses, with the
@@ -505,6 +508,15 @@ export async function preflight(
     config.state_dir === null ? `state: ${run_state_dir(config)}` : `state root: ${config.state_dir}`,
   );
   renderer.info(`check: ${config.check} (resolved: ${config.check_resolved})`);
+  if (full_run(config) && config.state_dir !== null) {
+    // Resolving the config already refused a host where neither holds (D56
+    // (check-holds-no-hidden)).
+    const how =
+      detect_containment(env) || (probes.platform ?? process.platform) === 'linux'
+        ? 'Landlock'
+        : 'a Seatbelt profile (sandbox-exec)';
+    renderer.info(`gate check: under ${how}, the state root ${config.state_dir} out of reach`);
+  }
   if (config.mode === 'critique') {
     renderer.info('builder: none (a critique checks and critiques the change once)');
   } else if (config.mode === 'verify') {

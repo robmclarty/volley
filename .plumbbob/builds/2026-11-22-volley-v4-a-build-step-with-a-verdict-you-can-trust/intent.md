@@ -172,6 +172,8 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 - **D53 (verifier-lan-only)**: on macOS a `claude_cli` verifier's sandbox sets `allow_local_binding`, so its commands may start the product's server and reach localhost, and its `network_allowlist` holds the hosts of the run's own seat URLs (the mac mini's Ollama) plus any named with `--verifier-allow-host`, each refused unless it is a LAN address (a private or link-local IP, or a `.local` name), and no other host, *because* a verifier must run a web product to try it and Rob's model server is on his LAN, while the internet stays out of reach; amends D28 (verifier-claude-sandbox)'s no-network rule; settles Q37 (verifier-local-binding)
 - **D54 (build-and-use)**: the benchmark and calibration work is parked in `research/specs/volley-benchmarks-later.md`: steps 14 to 21, 35 to 37 and 43 to 45, their ranges and stage 2. Stage 0 is closed on the 97 sonnet results it had. The plan builds the full run and its three callers to be used on real work, with the real-use ledger (step 41) right after the full run. D9, D10, D11, D15, D17, D21, D25, D32, D34, D35, D36, D45 and D48 to D52 are parked with it, and the default flip (D29 (verify-opt-in)) and the version (D24 (version-at-last-stop)) are Rob's call from real use and the ledger, *because* a day of headless stage 0 stopped halfway on a guard that tripped on a warning, and Rob needs a volley that does real work before more measurement; Rob, 2026-11-24; amends D52 (stage0-trim), D24 and D29
 - **D55 (landlock-in-container)**: inside the container the builder's shell runs under Landlock with the state root left out of its read rules and the hidden run's copy kept under that root, checked at startup and refused, never run unconfined, where the kernel lacks it (step 48); until step 48 lands `--verify always` is refused inside the container, and so is a builder off `claude_cli` on the host outside it; if Landlock is missing where a contained builder is needed, the fallback is a host half that holds the hidden tests and runs them in a second container; D42 (host-builder-sandboxed) stands, with the state root in `deny_read_paths` and no network for the builder's shell to start, *because* the spike (`spike-01-hidden-test-home.md`) showed a second user can't be had without `--user 0`, Landlock refused every read route under today's hardening, and the host sandbox held on three state-root locations; Rob, 2026-11-24; replaces D30 (second-user-shell); settles Q13 (hidden-under-sandbox) again and Q38 (hidden-in-container)
+- **D56 (check-holds-no-hidden)**: under `--verify always` the gate check runs with the state root out of reach: under step 48's Landlock launcher on Linux, under a Seatbelt profile (`sandbox-exec`) that denies the state root on macOS, and the full run is refused at startup by name with exit 5 where neither holds; a run without the flag runs its check as today (step 49), *because* the check runs builder-written code and feeds its output back to the next builder, so a test that prints the state root carries a hidden test to the builder on the host's D42 path and in the container alike; Rob, 2026-11-25, at the harvest of P13
+- **D57 (fallback-on-a-mac)**: on a Mac a contained full run takes D55 (landlock-in-container)'s fallback: the hidden tests stay with a host half and each runs in a second hardened container over a copy of the build, so no hidden test, its path or its output ever sits in the builder's container, and step 48's Landlock path stays for a workspace on a native Linux mount (step 50), *because* step 48's probe showed Docker Desktop's macOS file share refuses every path under Landlock, even one a rule names, and the mac mini runs the same Docker Desktop as the laptop; Rob, 2026-11-25, at step 48's pause and the harvest of P15
 
 ## Constraints
 
@@ -334,15 +336,24 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - like: `test/integration/verifier_seat.test.ts`
     - proof: `pnpm exec vitest run test/integration/verifier_seat.test.ts test/unit/config.test.ts` passes; on macOS a `claude_cli` verifier's sandbox sets `allow_local_binding` and on Linux it doesn't, its `network_allowlist` holds the seat URLs' hosts and each `--verifier-allow-host`, a host that is not a LAN address is refused by name with exit 5, a run's builder call is unchanged (C2 (baseline-holds)), the live probe of D40 (sandbox-probe-first) adds a command that binds a port and reaches it, and the README names what the setting opens (D53 (verifier-lan-only))
     - model: opus (the verifier's confinement, widened on purpose)
-48. [ ] feat(sandbox): the builder's shell under Landlock, the state root out of reach
+48. [x] feat(sandbox): the builder's shell under Landlock, the state root out of reach
     - seam: `src/landlock.ts`, `src/landlock_launch.py`, `src/builder/tools.ts`, `src/builder.ts`, `src/sandbox.ts`, `src/preflight.ts`, `src/config.ts`, `Dockerfile`, `README.md`, `test/unit/landlock.test.ts`, `test/integration/landlock.test.ts`
     - like: `scratch/spike-d30/landlock_probe.py`
     - proof: `pnpm exec vitest run test/unit/landlock.test.ts test/integration/landlock.test.ts` passes; the step opens with a live probe in the hardened container on the machine at hand, then: inside the container every builder shell command starts through a launcher that applies a Landlock read ruleset leaving out the state root, the state root is mounted at a path of its own, the hidden run's copy sits under it, a kernel without Landlock is refused at startup by name with exit 5 and nothing runs unconfined, `--verify always` is accepted inside the container, and a run without `--verify always` starts its shell as it does today (C2 (baseline-holds)); the rule is D55 (landlock-in-container)
     - model: opus (the contained builder's confinement)
+49. [ ] feat(check): the full run's gate check with the state root out of reach
+    - seam: `src/check/checkride.ts`, `src/check/command.ts`, `src/phases.ts`, `src/landlock.ts`, `src/seatbelt.ts`, `src/config.ts`, `src/preflight.ts`, `README.md`, `test/unit/seatbelt.test.ts`, `test/integration/check_confined.test.ts`
+    - like: `src/landlock.ts`
+    - proof: `pnpm exec vitest run test/unit/seatbelt.test.ts test/integration/check_confined.test.ts` passes; the step opens with a live leak attempt, a check whose test prints a file under the state root, on the host and in the container, then: under `--verify always` that test can't read it on macOS (a `sandbox-exec` profile denying the state root) or on Linux (the Landlock launcher), the check otherwise runs as it does today, a host or kernel where neither holds is refused at startup by name with exit 5, and a run without `--verify always` runs its check as it does today (C2 (baseline-holds)); the rule is D56 (check-holds-no-hidden)
+    - model: opus (the check's confinement, on two OSes)
+50. [ ] feat(sandbox): D55's fallback, the hidden tests held on the host and run in a second container
+    - seam: `src/sandbox.ts`, `src/hidden_tests.ts`, `src/phases.ts`, `src/config.ts`, `src/landlock.ts`, `src/cli.ts`, `src/preflight.ts`, `Dockerfile`, `README.md`, `examples/all-local/README.md`, `test/integration/hidden_host.test.ts`
+    - proof: `pnpm exec vitest run test/integration/hidden_host.test.ts` passes; the step opens with a design note at its pause naming how the host half and the builder's container hand off, then: on a Mac's Docker Desktop share a contained `--verify always` run is accepted, the builder's container holds no hidden test file, path or output at any point, each hidden test runs alone in a second hardened container over a copy of the build, only a failed item's id and text reach the next builder's prompt, a workspace on a native Linux mount keeps step 48's Landlock path, and a run without `--verify always` starts as it does today (C2 (baseline-holds)); the rule is D57 (fallback-on-a-mac)
+    - model: opus (a new host-and-container boundary)
 
 ## Build order
 
-47, 22, 23, 24, 25, 26, 27, 41, 28, 29, 30, 31, 32, 33, 34, 48, 38, 39, 40, 42
+49, 50, 38, 39, 40, 42
 
 ## Build ranges
 
@@ -371,6 +382,12 @@ Re-cut on 2026-11-24 by D54 (build-and-use): ranges 3, 4, 5 and 11 held only par
 12. `/plumbbob:build 48`, **stop:** at step 48's pause, read the Landlock probe from the mac mini's Docker and rule on whether contained builders take hidden tests there, or the fallback of D55 (landlock-in-container) is built instead
    - model: opus
    - note: added 2026-11-24 by D55 (landlock-in-container); it runs after range 8 and before range 9
+13. `/plumbbob:build 49`, **stop:** at step 49's pause, read the live leak attempt through the check on the host and in the container, and rule that the check holds no hidden test before the fallback builds on it
+   - model: opus
+   - note: added 2026-11-25 at the harvest of P13 by D56 (check-holds-no-hidden); it runs before range 9
+14. `/plumbbob:build 50`, **stop:** at step 50's pause, review the host half's design and one contained full run with hidden tests on the mini, and rule it holds before the callers are built
+   - model: opus
+   - note: added 2026-11-25 at the harvest of P15 by D57 (fallback-on-a-mac); it runs after range 13 and before range 9
 
 ## Open questions
 

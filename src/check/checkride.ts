@@ -68,7 +68,15 @@ export type CheckSpawnOptions = {
    * nothing is merged in, so it carries the `PATH` the check needs. Absent,
    * the check gets volley's less the seats' keys. */
   env?: Readonly<Record<string, string>>;
+  /** Rewrites the check's argv to start it confined, the state root out of
+   * reach, under a full run (D56 (check-holds-no-hidden)): the Landlock
+   * launcher on Linux, `sandbox-exec` on macOS. Absent, the check starts as
+   * it always has. */
+  confine?: CheckLaunch;
 };
+
+/** An argv rewrite that starts a check inside a confinement. */
+export type CheckLaunch = (file: string, args: readonly string[]) => { file: string; args: string[] };
 
 /** Run a check to its end in a process group of its own, capturing its
  * output. The abort kills the whole group and rejects with `aborted_error`,
@@ -82,7 +90,8 @@ export function spawn_capture(
   const { abort } = options;
   if (abort?.aborted === true) return Promise.reject(new aborted_error('check aborted'));
   return new Promise((resolve_promise, reject) => {
-    const proc = spawn(cmd, args, {
+    const launch = options.confine === undefined ? { file: cmd, args } : options.confine(cmd, args);
+    const proc = spawn(launch.file, launch.args, {
       cwd: options.cwd,
       env: options.env ?? command_env(process.env),
       detached: process.platform !== 'win32',

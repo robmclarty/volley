@@ -42,10 +42,22 @@ export function landlock_argv(
   deny: readonly string[],
   command: string,
 ): { file: string; args: string[] } {
+  return landlock_exec_argv(launcher, deny, '/bin/sh', ['-c', command]);
+}
+
+/** The argv that execs `file args…` under the launcher's ruleset with each
+ * `deny` path's subtree out of reach: the full run's gate check starts this
+ * way on Linux (D56 (check-holds-no-hidden)). */
+export function landlock_exec_argv(
+  launcher: string,
+  deny: readonly string[],
+  file: string,
+  args: readonly string[],
+): { file: string; args: string[] } {
   if (deny.length === 0) throw config_error('a Landlock launch needs at least one path to deny');
   return {
     file: 'python3',
-    args: ['-I', launcher, ...deny.flatMap((path) => ['--deny', path]), '--', '/bin/sh', '-c', command],
+    args: ['-I', launcher, ...deny.flatMap((path) => ['--deny', path]), '--', file, ...args],
   };
 }
 

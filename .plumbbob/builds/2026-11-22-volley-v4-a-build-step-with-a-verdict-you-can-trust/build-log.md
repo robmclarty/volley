@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 48 — feat(sandbox): the builder's shell under Landlock, the state root out of reach
+**Current step:** 49 — feat(check): the full run's gate check with the state root out of reach
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -56,7 +56,9 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☐ 42. docs(readme): v4 in the README and the CHANGELOG
 - ☑ 46. feat(driver): stage 0 pairs held by a ruling
 - ☑ 47. feat(verifier): localhost and named LAN hosts under the macOS sandbox
-- ☐ 48. feat(sandbox): the builder's shell under Landlock, the state root out of reach
+- ☑ 48. feat(sandbox): the builder's shell under Landlock, the state root out of reach
+- ☐ 49. feat(check): the full run's gate check with the state root out of reach
+- ☐ 50. feat(sandbox): D55's fallback, the hidden tests held on the host and run in a second container
 
 ## Park list
 
@@ -76,11 +78,12 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] a resumed --worktree run starts from a fresh checkout of HEAD: the interrupted run's teardown discards its worktree, so the builds before the stop are lost while their feedback is still handed to the next builder (seen at step 31; older than v4)
 - [x] a full run's builder prompt says ITERATION: n by the run's count, so the fresh builder after a restart is told it is on iteration 4 over a seed; src/builder.ts could number it from the restart (seen at step 31)
 - [x] a repeat after the full run's restart could stop the run at once as needs_person, instead of running its second half to the cap first (the spec says the run stops; step 31 runs to the cap)
-- [ ] The gate check, the hidden run and the verifier run builder-written code outside the launcher: a test that cats the state root sends a hidden test back through the check's output (the host D42 path has the same route)
-- [ ] The builder's file tools contain paths by name only: a symlink its shell makes in the workspace to a hidden test is read by volley's own unconfined read_file
-- [ ] Docker Desktop's macOS file share refuses every path under Landlock, so a contained full run on a Mac needs its workspace on a native mount (a named volume) or the D55 fallback
-- [ ] src/landlock_launch.py isn't in package.json files, so an npm-installed volley in a hand-built container can't find its launcher (refused, exit 5)
-- [ ] The red-first tester's seed-check copies sit in /tmp, which a background process the builder left running can read
+- [x] The gate check, the hidden run and the verifier run builder-written code outside the launcher: a test that cats the state root sends a hidden test back through the check's output (the host D42 path has the same route)
+- [x] The builder's file tools contain paths by name only: a symlink its shell makes in the workspace to a hidden test is read by volley's own unconfined read_file
+- [x] Docker Desktop's macOS file share refuses every path under Landlock, so a contained full run on a Mac needs its workspace on a native mount (a named volume) or the D55 fallback
+- [x] src/landlock_launch.py isn't in package.json files, so an npm-installed volley in a hand-built container can't find its launcher (refused, exit 5)
+- [x] The red-first tester's seed-check copies sit in /tmp, which a background process the builder left running can read
+- [ ] the hidden-test run (and the holdout and the verifier's reproduction re-runs) still run builder code unconfined: code that copies a hidden test into the workspace during the hidden run carries it to the next builder; step 50's second container closes it for a contained run, not for the host's D42 path
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -117,6 +120,12 @@ Harvest results this boundary:
 - **tangent**: park 11 · a full run's builder prompt says ITERATION: n by the run's count, so the fresh builder after a restart is told it is on iteration 4 over a seed; src/builder.ts could number it from the restart (seen at step 31) → the fresh builder's prompt already carries no earlier feedback, and the number alone has not been seen to mislead one
 - 2026-11-25, at the step 32 boundary: 1 parked idea, classified.
 - **tangent**: park 12 · a repeat after the full run's restart could stop the run at once as needs_person, instead of running its second half to the cap first (the spec says the run stops; step 31 runs to the cap) → right now a repeat after the restart still ends `needs_person`, just a round or two later, so stopping early only saves spend; that is worth weighing after the range 8 real run, not before
+- 2026-11-25, at the step 48 boundary: 5 parked ideas, classified.
+- **blocker**: park 13 · The gate check, the hidden run and the verifier run builder-written code outside the launcher: a test that cats the state root sends a hidden test back through the check's output (the host D42 path has the same route) → on the host's D42 path, a test the builder writes can print a hidden test back through the check's output, and the fallback doesn't close that route
+- **tangent**: park 14 · The builder's file tools contain paths by name only: a symlink its shell makes in the workspace to a hidden test is read by volley's own unconfined read_file → under D55's fallback no hidden test sits in the builder's container, and the host builder reads through Claude Code's Read, which denies the state root
+- **blocker**: park 15 · Docker Desktop's macOS file share refuses every path under Landlock, so a contained full run on a Mac needs its workspace on a native mount (a named volume) or the D55 fallback → Rob ruled D55's fallback on 2026-11-25, a host half holding the hidden tests and running them in a second container, and it needs a step of its own
+- **tangent**: park 16 · src/landlock_launch.py isn't in package.json files, so an npm-installed volley in a hand-built container can't find its launcher (refused, exit 5) → volley's image carries the whole tree, so only a hand-built container misses the launcher, and it is refused there, never run unconfined
+- **tangent**: park 17 · The red-first tester's seed-check copies sit in /tmp, which a background process the builder left running can read → the fallback step decides where the tester's copies live, so weigh it there
 
 ## Log
 
@@ -1513,3 +1522,76 @@ folder, so it rides the branch into the PR.)*
   **3.** The full run's parts landed as planned in steps 27 to 32
 
   The full run topology came in step 27, the ledger and `volley ledger mark` in step 41, and the review seat with its leads in steps 28 and 29. Step 30 added narrow rounds with a regression re-run that makes no model call. Step 31 added the round cap and the one restart. Step 32 added the four statuses and their exit codes, each under the decision its checkpoint cites.
+
+- 2026-11-25 — step 48 checkpointed · 78dd0abc6 — feat(sandbox): the builder's shell under Landlock, the state root out of reach (1 drift, 166m)
+
+  **Summary**: Inside the container, under `--verify always`, every builder shell command now starts through `src/landlock_launch.py`, which shuts it out of the state root (now `/state/volley`, on a tmpfs of its own, with the hidden copies under it) and never runs a command unconfined. A kernel without Landlock is refused at startup by name with exit 5, and a run without the flag starts its shell as before (C2 (baseline-holds)). The probe ran on this MacBook Pro (Qualia), not the mac mini: Landlock ABI 6 holds the state root against every route. But Docker Desktop's macOS file share refuses every path under Landlock, so a contained builder can't read or write a bind-mounted workspace on a Mac. The startup check now refuses that case by name too. The mini runs Docker Desktop on macOS as well, so expect the same reading there.
+
+  1. The probe on this machine: Landlock holds, but not over a macOS bind mount
+  2. Two calls the plan left open, taken at the narrow end
+  3. The state root moved, and the moves outside the seam
+  4. What the step leaves open, parked
+  5. Tests
+  6. Rob's ruling at the pause: D55's fallback
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/unit/landlock.tes…` · exit 0 · 1.8s
+  decisions    2 of 2 honored
+  constraints  8 of 8 honored
+  plumb        seam 11 · reach 2 · out 3
+               - examples/all-local/README.md
+               - examples/essayist/README.md
+               - test/integration/hidden_tests.test.ts
+  diff         +848 -53 across 16 files
+               - Dockerfile +6 -0
+               - README.md +24 -7
+               - examples/all-local/README.md +3 -2
+               - examples/essayist/README.md +2 -1
+               - src/builder.ts +5 -0
+               - src/builder/tools.ts +27 -6
+               - src/config.ts +28 -15
+               - and 9 more
+  spent        2h 46m · 3 turns · 51s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Land step 48 as built, then fold P3 in as a blocker at the harvest, as a new step for D55's fallback in a range still to come. Step 48 already holds on native Linux and refuses cleanly on a Mac, and the fallback is a new host-and-container boundary that needs its own proof.
+
+  **1.** The probe on this machine: Landlock holds, but not over a macOS bind mount
+
+  Docker Desktop, kernel 6.12.76-linuxkit, Landlock ABI 6, under the hardened flags. Run under the launcher, a confined shell was refused reading, listing and writing `/state/volley/<run>/…`, the hidden copy under `/state/volley/.hidden-runs`, a `/tmp` symlink into the state root, `/proc/<pid>/root/state/…`, a parent's fd and `/proc/<pid>/mem`. It still read `/etc` and wrote `/tmp`, and volley's own unconfined process still read the hidden file. The surprise is `/workspace`. On Docker Desktop's bind mount (`fakeowner` in `/proc/mounts`), every open is refused, even with a Landlock rule placed on that exact file. Only creating a file or directory gets through. A named volume and a tmpfs both behave correctly. The real CLI shows both cases in the same container: with a bind-mounted workspace it refuses with exit 5 ("a shell under Landlock (ABI 6) can't read the workspace /workspace … such as Docker Desktop's on macOS"); with the workspace on a tmpfs it prints `builder shell: under Landlock (ABI 6), the state root /state/volley out of reach` and goes on to the endpoint probe.
+
+  **2.** Two calls the plan left open, taken at the narrow end
+
+  - The startup refusal covers more than a kernel without Landlock. A confined shell must also be able to list the workspace. Otherwise the run would start and then every builder command would fail.
+  - A `claude_cli` builder in the container (API-key mode) is refused under `--verify always`, because its Bash is Claude Code's own and volley can't start it through the launcher. On the host, a builder off `claude_cli` is still refused, now with a message that points to the container.
+  - The ruleset handles every filesystem right, not just reads, so a confined shell also can't plant or rewrite anything under the state root.
+
+  **3.** The state root moved, and the moves outside the seam
+
+  The state root moved from `/home/node/.local/state/volley` to `/state/volley`, which is the `Dockerfile`'s new `ENV XDG_STATE_HOME=/state`. `sandbox_run_args` now mounts a tmpfs at `/state/volley` beneath the run's own bind. It sits at the root itself because Docker makes the directories above a nested mount root-owned, and the hidden copies could not be written under those. The cost of the ruleset is that a confined shell can't list `/` or `/state`.
+
+  Outside the seam:
+  - `examples/all-local/README.md` and `examples/essayist/README.md` still mounted the old path, which would now exit 5, so both now mount the new one.
+  - `test/integration/hidden_tests.test.ts` asserted the old container refusal, so it now asserts that the run is accepted.
+  - `test/integration/sandbox.test.ts` and `test/unit/sandbox.test.ts` (both reach) follow the new mount. Writing to the root outside the run's directory now lands on the container's tmpfs, and the test checks that it never reaches the host.
+
+  **4.** What the step leaves open, parked
+
+  - P1: the gate check, the hidden run and the verifier still run builder-written code outside the launcher. A test that prints the state root would carry a hidden test back through the check's output. The host's D42 path has the same route. Of the five, this matters most for the ruling.
+  - P2: the builder's file tools contain paths by name only, so a symlink to a hidden test made in the workspace is read by volley's unconfined `read_file`.
+  - P3: the macOS share finding above.
+  - P4: the launcher isn't in `package.json`'s `files`.
+  - P5: the tester's seed-check copies sit in `/tmp`.
+
+  **5.** Tests
+
+  The proof's two files pass: 13 tests, plus 1 live test that skips by default. With `VOLLEY_SANDBOX_TEST=1` and an image built from this tree, the live Docker block and the existing sandbox suite pass too (10 of 10). The live test reads the share kind and asserts what the builder can reach on each. The full gate is green, and `keyframes check` shows only its two existing budget warnings. I tagged the rebuilt image `volley-sandbox:latest` on this machine (none existed before) and left a `volley-sandbox:probe` image beside it.
+
+  **6.** Rob's ruling at the pause: D55's fallback
+
+  On 2026-11-25 Rob ruled that the mini runs the same Docker Desktop as this laptop, so its reading would match, and that contained builders get their hidden tests through D55 (landlock-in-container)'s fallback: a host half holds the hidden tests and runs them in a second container. That is a step of its own, folded in from P3 at the harvest. Step 48 stays as built: on a native Linux mount, Landlock holds the builder's shell, and on a Mac's share the startup check refuses by name with exit 5. Under the fallback the hidden tests never enter the builder's container, so P1's and P2's container routes close with it, and P1 still stands on the host's D42 path.

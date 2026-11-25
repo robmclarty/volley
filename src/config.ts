@@ -12,6 +12,8 @@ import { resolve_check_runner } from './check/detect.js';
 import { detect_containment } from './containment.js';
 import { probe_landlock, refuse_without_landlock } from './landlock.js';
 import type { LandlockProbe } from './landlock.js';
+import { probe_seatbelt, refuse_unconfined_check, unconfined_check_reason } from './seatbelt.js';
+import type { SeatbeltProbe } from './seatbelt.js';
 import { allowlist_host, is_lan_host, openrouter_api_key, SEAT_URL_PROVIDERS, takes_seat_url } from './engine.js';
 import { resolve_holdout } from './holdout.js';
 import { writable_gate_patterns } from './tester/tools.js';
@@ -210,6 +212,13 @@ export type ResolveOptions = {
    * contained full run needs; the launcher's own probe unless a test says
    * otherwise. */
   landlock_probe?: (reach: { deny: readonly string[]; workspace: string }) => LandlockProbe;
+  /** Read the macOS Seatbelt profile a full run's gate check runs under on
+   * the host, and the workspace from under it; `sandbox-exec`'s own unless a
+   * test says otherwise. */
+  seatbelt_probe?: (reach: { deny: readonly string[]; workspace: string }) => SeatbeltProbe;
+  /** The host's platform, which picks the check's confinement on the host;
+   * volley's own unless a test says otherwise. */
+  platform?: NodeJS.Platform;
 };
 
 /** What only a builder, or the loop around it, uses, with the flag that sets
@@ -599,7 +608,9 @@ function resolve_hidden_share(value: unknown, full_run: boolean): number | undef
  * (landlock-in-container)), so the kernel must have Landlock, and the builder
  * must be one whose shell volley starts: a `claude_cli` builder's Bash is
  * Claude Code's own. And the state root must be its own place, outside the
- * workspace, where the builder works.
+ * workspace, where the builder works. The gate check runs the builder's code
+ * too, so it starts held out of the state root as well (D56
+ * (check-holds-no-hidden)), and a host where that can't hold is refused.
  */
 function refuse_unheld_hidden_tests(
   builder_provider: BuilderProvider,
@@ -607,6 +618,7 @@ function refuse_unheld_hidden_tests(
   state_dir: string | null,
   workspace: string,
   landlock: (reach: { deny: readonly string[]; workspace: string }) => LandlockProbe,
+  host: HostConfinement,
 ): void {
   if (contained && builder_provider === 'claude_cli') {
     throw config_error(
@@ -628,7 +640,47 @@ function refuse_unheld_hidden_tests(
         'pass --state-dir a directory elsewhere, or leave it unset for the XDG state root',
     );
   }
-  if (contained) refuse_without_landlock(landlock({ deny: [state_dir], workspace }));
+  const reach = { deny: [state_dir], workspace };
+  // In the container the one probe covers the builder's shell and the check,
+  // which start through the same launcher (D55 (landlock-in-container)).
+  if (contained) {
+    refuse_without_landlock(landlock(reach));
+    return;
+  }
+  refuse_unconfined_host_check(reach, landlock, host);
+}
+
+/** What holds a full run's gate check on the host: the platform and its
+ * Seatbelt probe. */
+type HostConfinement = {
+  platform: NodeJS.Platform;
+  seatbelt: (reach: { deny: readonly string[]; workspace: string }) => SeatbeltProbe;
+};
+
+/**
+ * Refuse a full run on a host where its gate check can't be held out of the
+ * state root, by name, with exit 5 (D56 (check-holds-no-hidden)): the check
+ * runs the builder's code, and its output reaches the next builder. macOS
+ * holds it with a Seatbelt profile, Linux with step 48's Landlock launcher,
+ * and each is probed here with the workspace in reach; any other platform
+ * has neither.
+ */
+function refuse_unconfined_host_check(
+  reach: { deny: readonly string[]; workspace: string },
+  landlock: (reach: { deny: readonly string[]; workspace: string }) => LandlockProbe,
+  host: HostConfinement,
+): void {
+  if (host.platform === 'darwin') {
+    const probe = host.seatbelt(reach);
+    if (!probe.ok) refuse_unconfined_check('a Seatbelt profile (sandbox-exec)', probe.reason);
+    return;
+  }
+  if (host.platform === 'linux') {
+    const probe = landlock(reach);
+    if (!probe.ok) refuse_unconfined_check('Landlock (Linux 5.13 or later, enabled in the LSM list)', probe.reason);
+    return;
+  }
+  throw config_error(unconfined_check_reason(host.platform));
 }
 
 /** The full run's red-first tester's model: `--tester-model` (`tester_model`), else
@@ -1201,8 +1253,13 @@ export function resolve_config(
   // A legacy `.volley/` lives in the workspace, already checked writable.
   if (state_dir !== null) validate_run_state_dir(join(state_dir, run_id), contained);
   if (full_run) {
-    refuse_unheld_hidden_tests(builder_provider, contained, state_dir, workspace, (reach) =>
-      (options.landlock_probe ?? probe_landlock)(reach),
+    refuse_unheld_hidden_tests(
+      builder_provider,
+      contained,
+      state_dir,
+      workspace,
+      (reach) => (options.landlock_probe ?? probe_landlock)(reach),
+      { platform: options.platform ?? process.platform, seatbelt: options.seatbelt_probe ?? probe_seatbelt },
     );
   }
   const hidden_share = resolve_hidden_share(raw.hidden_share, full_run);

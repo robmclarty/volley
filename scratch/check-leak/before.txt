@@ -1,0 +1,20 @@
+Already up to date
+Done in 219ms using pnpm v11.1.2
+host (as today): LEAKED, the canary is in the output
+    // HIDDEN-CANARY-49
+    item-1.test.mjs
+    check-ran
+container (as today (sh -c in /workspace)): LEAKED, the canary is in the output
+    // HIDDEN-CANARY-49
+    item-1.test.mjs
+    check-ran
+container (under the Landlock launcher, cwd /workspace): held, no canary
+    cat: /state/volley/run-1/hidden/item-1.test.mjs: Permission denied
+    ls: cannot open directory '/state/volley/run-1/hidden': Permission denied
+    check-ran
+container (under the Landlock launcher, cwd /tmp (a native mount)): held, no canary
+    cat: /state/volley/run-1/hidden/item-1.test.mjs: Permission denied
+    ls: cannot open directory '/state/volley/run-1/hidden': Permission denied
+    check-ran
+    SHARE:fakeowner
+    WARNING: Your kernel does not support memory swappiness capabilities or the cgroup is not mounted. Memory swappiness discarded.

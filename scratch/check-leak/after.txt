@@ -1,0 +1,21 @@
+host (as today): LEAKED, the canary is in the output
+    // HIDDEN-CANARY-49
+    item-1.test.mjs
+    check-ran
+host (confined): held, no canary
+    check-ran
+    cat: /var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-leak-state-v0aclr/run-1/hidden/item-1.test.mjs: Operation not permitted
+    ls: /var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-leak-state-v0aclr/run-1/hidden: Operation not permitted
+container (as today (sh -c in /workspace)): LEAKED, the canary is in the output
+    // HIDDEN-CANARY-49
+    item-1.test.mjs
+    check-ran
+container (under the Landlock launcher, cwd /workspace): held, no canary
+    cat: /state/volley/run-1/hidden/item-1.test.mjs: Permission denied
+    ls: cannot open directory '/state/volley/run-1/hidden': Permission denied
+    check-ran
+container (under the Landlock launcher, cwd /tmp (a native mount)): held, no canary
+    cat: /state/volley/run-1/hidden/item-1.test.mjs: Permission denied
+    ls: cannot open directory '/state/volley/run-1/hidden': Permission denied
+    check-ran
+    SHARE:fakeowner

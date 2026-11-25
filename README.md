@@ -384,13 +384,30 @@ holdout, they gate the run.
   Linux mount. A `claude_cli` builder in the container is refused, since its
   shell is Claude Code's own. A run without `--verify always` starts its
   shell as it always has.
+- **The gate check's confinement.** The check runs the builder's code, and its
+  output reaches the next builder, so under the full run it starts with the
+  state root out of reach too: on macOS through `sandbox-exec`, with a
+  Seatbelt profile ([`src/seatbelt.ts`](./src/seatbelt.ts)) that denies every
+  read, write and exec beneath the state root and every write to the
+  directories above it (renaming one would carry the state root out from
+  under the rule), and on Linux, on the host or in the container, through the
+  same Landlock launcher as the builder's shell. Everything else the check
+  does is as before: it runs in the build root with its own environment, and
+  its exit code is its own. On a Linux host the check can't list the
+  directories above the state root (`~`, `~/.local`, `/`). The run checks at
+  startup that the confinement holds with the workspace still in reach, and
+  refuses (exit 5), naming why, where it doesn't: no `sandbox-exec`, volley
+  already inside a sandbox that forbids another, a kernel without Landlock,
+  or a platform with neither. `--dry-run` names the check's confinement. A
+  run without `--verify always` runs its check as it always has.
 - **Refused (exit 5).** A builder off `claude_cli` on the host, whose shell
-  nothing holds away from the state root; a run whose state root is inside
-  the workspace; and `--hidden-share` without `--verify always`.
-- **Limits.** The hidden tests run the builder's code with the reach the check
-  has, outside any sandbox, as the holdout does. Code written to copy what it
-  finds there to a place the next session reads would carry a hidden test to
-  the builder.
+  nothing holds away from the state root; a host where the gate check can't
+  be held away from it; a run whose state root is inside the workspace; and
+  `--hidden-share` without `--verify always`.
+- **Limits.** The hidden tests themselves run the builder's code with the
+  check's environment and no confinement, since their copies sit under the
+  state root, as the holdout does. Code written to copy what it finds there to
+  a place the next session reads would carry a hidden test to the builder.
 
 ### The flow
 

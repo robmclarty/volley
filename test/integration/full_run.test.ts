@@ -77,7 +77,10 @@ function fixture(overrides: Partial<ResolvedConfig> = {}): Fixture {
   git(made.workspace, ['add', '-A']);
   git(made.workspace, ['commit', '-q', '-m', 'seed']);
   const state_dir = realpathSync(mkdtempSync(join(tmpdir(), 'volley-full-state-')));
-  const log = join(state_dir, 'order.log');
+  // Beside the state root, not in it: under the flag the check can't reach
+  // the state root (D56 (check-holds-no-hidden)), and it logs here too.
+  const log_dir = realpathSync(mkdtempSync(join(tmpdir(), 'volley-full-log-')));
+  const log = join(log_dir, 'order.log');
   writeFileSync(log, '');
   const config = test_config({
     workspace: made.workspace,
@@ -103,6 +106,7 @@ function fixture(overrides: Partial<ResolvedConfig> = {}): Fixture {
     config,
     cleanup: () => {
       rmSync(state_dir, { recursive: true, force: true });
+      rmSync(log_dir, { recursive: true, force: true });
       made.cleanup();
     },
   };
