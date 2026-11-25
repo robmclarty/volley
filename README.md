@@ -380,10 +380,39 @@ holdout, they gate the run.
   that a confined shell can still read the workspace, and refuses (exit 5),
   naming why, before anything runs unconfined. Docker Desktop's file share
   on macOS fails that second check: Landlock refuses every path on a
-  bind-mounted macOS folder, so there the workspace must sit on a native
-  Linux mount. A `claude_cli` builder in the container is refused, since its
-  shell is Claude Code's own. A run without `--verify always` starts its
-  shell as it always has.
+  bind-mounted macOS folder, so on a Mac start the run with `volley contain`
+  (below), or put the workspace on a native Linux mount. A `claude_cli`
+  builder in the container is refused, since its shell is Claude Code's own.
+  A run without `--verify always` starts its shell as it always has.
+- **On a Mac: `volley contain`**, the hidden tests held on the host. Run on
+  the host, it starts the builder's container itself, and no hidden test, its
+  path or its output ever enters that container:
+
+  ```sh
+  volley contain --mount "$PWD/examples/all-local" --run-id "$RUN_ID" -- \
+    --config /workspace/volley.config.ts --workspace /workspace/workspace --verify always
+  ```
+
+  The args after `--` are the run's, as you'd pass them after the image tag
+  (`-- resume <run id>` resumes). The builder's container gets the run's
+  state as before, a `requests` folder it may write, and a `replies` folder
+  it may only read. It drafts the contract, then asks for the tests: the host
+  half runs the tester and the seed check in a seat container of its own,
+  over the build mounted read-only, keeps the hidden share under
+  `<state root>/.host-half/<run id>/`, and replies with the visible tests and
+  each hidden item's id and text. After each green gate it runs each hidden
+  test alone in a container of its own, with no network, the build
+  read-only and a private copy of it to run in, keeps the output, and
+  replies with the counts. Both sides take a fingerprint of the build, and a
+  reply about another build fails the run rather than count. Under the host
+  half the builder's shell and the check start as they do without the flag,
+  since nothing hidden is in their container. The flags: `--mount` (bound at
+  `/workspace` in every container), `--image`, `--network none|allowlist`
+  (the hidden tests' containers always have none), `--model-host`,
+  `--store-volume` (or `none`), `--state-dir` and `--run-id`. It needs the
+  image built from this tree and the run's other prerequisites (the
+  network, the store, the workspace's install), as the
+  [all-local example](./examples/all-local/README.md) sets them up.
 - **The gate check's confinement.** The check runs the builder's code, and its
   output reaches the next builder, so under the full run it starts with the
   state root out of reach too: on macOS through `sandbox-exec`, with a
@@ -404,10 +433,12 @@ holdout, they gate the run.
   nothing holds away from the state root; a host where the gate check can't
   be held away from it; a run whose state root is inside the workspace; and
   `--hidden-share` without `--verify always`.
-- **Limits.** The hidden tests themselves run the builder's code with the
-  check's environment and no confinement, since their copies sit under the
-  state root, as the holdout does. Code written to copy what it finds there to
-  a place the next session reads would carry a hidden test to the builder.
+- **Limits.** Outside `volley contain` the hidden tests themselves run the
+  builder's code with the check's environment and no confinement, since their
+  copies sit under the state root, as the holdout does. Code written to copy
+  what it finds there to a place the next session reads would carry a hidden
+  test to the builder. Under `volley contain` each runs in a container with
+  the build read-only and no network, so there is no such place.
 
 ### The flow
 

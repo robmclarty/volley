@@ -186,9 +186,16 @@ function kept_content(run_dir: string, file: LockedFile): Buffer {
   return content;
 }
 
+/** A hidden test's files, each read back from its kept copy and held to its
+ * hash, as a run of it takes them: the host half's run (D57
+ * (fallback-on-a-mac)) hands them to the container it runs the test in. */
+export function kept_hidden_files(run_dir: string, test: HiddenTest): Array<{ path: string; content: Buffer }> {
+  return test.files.map((file) => ({ path: file.path, content: kept_content(run_dir, file) }));
+}
+
 /** Write a hidden test's files into the copy, over whatever the build left
  * at their paths or in their way. */
-function write_hidden_files(copy_root: string, files: ReadonlyArray<{ path: string; content: Buffer }>): void {
+export function write_hidden_files(copy_root: string, files: ReadonlyArray<{ path: string; content: Buffer }>): void {
   for (const file of files) {
     const target = contain(copy_root, file.path);
     clear_way(copy_root, relative(copy_root, target));
@@ -220,7 +227,7 @@ function tail(text: string): string {
   return text.length <= OUTPUT_TAIL_CHARS ? text : text.slice(text.length - OUTPUT_TAIL_CHARS);
 }
 
-function outcome_of(test: HiddenTest, run: CopyRun): HiddenTestRun {
+export function outcome_of(test: Pick<HiddenTest, 'item' | 'command'>, run: CopyRun): HiddenTestRun {
   const base = { item: test.item, command: test.command, duration_ms: run.duration_ms };
   switch (run.kind) {
     case 'exited':
@@ -249,7 +256,7 @@ export async function run_hidden(share: HiddenShare, options: HiddenRunOptions):
   mkdirSync(options.temp_root, { recursive: true });
   const runs: HiddenTestRun[] = [];
   for (const test of share.tests) {
-    const files = test.files.map((file) => ({ path: file.path, content: kept_content(options.run_dir, file) }));
+    const files = kept_hidden_files(options.run_dir, test);
     const ran = await with_build_copy(
       {
         build_root: options.build_root,

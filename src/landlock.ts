@@ -15,6 +15,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detect_containment } from './containment.js';
+import { hidden_tests_on_host } from './hidden_host.js';
 import { command_env } from './engine.js';
 import { config_error } from './types.js';
 import type { ResolvedConfig } from './types.js';
@@ -108,8 +109,9 @@ export function refuse_without_landlock(probe: LandlockProbe): number {
   throw config_error(
     "--verify always inside the container needs Landlock to keep the builder's shell out of the " +
       `state root, and it doesn't hold here: ${probe.reason}. Run on a Linux kernel with Landlock ` +
-      '(5.13 or later, enabled in the LSM list) with the workspace on a native mount, or run without ' +
-      '--verify always',
+      '(5.13 or later, enabled in the LSM list) with the workspace on a native mount, start the run ' +
+      'with volley contain on the host, which keeps the hidden tests out of the container, or run ' +
+      'without --verify always',
   );
 }
 
@@ -121,6 +123,9 @@ export function builder_confinement(
   env: Readonly<Record<string, string | undefined>>,
 ): { launcher: string; deny: string[] } | null {
   if (config.mode !== 'run' || config.verify !== 'always' || !detect_containment(env)) return null;
+  // Under the host half no hidden test is in the container to hold the
+  // shell away from (D57 (fallback-on-a-mac)).
+  if (hidden_tests_on_host(env)) return null;
   if (config.state_dir === null) {
     throw config_error("--verify always inside the container needs a state root to keep out of the builder's shell");
   }

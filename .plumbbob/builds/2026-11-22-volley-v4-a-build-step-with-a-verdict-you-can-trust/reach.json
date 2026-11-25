@@ -8456,6 +8456,305 @@
       "muted": [
         "import: atis reads no imports from .md files, so README.md has no import reach"
       ]
+    },
+    "50": {
+      "schema_version": 1,
+      "kind": "atis.reach",
+      "head": "9b0fb0c8ab5da23335f5dc710aed1497686f23a0",
+      "paths": [
+        "src/sandbox.ts",
+        "src/hidden_tests.ts",
+        "src/phases.ts",
+        "src/config.ts",
+        "src/landlock.ts",
+        "src/cli.ts",
+        "src/preflight.ts",
+        "Dockerfile",
+        "README.md",
+        "examples/all-local/README.md",
+        "test/integration/hidden_host.test.ts"
+      ],
+      "new": [
+        "test/integration/hidden_host.test.ts"
+      ],
+      "reach": [
+        {
+          "path": ".dockerignore",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 3,
+          "with": "Dockerfile"
+        },
+        {
+          "path": ".plumbbob/builds/2026-07-13-volley-v3-finish-fascicle-0-9-5-sandbox-worktree/build-log.md",
+          "by": "cochange",
+          "rate": 0.67,
+          "support": 4,
+          "with": "Dockerfile"
+        },
+        {
+          "path": ".plumbbob/builds/2026-07-13-volley-v3-finish-fascicle-0-9-5-sandbox-worktree/checkpoints",
+          "by": "cochange",
+          "rate": 0.67,
+          "support": 4,
+          "with": "Dockerfile"
+        },
+        {
+          "path": ".plumbbob/builds/2026-07-13-volley-v3-finish-fascicle-0-9-5-sandbox-worktree/intent.md",
+          "by": "cochange",
+          "rate": 0.67,
+          "support": 4,
+          "with": "Dockerfile"
+        },
+        {
+          "path": ".plumbbob/builds/2026-07-13-volley-v3-finish-fascicle-0-9-5-sandbox-worktree/stats.json",
+          "by": "cochange",
+          "rate": 0.67,
+          "support": 4,
+          "with": "Dockerfile"
+        },
+        {
+          "path": "examples/all-claude/README.md",
+          "by": "cochange",
+          "rate": 0.57,
+          "support": 4,
+          "with": "examples/all-local/README.md"
+        },
+        {
+          "path": "examples/all-claude/volley.config.ts",
+          "by": "cochange",
+          "rate": 0.57,
+          "support": 4,
+          "with": "examples/all-local/README.md"
+        },
+        {
+          "path": "src/acp.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/acp_progress.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/acp_tools.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/builder.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/builder/tools.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 5,
+          "with": "src/sandbox.ts"
+        },
+        {
+          "path": "src/builder/tools.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/landlock.ts"
+          ]
+        },
+        {
+          "path": "src/critic/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/diagram.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/flow.ts",
+          "by": "cochange",
+          "rate": 0.59,
+          "support": 20,
+          "with": "src/phases.ts"
+        },
+        {
+          "path": "src/flow.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "cochange",
+          "rate": 0.53,
+          "support": 18,
+          "with": "src/phases.ts"
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/loop_state.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 17,
+          "with": "src/phases.ts"
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "cochange",
+          "rate": 0.57,
+          "support": 4,
+          "with": "examples/all-local/README.md"
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/runciter_run.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/config.ts",
+            "src/summary.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/serve.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/format.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/renderer.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/summary.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/types.ts",
+          "by": "cochange",
+          "rate": 0.68,
+          "support": 36,
+          "with": "src/config.ts"
+        },
+        {
+          "path": "src/verifier/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/workspace.ts",
+          "by": "cochange",
+          "rate": 0.51,
+          "support": 27,
+          "with": "src/config.ts"
+        },
+        {
+          "path": "test/integration/sandbox.test.ts",
+          "by": "cochange",
+          "rate": 0.6,
+          "support": 6,
+          "with": "src/sandbox.ts"
+        },
+        {
+          "path": "test/unit/config.test.ts",
+          "by": "cochange",
+          "rate": 0.7,
+          "support": 37,
+          "with": "src/config.ts"
+        },
+        {
+          "path": "test/unit/sandbox.test.ts",
+          "by": "cochange",
+          "rate": 0.7,
+          "support": 7,
+          "with": "src/sandbox.ts"
+        }
+      ],
+      "muted": [
+        "import: atis reads no imports from files with no extension, so Dockerfile has no import reach",
+        "import: atis reads no imports from .md files, so 2 named files have no import reach"
+      ]
     }
   }
 }

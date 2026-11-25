@@ -29,7 +29,7 @@ import { default_state_root, RUN_ID_PATTERN } from './workspace.js';
 /** The in-container mount point for the bind-mounted worktree; matches the
  * `Dockerfile`'s `WORKDIR`, so a workspace-relative path resolves against the
  * same tree volley's file tools write. */
-const SANDBOX_WORKDIR = '/workspace';
+export const SANDBOX_WORKDIR = '/workspace';
 
 /** The container user's home; matches the `Dockerfile`'s `node` user. `HOME` is
  * pinned here (a numeric `--user` has no `/etc/passwd` entry, so `~` is
@@ -57,7 +57,7 @@ export const SANDBOX_STATE_ROOT = default_state_root({ XDG_STATE_HOME: SANDBOX_S
  * non-1000 uid writable to a fresh volume is a footgun handled where pnpm
  * actually runs — the blessed examples — not here.) `sandbox_invocation` mounts
  * it; a bare `sandbox_run_args` caller chooses whether to. */
-const SANDBOX_STORE_VOLUME = 'volley-pnpm-store';
+export const SANDBOX_STORE_VOLUME = 'volley-pnpm-store';
 
 /** The host spelling of the Docker gateway (Linux-portable; Docker Desktop
  * already provides it). It is both the `--add-host` target for the allowlist
@@ -173,6 +173,14 @@ export function sandbox_run_args(options: {
   labels?: ReadonlyArray<readonly [string, string]>;
   entrypoint?: string | null;
   command?: ReadonlyArray<string>;
+  /** Bind the build root read-only: a container that only reads the build,
+   * the host half's seat and hidden-test containers (D57 (fallback-on-a-mac)). */
+  build_read_only?: boolean;
+  /** More binds, each `source` on the host at `target` inside, read-only when
+   * it says so: the host half's handoff folders. */
+  mounts?: ReadonlyArray<SandboxMount>;
+  /** More private tmpfs mounts, each a `--tmpfs` value. */
+  tmpfs?: ReadonlyArray<string>;
 }): string[] {
   if (options.uid === 0) {
     throw config_error('refusing to start the builder sandbox as root (uid 0)');
@@ -200,6 +208,11 @@ export function sandbox_run_args(options: {
     options.store_volume !== undefined && options.store_volume !== null
       ? ['-v', `${options.store_volume}:${SANDBOX_HOME}/.local/share/pnpm/store`]
       : [];
+  const mounts = (options.mounts ?? []).flatMap((mount) => [
+    '-v',
+    `${resolve(mount.source)}:${mount.target}${mount.read_only === true ? ':ro' : ''}`,
+  ]);
+  const tmpfs = (options.tmpfs ?? []).flatMap((value) => ['--tmpfs', value]);
   return [
     'run',
     // One-shot, foreground container: the whole run *is* this container, so
@@ -245,10 +258,12 @@ export function sandbox_run_args(options: {
     // The bind-mounted worktree (writable — a bind mount is exempt from
     // `--read-only`) and, when one is named, the state root and the
     // persistent pnpm store.
+    ...tmpfs,
     '-v',
-    `${resolve(options.build_root)}:${SANDBOX_WORKDIR}`,
+    `${resolve(options.build_root)}:${SANDBOX_WORKDIR}${options.build_read_only === true ? ':ro' : ''}`,
     ...state,
     ...store,
+    ...mounts,
     '-w',
     SANDBOX_WORKDIR,
     ...entrypoint,
@@ -256,6 +271,10 @@ export function sandbox_run_args(options: {
     ...(options.command ?? []),
   ];
 }
+
+/** One more bind for a container: a host path, where it lands inside, and
+ * whether the container may only read it. */
+export type SandboxMount = { source: string; target: string; read_only?: boolean };
 
 /** The `--tmpfs` value for the state root: executable, since a hidden test
  * runs in a copy there, and private to the container's user when one is

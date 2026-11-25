@@ -62,6 +62,12 @@ ENV VOLLEY_CONTAINED=1
 # tmpfs at /state (src/sandbox.ts `sandbox_run_args`).
 ENV XDG_STATE_HOME=/state
 
+# Under `volley contain` (src/hidden_host.ts) the host half starts this image
+# three ways, by VOLLEY_HIDDEN_HOST: the builder's container, with its
+# handoff folders mounted at /handoff; the seat that writes the red-first
+# tests; and one container per hidden test (`volley hidden-test`), which
+# copies the read-only build into a /copy tmpfs and runs the test there.
+
 # The bind-mounted worktree lands here; volley's file tools + in-container `bash`
 # resolve workspace-relative paths against it. The pnpm store is mounted at run
 # time (a named volume under the read-only rootfs), so it is not created here.

@@ -57,10 +57,11 @@ evidence, and nothing else: planning stays inside the builder's own autonomy.
   schema-validated verdict.
   - paths: src/critic/
 - **M6 (workspace)**: Where a run's effects land and what a seat can touch: run state, path
-  confinement and the shared read tools, per-run git worktrees, the Docker sandbox, which configs
-  a resume trusts, and Claude seat permissions.
+  confinement and the shared read tools, per-run git worktrees, the Docker sandbox and its host
+  half, which configs a resume trusts, and Claude seat permissions.
   - paths: src/workspace.ts, src/workspace_tools.ts, src/worktree.ts, src/sandbox.ts,
-    src/containment.ts, src/trust.ts, src/claude_cli_permissions.ts
+    src/containment.ts, src/trust.ts, src/claude_cli_permissions.ts, src/landlock.ts,
+    src/landlock_launch.py, src/seatbelt.ts, src/hidden_host.ts
 - **M7 (engine)**: The one seam to fascicle's engine, where provider knowledge stays, and the
   best-effort Ollama pre-load.
   - paths: src/engine.ts, src/prewarm.ts

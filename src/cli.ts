@@ -39,6 +39,15 @@ import { make_contract } from './contract/schema.js';
 import { run_critique, run_verify, run_volley } from './orchestrator.js';
 import { mark_use_run, use_ledger_report } from './use_ledger.js';
 import { preflight } from './preflight.js';
+import {
+  hidden_host_role,
+  host_half_options,
+  refuse_share_in_container,
+  run_hidden_test_inside,
+  run_host_half,
+  run_tests_seat,
+} from './hidden_host.js';
+import { HOST_GATEWAY_HOST, SANDBOX_STORE_VOLUME } from './sandbox.js';
 import { process_io, RUN_PROTOCOL, serve_protocol } from './protocol/index.js';
 import { colors_enabled, escaped, shown } from './render/format.js';
 import { create_renderer } from './render/renderer.js';
@@ -122,6 +131,18 @@ export type CliFlags = {
   thinking?: boolean;
   /** `runciter.run/1`: read one RunInput on stdin, write one RunOutput. */
   protocol?: string;
+};
+
+/** `volley contain`'s flags, and the run's own args after `--`. */
+type ContainFlags = {
+  mount?: string;
+  image?: string;
+  network?: string;
+  modelHost?: string;
+  storeVolume?: string;
+  stateDir?: string;
+  runId?: string;
+  '--'?: Array<string | number>;
 };
 
 type MatrixFlags = {
@@ -659,6 +680,11 @@ async function main(argv: string[]): Promise<number> {
       const run_id = not_a_bare_number('--run-id', flags.runId);
       const config = resolve_config(merged, run_id !== undefined ? { run_id } : {});
       const renderer = make_renderer(config);
+      // The host half's seat container writes the tests and stops.
+      if (hidden_host_role(process.env) === 'seat') {
+        exit_code = await run_tests_seat(config, { renderer });
+        return;
+      }
       warn_api_key_meter(config, renderer);
       warn_unsandboxed_builder(config, renderer);
       warn_flat_ladder(config, renderer);
@@ -711,6 +737,12 @@ async function main(argv: string[]): Promise<number> {
         );
       }
       const renderer = make_renderer(config);
+      const role = hidden_host_role(process.env);
+      if (role === 'seat') {
+        exit_code = await run_tests_seat(config, { renderer });
+        return;
+      }
+      if (role === 'builder') refuse_share_in_container(resume.state);
       warn_api_key_meter(config, renderer);
       warn_unsandboxed_builder(config, renderer);
       warn_flat_ladder(config, renderer);
@@ -720,6 +752,36 @@ async function main(argv: string[]): Promise<number> {
       );
       const result = await run_volley(config, { renderer, caller: 'cli' }, resume.state);
       exit_code = emit_result(config, result, renderer);
+    });
+
+  cli
+    .command('contain', 'Run volley in its container with the hidden tests held on the host: the args after -- are the run\'s')
+    .option('--mount <dir>', 'The host folder bound at /workspace in every container (required)')
+    .option('--image <tag>', `The sandbox image (default: ${DEFAULT_SANDBOX_IMAGE})`)
+    .option('--network <posture>', 'none | allowlist: the builder and seat containers\' egress; a hidden test\'s has none (default: allowlist)')
+    .option('--model-host <host>', `The host the containers' model clients cross to under allowlist (default: ${HOST_GATEWAY_HOST})`)
+    .option('--store-volume <name>', `The pnpm store's named volume in the builder's container, or none (default: ${SANDBOX_STORE_VOLUME})`)
+    .option('--state-dir <path>', STATE_DIR_HELP)
+    .option('--run-id <id>', "The run's id (default: contain-<timestamp>)")
+    .action(async (flags: ContainFlags) => {
+      if (flags.mount === undefined) throw config_error('volley contain needs --mount, the host folder bound at /workspace');
+      const options = host_half_options({
+        mount: flags.mount,
+        image: flags.image ?? DEFAULT_SANDBOX_IMAGE,
+        state_root: flags.stateDir === undefined ? default_state_root(process.env) : resolve(flags.stateDir),
+        run_id: not_a_bare_number('--run-id', flags.runId),
+        volley_args: (flags['--'] ?? []).map(String),
+        network: flags.network,
+        model_host: flags.modelHost,
+        store_volume: flags.storeVolume,
+      });
+      exit_code = await run_host_half(options);
+    });
+
+  cli
+    .command('hidden-test', 'Internal: inside the container volley contain starts for one hidden test, run it over a copy of the build')
+    .action(async () => {
+      exit_code = await run_hidden_test_inside(process.env);
     });
 
   const critique_command = cli

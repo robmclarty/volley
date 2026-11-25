@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 49 — feat(check): the full run's gate check with the state root out of reach
+**Current step:** 50 — feat(sandbox): D55's fallback, the hidden tests held on the host and run in a second container
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -57,7 +57,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 46. feat(driver): stage 0 pairs held by a ruling
 - ☑ 47. feat(verifier): localhost and named LAN hosts under the macOS sandbox
 - ☑ 48. feat(sandbox): the builder's shell under Landlock, the state root out of reach
-- ☐ 49. feat(check): the full run's gate check with the state root out of reach
+- ☑ 49. feat(check): the full run's gate check with the state root out of reach
 - ☐ 50. feat(sandbox): D55's fallback, the hidden tests held on the host and run in a second container
 
 ## Park list
@@ -83,7 +83,10 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] Docker Desktop's macOS file share refuses every path under Landlock, so a contained full run on a Mac needs its workspace on a native mount (a named volume) or the D55 fallback
 - [x] src/landlock_launch.py isn't in package.json files, so an npm-installed volley in a hand-built container can't find its launcher (refused, exit 5)
 - [x] The red-first tester's seed-check copies sit in /tmp, which a background process the builder left running can read
-- [ ] the hidden-test run (and the holdout and the verifier's reproduction re-runs) still run builder code unconfined: code that copies a hidden test into the workspace during the hidden run carries it to the next builder; step 50's second container closes it for a contained run, not for the host's D42 path
+- [x] the hidden-test run (and the holdout and the verifier's reproduction re-runs) still run builder code unconfined: code that copies a hidden test into the workspace during the hidden run carries it to the next builder; step 50's second container closes it for a contained run, not for the host's D42 path
+- [ ] step 49's Seatbelt profile is (allow default) with only the state root denied: a check could have launchd or LaunchServices (launchctl submit, open -a) start a process outside the sandbox that reads the state root; consider denying those mach-lookups and Apple Events, or starting from (deny default)
+- [ ] live run step50-live-3: the glm-4.7-flash verifier checked every item by re-implementing the function inline in node -e instead of importing src/tally.js, and the run ended satisfied on that; the verifier prompt or the reproduction check could require a command that touches the build
+- [ ] live run step50-live-2: a glm-4.7-flash tester named a test file per item but never called write_file, so all 11 items stood untested and the full run went on with no red-first tests; consider stopping the run (or warning loudly) when the tester leaves every item untested
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -126,6 +129,8 @@ Harvest results this boundary:
 - **blocker**: park 15 · Docker Desktop's macOS file share refuses every path under Landlock, so a contained full run on a Mac needs its workspace on a native mount (a named volume) or the D55 fallback → Rob ruled D55's fallback on 2026-11-25, a host half holding the hidden tests and running them in a second container, and it needs a step of its own
 - **tangent**: park 16 · src/landlock_launch.py isn't in package.json files, so an npm-installed volley in a hand-built container can't find its launcher (refused, exit 5) → volley's image carries the whole tree, so only a hand-built container misses the launcher, and it is refused there, never run unconfined
 - **tangent**: park 17 · The red-first tester's seed-check copies sit in /tmp, which a background process the builder left running can read → the fallback step decides where the tester's copies live, so weigh it there
+- 2026-11-25, at the step 49 boundary: 1 parked idea, classified.
+- **tangent**: park 18 · the hidden-test run (and the holdout and the verifier's reproduction re-runs) still run builder code unconfined: code that copies a hidden test into the workspace during the hidden run carries it to the next builder; step 50's second container closes it for a contained run, not for the host's D42 path → the hidden run's own reach is a design call for step 50's host half, whose stop already reviews that boundary
 
 ## Log
 
@@ -1595,3 +1600,60 @@ folder, so it rides the branch into the PR.)*
   **6.** Rob's ruling at the pause: D55's fallback
 
   On 2026-11-25 Rob ruled that the mini runs the same Docker Desktop as this laptop, so its reading would match, and that contained builders get their hidden tests through D55 (landlock-in-container)'s fallback: a host half holds the hidden tests and runs them in a second container. That is a step of its own, folded in from P3 at the harvest. Step 48 stays as built: on a native Linux mount, Landlock holds the builder's shell, and on a Mac's share the startup check refuses by name with exit 5. Under the fallback the hidden tests never enter the builder's container, so P1's and P2's container routes close with it, and P1 still stands on the host's D42 path.
+
+- 2026-11-25 — step 49 checkpointed · 9b0fb0c8a — feat(check): the full run's gate check with the state root out of reach (1 drift, 87m)
+
+  **Summary**: The live leak attempt was real. Before the change, a check that runs `cat <state root>/run-1/hidden/item-1.test.mjs` printed the hidden test, on the host and in the hardened container. Now, under `--verify always`, the gate check starts confined. On macOS it runs through `sandbox-exec` with a new Seatbelt profile (`src/seatbelt.ts`). On Linux, on the host or in the container, it runs through step 48's Landlock launcher. The same attempt now gets `Operation not permitted` on the host and `Permission denied` in the container, and the check still runs: it works in the build root, keeps its environment, and returns its own exit code. At startup the run checks that the confinement holds with the workspace still in reach, and refuses by name with exit 5 where it can't: no `sandbox-exec`, a sandbox that forbids nesting, no Landlock, or another OS. A run without the flag starts its check exactly as before (C2 (baseline-holds)). The full suite is green, 1263 tests. Two caveats. First, the Linux host path has only argv tests and mocked probes here; CI on `ubuntu-latest` will be its first live run, and if that kernel lacks Landlock, the full-run tests that skip startup will fail there. Second, the hidden-test run itself still runs builder code unconfined, which I parked.
+
+  1. The live leak attempt, before and after, on the host and in the container
+  2. The first profile leaked by renaming a parent of the state root, so it now denies writes to every directory above it
+  3. Where it lives: one argv rewrite, picked once per check
+  4. One fix outside the seam: `test/integration/full_run.test.ts`
+  5. A park: the hidden-test run itself still runs builder code unconfined
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/unit/seatbelt.tes…` · exit 0 · 2.2s
+  decisions    3 of 3 honored
+  constraints  8 of 8 honored
+  plumb        seam 9 · reach 0 · out 3
+               - test/integration/full_run.test.ts
+               - scratch/check-leak/after.txt
+               - scratch/check-leak/before.txt
+  diff         +805 -18 across 12 files
+               - README.md +23 -6
+               - scratch/check-leak/after.txt +21 -0
+               - scratch/check-leak/before.txt +20 -0
+               - src/check/checkride.ts +10 -1
+               - src/config.ts +61 -4
+               - src/landlock.ts +13 -1
+               - src/phases.ts +35 -3
+               - and 5 more
+  spent        87 min · 1 turn · 52s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Rule that the check holds no hidden test, and let step 50's fallback build on it. The live attempt leaked before the change and held after it on both sides, and the parent-rename hole the first profile had is closed and covered by a test. Settle the park at the next stop: it is the remaining route, and it is about the hidden run, not the check.
+
+  **1.** The live leak attempt, before and after, on the host and in the container
+
+  Before, in `scratch/check-leak/before.txt`: `host (as today): LEAKED` and `container (as today): LEAKED`. Each printed `// HIDDEN-CANARY-49` and listed `item-1.test.mjs`. After, in `scratch/check-leak/after.txt`: `host (confined): held`, with `cat: …/run-1/hidden/item-1.test.mjs: Operation not permitted` and the same for `ls`, and the check still printed `check-ran`. In the container under the launcher, `cat` and `ls` both hit `Permission denied` on `/state/volley/run-1/hidden`, with `check-ran` still printed. The container half ran on the laptop's Docker Desktop. Its `/workspace` is the `fakeowner` share, where step 48's startup probe already refuses a contained full run, so the attempt also ran from `/tmp`, a native mount. `test/integration/check_confined.test.ts` now repeats both halves (its container block is opt-in with `VOLLEY_SANDBOX_TEST=1`), so I removed the one-off script and kept its two outputs.
+
+  **2.** The first profile leaked by renaming a parent of the state root, so it now denies writes to every directory above it
+
+  My first probe used `(deny file-read* file-write* (subpath <state root>))`. That held against `cat`, symlinks, hard links, `cp -c` and renaming the state root itself. But `mv` on a *parent* directory carried the state root out from under the rule, and the moved file read back as `SECRET`. The profile now adds `(deny file-write* (literal <each ancestor>))` up to `/`. That refuses renaming or removing any directory above the state root, while files can still be made, renamed and removed inside those directories (tested live). It also denies `process-exec*` beneath the root, and names each path both as written and as the kernel resolves it (`/var` is `/private/var` on macOS). The unit test drives every route under the real `sandbox-exec`. Landlock has no such hole: a rename needs rights on the parent, and the launcher gives the directories above the root no rule.
+
+  **3.** Where it lives: one argv rewrite, picked once per check
+
+  `spawn_capture` takes an optional `confine` that rewrites the check's argv, so the command check and checkride share one path. `check_confinement` in `src/phases.ts` picks the rewrite. It returns none without the flag or without a state root of its own (resolving the config refuses that case under the flag). It returns the Landlock launcher when contained or on Linux, `sandbox-exec` on macOS, and refuses any other OS. `landlock.ts` gains `landlock_exec_argv` for a bare program; `landlock_argv` now wraps it. `refuse_unheld_hidden_tests` in `config.ts` now makes one Landlock probe in the container, which covers both the builder's shell and the check, and on the host it probes Seatbelt or Landlock by platform. `--dry-run` prints `gate check: under a Seatbelt profile (sandbox-exec), the state root … out of reach`, which I confirmed with a real dry run.
+
+  **4.** One fix outside the seam: `test/integration/full_run.test.ts`
+
+  This file is outside the seam and the reach. Its fixture had the check append to an order log inside the state root, and under the new confinement the check was refused, which is the step working. I moved the log to a temporary directory beside the state root. That is a six-line fixture change with no assertion changed.
+
+  **5.** A park: the hidden-test run itself still runs builder code unconfined
+
+  The hidden tests need the state root, since their copies sit under `.hidden-runs/`, so they run unconfined, and so do the holdout and the verifier's reproduction runs. Builder code that writes a hidden test it finds into the workspace during that run would hand it to the next builder. Step 50's second container closes this for a contained run but not for the host's D42 (host-builder-sandboxed) path. I parked it and updated the README's Limits bullet to say so.

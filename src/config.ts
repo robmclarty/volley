@@ -11,6 +11,8 @@ import { DEFAULT_GATE_PATTERNS } from './changes.js';
 import { resolve_check_runner } from './check/detect.js';
 import { detect_containment } from './containment.js';
 import { probe_landlock, refuse_without_landlock } from './landlock.js';
+import { hidden_host_role, refuse_missing_handoff } from './hidden_host.js';
+import type { HiddenHostRole } from './hidden_host.js';
 import type { LandlockProbe } from './landlock.js';
 import { probe_seatbelt, refuse_unconfined_check, unconfined_check_reason } from './seatbelt.js';
 import type { SeatbeltProbe } from './seatbelt.js';
@@ -140,7 +142,10 @@ export async function load_config_file(path: string): Promise<VolleyConfig> {
   return loaded as VolleyConfig;
 }
 
-function validate_workspace(workspace: string): string {
+/** The workspace, absolute, held to exist as a directory and, unless the
+ * run only reads it, to be writable: the host half's seat container reads
+ * the build mounted read-only (D57 (fallback-on-a-mac)). */
+function validate_workspace(workspace: string, writable = true): string {
   const abs = isAbsolute(workspace) ? workspace : resolve(workspace);
   if (!existsSync(abs)) {
     throw config_error(`workspace not found: ${abs}`);
@@ -148,6 +153,7 @@ function validate_workspace(workspace: string): string {
   if (!statSync(abs).isDirectory()) {
     throw config_error(`workspace is not a directory: ${abs}`);
   }
+  if (!writable) return abs;
   try {
     accessSync(abs, constants.W_OK);
   } catch {
@@ -611,6 +617,9 @@ function resolve_hidden_share(value: unknown, full_run: boolean): number | undef
  * workspace, where the builder works. The gate check runs the builder's code
  * too, so it starts held out of the state root as well (D56
  * (check-holds-no-hidden)), and a host where that can't hold is refused.
+ * Under `volley contain` the host half keeps the hidden tests out of the
+ * container altogether (D57 (fallback-on-a-mac)), so its builder's and seat's
+ * containers need no Landlock.
  */
 function refuse_unheld_hidden_tests(
   builder_provider: BuilderProvider,
@@ -619,7 +628,11 @@ function refuse_unheld_hidden_tests(
   workspace: string,
   landlock: (reach: { deny: readonly string[]; workspace: string }) => LandlockProbe,
   host: HostConfinement,
+  role: HiddenHostRole | null = null,
 ): void {
+  if (role === 'test') {
+    throw config_error('a hidden test\'s container runs volley hidden-test alone, never a run');
+  }
   if (contained && builder_provider === 'claude_cli') {
     throw config_error(
       "--verify always inside the container needs a builder whose shell volley starts under Landlock, and " +
@@ -641,6 +654,10 @@ function refuse_unheld_hidden_tests(
     );
   }
   const reach = { deny: [state_dir], workspace };
+  // Under the host half no hidden test enters the builder's container, nor
+  // the seat's, which runs no builder (D57 (fallback-on-a-mac)): neither
+  // needs Landlock, and Docker Desktop's share refuses it.
+  if (contained && role !== null) return;
   // In the container the one probe covers the builder's shell and the check,
   // which start through the same launcher (D55 (landlock-in-container)).
   if (contained) {
@@ -1037,7 +1054,7 @@ export function resolve_config(
     throw config_error('missing required option: --criteria');
   }
 
-  const workspace = validate_workspace(resolve(cwd, raw.workspace));
+  const workspace = validate_workspace(resolve(cwd, raw.workspace), hidden_host_role(env) !== 'seat');
   const prompt = has_prompt ? expand_at_file(raw.prompt, cwd) : '';
   const criteria =
     verify || (full_run && (typeof raw.criteria !== 'string' || raw.criteria.length === 0))
@@ -1260,7 +1277,9 @@ export function resolve_config(
       workspace,
       (reach) => (options.landlock_probe ?? probe_landlock)(reach),
       { platform: options.platform ?? process.platform, seatbelt: options.seatbelt_probe ?? probe_seatbelt },
+      hidden_host_role(env),
     );
+    if (hidden_host_role(env) === 'builder') refuse_missing_handoff(env);
   }
   const hidden_share = resolve_hidden_share(raw.hidden_share, full_run);
   // A critique refused it above, with the builder's settings.

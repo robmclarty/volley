@@ -69,6 +69,8 @@ import { run_red_first_tester, tester_model } from './tester/run.js';
 import type { RedFirstDeps } from './tester/run.js';
 import { check_on_seed, place_tests } from './tester/seed_check.js';
 import { landlock_exec_argv, landlock_launcher } from './landlock.js';
+import { asked_share, hidden_tests_on_host, host_held_share, request_hidden, request_tests } from './hidden_host.js';
+import type { TestsReply } from './hidden_host.js';
 import { seatbelt_argv, unconfined_check_reason } from './seatbelt.js';
 import { config_error, error_kind, phase_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
@@ -79,11 +81,15 @@ import type { NarrowInput, NarrowOpen } from './verifier/prompt.js';
 import { run_verifier, verifier_model } from './verifier/run.js';
 import type { VerifierDeps } from './verifier/run.js';
 import type {
+  AcceptedTest,
   ChangeSet,
   CheckResult,
   Contract,
   ContractItem,
+  HiddenRun,
+  HiddenShare,
   LoopState,
+  RejectedTest,
   ResolvedConfig,
   TestConflict,
   Verdict,
@@ -247,6 +253,10 @@ export function check_confinement(
   platform: NodeJS.Platform = process.platform,
 ): CheckLaunch | undefined {
   if (config.verify !== 'always' || config.state_dir === null) return undefined;
+  // Under the host half no hidden test is in the container to hold the
+  // check away from (D57 (fallback-on-a-mac)), and Docker Desktop's share
+  // would refuse the workspace under Landlock.
+  if (hidden_tests_on_host(env)) return undefined;
   const deny = [config.state_dir];
   if (detect_containment(env) || platform === 'linux') {
     const launcher = landlock_launcher();
@@ -447,6 +457,7 @@ export async function red_first_phase(
   ctx: RunContext,
 ): Promise<LoopState> {
   const { config, renderer } = deps;
+  if (hidden_tests_on_host()) return red_first_from_host(deps, items, s, ctx);
   renderer.phase_start(s.iteration, 'tester');
   const root = resolve(build_root(config.workspace, config.worktree));
   const copy = {
@@ -469,11 +480,7 @@ export async function red_first_phase(
   const folded = accumulate(s, 'tester', result, tester_model(config));
   const record = folded.tester;
   if (record === null) throw phase_error('tester', s.iteration, new Error("the tester's session left no record"));
-  renderer.phase_end(s.iteration, 'tester', true);
-  renderer.cost_line(s.iteration, 'tester', record.cost_usd, folded.total_cost_usd);
-  if (folded.cost_warned && !s.cost_warned) {
-    renderer.warn('cost unavailable for this phase; recording null (run totals sum what is known)');
-  }
+  tester_ended(renderer, s, folded, record);
   notes.forEach((note) => renderer.warn(`tester: ${note.subject} ${note.reason}`));
 
   const checked = await check_on_seed(plan.tests, { ...copy, env: check_env(deps), abort: ctx.abort });
@@ -492,10 +499,54 @@ export async function red_first_phase(
       (guards.length > 0 ? `; never seen to fail, kept as a guard: ${guards.join(', ')}` : ''),
   );
 
-  const before = snapshot_changes(change_options(deps, root));
   let kept: ReturnType<typeof hide_tests>;
   try {
     kept = hide_tests(run_state_dir(config), hidden, items, choice);
+  } catch (err) {
+    throw phase_error('tester', s.iteration, err);
+  }
+  return keep_red_first(deps, folded, s, {
+    root,
+    record,
+    visible,
+    rejected: checked.rejected,
+    untested: plan.untested,
+    archive,
+    kept,
+  });
+}
+
+/** Close the tester's phase on the operator's screen: its end, its spend,
+ * and a warning when its cost is unknown. */
+function tester_ended(renderer: Renderer, s: LoopState, folded: LoopState, record: NonNullable<LoopState['tester']>): void {
+  renderer.phase_end(s.iteration, 'tester', true);
+  renderer.cost_line(s.iteration, 'tester', record.cost_usd, folded.total_cost_usd);
+  if (folded.cost_warned && !s.cost_warned) {
+    renderer.warn('cost unavailable for this phase; recording null (run totals sum what is known)');
+  }
+}
+
+/** Place and lock the visible red-first tests and record them, with the
+ * hidden share as `kept` holds it: the tail of the `tests` step, wherever
+ * its tests were written. */
+function keep_red_first(
+  deps: PhaseDeps,
+  folded: LoopState,
+  s: LoopState,
+  tests: {
+    root: string;
+    record: NonNullable<LoopState['tester']>;
+    visible: AcceptedTest[];
+    rejected: RejectedTest[];
+    untested: Array<{ item: string; reason: string }>;
+    archive: string;
+    kept: HiddenShare;
+  },
+): LoopState {
+  const { config } = deps;
+  const { root, record, visible, kept, archive } = tests;
+  const before = snapshot_changes(change_options(deps, root));
+  try {
     place_tests(root, visible);
   } catch (err) {
     throw phase_error('tester', s.iteration, err);
@@ -510,8 +561,8 @@ export async function red_first_phase(
   const red_first = {
     tester: record,
     accepted: visible,
-    rejected: checked.rejected,
-    untested: plan.untested,
+    rejected: tests.rejected,
+    untested: tests.untested,
     archive,
     lock,
     hidden: kept,
@@ -527,6 +578,58 @@ export async function red_first_phase(
     tester_hashes: { ...s.tester_hashes, ...written.hashes },
     red_first,
   };
+}
+
+/** The `tests` step when the host half holds the hidden tests (D57
+ * (fallback-on-a-mac)): the host half runs the tester and the seed check in
+ * a seat container of its own and keeps the hidden share, and this side gets
+ * the visible tests whole, the rejected ones, and of each hidden test its
+ * item's id and text. They are placed, locked and recorded here as the
+ * tester's own would be, and the tester's spend joins the run's totals. */
+async function red_first_from_host(
+  deps: PhaseDeps,
+  items: readonly ContractItem[],
+  s: LoopState,
+  ctx: RunContext,
+): Promise<LoopState> {
+  const { config, renderer } = deps;
+  renderer.phase_start(s.iteration, 'tester');
+  let reply: TestsReply;
+  try {
+    reply = await request_tests(items, asked_share(config), ctx.abort);
+  } catch (err) {
+    if (ctx.abort.aborted) throw err;
+    throw phase_error('tester', s.iteration, err);
+  }
+  const record = reply.record;
+  const cost = record.cost_usd ?? 0;
+  const folded: LoopState = {
+    ...s,
+    tester: record,
+    total_usage: add_usage(s.total_usage, record.usage),
+    total_cost_usd: s.total_cost_usd + cost,
+    iteration_cost_usd: s.iteration_cost_usd + cost,
+    tester_cost_usd: s.tester_cost_usd + cost,
+    cost_warned: s.cost_warned || record.cost_usd === null,
+  };
+  tester_ended(renderer, s, folded, record);
+  reply.rejected.forEach((test) => renderer.warn(`tester: the test for ${test.item} was rejected: ${test.reason}`));
+  const archive = archive_seed_check(config, { accepted: reply.visible, rejected: reply.rejected, untested: reply.untested });
+  renderer.info(
+    `tests: ${String(reply.accepted)} accepted (${String(reply.hidden.length)} hidden, held by the host half), ` +
+      `${String(reply.rejected.length)} rejected, ` +
+      `${String(reply.untested.length)} item(s) untested` +
+      (reply.guards.length > 0 ? `; never seen to fail, kept as a guard: ${reply.guards.join(', ')}` : ''),
+  );
+  return keep_red_first(deps, folded, s, {
+    root: resolve(build_root(config.workspace, config.worktree)),
+    record,
+    visible: reply.visible,
+    rejected: reply.rejected,
+    untested: reply.untested,
+    archive,
+    kept: host_held_share(reply),
+  });
 }
 
 /** How a seat that reads a copy gets its engine: one built on the copy, since
@@ -1284,6 +1387,7 @@ export async function hidden_phase(deps: PhaseDeps, s: LoopState, ctx: RunContex
   const { config, renderer } = deps;
   const share = s.red_first?.hidden;
   if (share === undefined || share.tests.length === 0) return s;
+  if (share.held_by === 'host') return hidden_on_host(deps, s, share, ctx);
   const run_dir = run_state_dir(config);
   let ran: Awaited<ReturnType<typeof run_hidden>>;
   try {
@@ -1301,6 +1405,14 @@ export async function hidden_phase(deps: PhaseDeps, s: LoopState, ctx: RunContex
     throw phase_error('check', s.iteration, err);
   }
   const hidden = archive_hidden_run(run_dir, s.iteration, ran);
+  return fold_hidden(renderer, s, hidden, `output in ${join(run_dir, hidden.log)}`);
+}
+
+/** Fold a round's hidden run into the state: its counts, and each failed
+ * item into the run's failure record as a hidden test's (D47
+ * (failure-source)), with the operator's one line saying where the output
+ * is. */
+function fold_hidden(renderer: Renderer, s: LoopState, hidden: HiddenRun, output: string): LoopState {
   const failures = fold_failures(
     s.failures,
     s.iteration,
@@ -1309,9 +1421,31 @@ export async function hidden_phase(deps: PhaseDeps, s: LoopState, ctx: RunContex
   renderer.info(
     `hidden tests: ${String(hidden.passed)} of ${String(hidden.total)} passed` +
       (hidden.failed_items.length > 0 ? `; failed: ${hidden.failed_items.join(', ')}` : '') +
-      `; output in ${join(run_dir, hidden.log)}`,
+      `; ${output}`,
   );
   return { ...s, hidden, failures, repeats: repeated_failures(s.failures, failures, s.iteration) };
+}
+
+/** The hidden run when the host half holds the tests (D57
+ * (fallback-on-a-mac)): asked for across the handoff, each test run by the
+ * host half alone in a container of its own, its output kept there. Back
+ * come the counts and each item's outcome, which fold into the run as an
+ * in-container run's do. */
+async function hidden_on_host(deps: PhaseDeps, s: LoopState, share: HiddenShare, ctx: RunContext): Promise<LoopState> {
+  const { config, renderer } = deps;
+  let hidden: HiddenRun;
+  try {
+    hidden = await request_hidden(share, {
+      iteration: s.iteration,
+      build_root: resolve(build_root(config.workspace, config.worktree)),
+      linked_modules: linked_modules(config.workspace, config.worktree),
+      abort: ctx.abort,
+    });
+  } catch (err) {
+    if (ctx.abort.aborted) throw err;
+    throw phase_error('check', s.iteration, err);
+  }
+  return fold_hidden(renderer, s, hidden, 'output held by the host half');
 }
 
 /** Where the hidden runs' copies go: under the state root, beside the

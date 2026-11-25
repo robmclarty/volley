@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "980a1b702f1bd7c4709025e45c683479faaf768809538b314072425692e2295e"
+    "sha256": "79e12c4c66a3062ac6867469a8e2eaa05a632dc6fa72a3ece7f42ae4fdc8d95a"
   },
   "contract_paths": [],
   "decisions": [
@@ -1000,7 +1000,7 @@
         "text": "`pnpm exec vitest run test/unit/seatbelt.test.ts test/integration/check_confined.test.ts` passes; the step opens with a live leak attempt, a check whose test prints a file under the state root, on the host and in the container, then: under `--verify always` that test can't read it on macOS (a `sandbox-exec` profile denying the state root) or on Linux (the Landlock launcher), the check otherwise runs as it does today, a host or kernel where neither holds is refused at startup by name with exit 5, and a run without `--verify always` runs its check as it does today (C2 (baseline-holds)); the rule is D56 (check-holds-no-hidden)"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-50",

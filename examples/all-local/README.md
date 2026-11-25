@@ -109,6 +109,19 @@ same `docker run` line with `resume "$RUN_ID"` in place of the volley args.
 `volley resume` on the host refuses it: the builder could have rewritten its
 `config.json`, which volley signs only outside the sandbox.
 
+**A full run on a Mac (`--verify always`).** Docker Desktop's file share
+refuses every path under Landlock, so the line above refuses a full run on a
+Mac (exit 5). Start it from the host with `volley contain` instead, which
+launches this container with the same hardening, keeps the hidden tests on
+the host, and runs each in a container of its own
+([README](../../README.md), "On a Mac: `volley contain`"). Leave out the
+`mkdir` of the run's directory; it makes its own:
+
+```
+volley contain --mount "$PWD/examples/all-local" --run-id "$RUN_ID" -- \
+  --config /workspace/volley.config.ts --workspace /workspace/workspace --verify always
+```
+
 Swap the model without editing the blessed config by appending
 `--builder-model <tag> --critic-model <tag>` (e.g. `qwen3.6:latest`).
 

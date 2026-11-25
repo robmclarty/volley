@@ -826,7 +826,17 @@ export type HiddenTest = { item: string; text: string; command: string; files: L
  * seed that chose them (so a resume chooses the same, D44
  * (share-rounds-down)), the tests, and where their record is, as a path from
  * the run's state directory. */
-export type HiddenShare = { share: number; seed: string; tests: HiddenTest[]; archive: string };
+export type HiddenShare = {
+  share: number;
+  seed: string;
+  tests: HiddenTest[];
+  archive: string;
+  /** `host` when the host half keeps the tests and runs them, out of the
+   * builder's container (D57 (fallback-on-a-mac)): then each test here holds
+   * its item and text alone, with no command and no file, and the archive is
+   * the host's. */
+  held_by?: 'host';
+};
 
 /** How one hidden test ended over a copy of the build: passed only on exit
  * 0; an exit, a timeout, a start that failed or files that couldn't be

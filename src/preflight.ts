@@ -60,6 +60,7 @@ import {
 import { builder_rungs, ignores_effort, ladder_rung_text } from './config.js';
 import { detect_containment } from './containment.js';
 import { probe_landlock } from './landlock.js';
+import { hidden_host_role } from './hidden_host.js';
 import type { LandlockProbe } from './landlock.js';
 import { critic_off, full_run } from './loop_state.js';
 import { contract_model } from './contract/run.js';
@@ -543,7 +544,9 @@ export async function preflight(
         : 'containment: uncontained on the host (--allow-unsandboxed-builder)',
     );
     renderer.info(`sandbox image: ${config.sandbox_image}`);
-    if (contained && full_run(config)) {
+    if (contained && full_run(config) && hidden_host_role(env) !== null) {
+      renderer.info("builder shell: as it always starts; the host half holds the hidden tests, out of this container");
+    } else if (contained && full_run(config)) {
       // Resolving the config already refused a kernel without Landlock.
       const landlock = (probes.landlock ?? probe_landlock)(
         config.state_dir === null ? null : { deny: [config.state_dir], workspace: config.workspace },
