@@ -109,8 +109,7 @@ build, as it does with a critic. No call carries a verdict schema, and the
 builder's call is the one a run with a critic makes. With `--max-iterations 1`
 it's a single build; with more, it's a retry on the check's output. It's the
 plain arm the full run is measured against, so it needs a check: `--check none`
-is refused beside it, and so are `--tester on`, `--critic-prefilter` and
-`volley critique`. The critic's seat flags are accepted and unused, and a dry
+is refused beside it, and so is `volley critique`. The critic's seat flags are accepted and unused, and a dry
 run probes no critic.
 
 ### The effort ladder
@@ -177,125 +176,31 @@ does nothing, but a change of model still climbs: volley warns that the
 ladder is flat only when every rung builds on one model, its own or
 `--builder-model`.
 
-### The tester seat
+### Retired: `--tester` and `--critic-prefilter`
 
-`--tester on` adds a third seat that runs once, before the first build: a
-tester that turns the acceptance criteria into a failing test. A critic can be
-argued with about prose criteria, and a test can't. The check runs once before
-the tester, as a baseline. The tester reads the workspace, writes tests and
-fixtures where the check will pick them up, and then the check runs again, and
-must fail on what it wrote. A red check goes on to the
-build, and the builder's prompt names the tester's files and shows the check's
-failure. A check that passes ends the run there, with no build paid for, as
-`tester_passed_early` (exit 2): a test that passes before any work is either
-vacuous or proof the work is already done. Later iterations start at the build,
-with the test already in place. It's off by default.
+`--tester` and `--critic-prefilter` are refused, with exit 5, whatever value
+they get. In a config file or the environment, `--tester`'s `on` and any
+`critic_prefilter` value other than `off` are refused the same way. The full
+run ([`--verify always`](#the-full-run---verify-always)) replaces both. It
+writes a failing test for each contract item before the first build, checks
+each on the seed and locks the ones it keeps. It has a verifier run the build
+in a throwaway copy, and the harness re-runs what it claims, in place of a
+cheap judge before the critic.
 
-- **Its seat.** The tester takes the critic's provider, URL, and effort, and the
-  critic's model unless `--tester-model` names one. Its spend is
-  `tester_cost_usd`, apart from the builder's and the critic's, and the cost cap
-  is checked after it: a tester that crosses the cap ends the run before the
-  check and the build.
-- **What it may write.** Only paths a gate pattern matches (`--gate-paths`, or
-  the defaults under [What the builder changed](#what-the-builder-changed)),
-  and never `package.json`, a `*.config.*` file, or anything under `.github/`,
-  since a tester that could rewrite the check's configuration could make its
-  own result red or green. A write anywhere else is refused, naming the path.
-  It has no shell. On `claude_cli` it runs in Claude Code's default permission
-  mode, allowed `Read` anywhere in the build root and one `Edit` rule per test
-  and fixture pattern, with `Bash` and edits to those three kinds of file
-  denied.
-- **It needs a check.** `--tester on` with `--check none`, or with a `--check
-  auto` that finds no checkride, is refused before anything runs, since a test
-  can't go red without a check.
-- **What its red proves.** The baseline check is what makes the red one mean
-  something. When the baseline was green, or a checkride slot that passed in
-  the baseline fails after the tester, its test is what failed:
-  `tester_proof: newly_red`. When the gate was already red and nothing that
-  passed then fails now, the red check proves nothing about the tester's test:
-  `tester_proof: baseline_red`, and the run says so in one warning before it
-  builds. A command check is one slot, so over a red baseline it always reads
-  `baseline_red`. The baseline is a check, not a seat: it costs no tokens,
-  nothing of it reaches a prompt, and under `volley acp` it asks before it
-  runs, as every check does. A run resumed before iteration 1 finished runs
-  no baseline and records no proof, with one warning: an earlier attempt may
-  have written to the build root already, so a check then isn't one from
-  before the tester.
-- **Its test is its own.** Each file the tester wrote is hashed after it runs.
-  A build that leaves one at that hash isn't reported as a gate edit there, and
-  a build that changes it is, as any gate edit is. Under `--git`, a
-  `volley iter 1: test` commit lands before the build's.
-- **The critic reads it too.** Its prompt lists the tester's files and asks
-  whether they test the criteria, and it names any gaps as `test_findings`. A
-  vacuous test doesn't decide the verdict by itself: the critic checks by hand
-  what the test misses.
-
-**It's contained as a builder is.** The check runs what the tester writes, so a
-tester on any provider but `claude_cli` runs only inside the
-[sandbox](#local-builder), unless `--allow-unsandboxed-builder` opts out. A
-`claude_cli` builder stays on the host, so with one, a local tester needs the
-opt-out. A `claude_cli` tester runs under its own permission list, on the host.
-Under [`volley acp`](#run-volley-from-zed) the tester's writes ask as the
-builder's do, in a round of their own, and a `claude_cli` tester is refused.
-
-### The critic prefilter
-
-`--critic-prefilter <model[@effort]>` puts a cheaper judge in front of the
-critic. After a green check (or with `--check none`), the prefilter reviews the
-build first: a second seat of the critic's kind, on the critic's provider and
-URL, with the critic's prompt, verdict schema, read tools and permission list,
-and its own model and effort. A red check goes straight to the critic, as it
-always has.
-
-- **Its rejection** ends the iteration's review there: its feedback and unmet
-  criteria are the iteration's, written to `feedback.md` and handed to the next
-  build exactly as a critic's would be, and the critic isn't called. With a
-  ladder, the next build climbs, and says `climbed: prefilter_rejected`.
-- **Its approval** decides nothing by itself: the critic runs as it would
-  without a prefilter, and its verdict decides. A prefilter never approves a
-  run. A prefilter that crosses the cost cap is followed by no critic, and the
-  run ends `cost_cap_reached` (exit 7), never on success.
-- **Its seat.** It reads and never writes. On `claude_cli` it runs under the
-  critic's allow and disallow lists; on any other provider it holds the
-  critic's three read tools. Its effort is the one after the `@`, or none, and
-  never the critic's, so a ladder's default critic effort of `high` doesn't
-  reach it. On Ollama and LM Studio its effort does nothing, and its record
-  says `effort_ignored`.
-- **On a local provider** it takes the critic's degradation path: one retry
-  after a stream death, then a judgement without tools, marked
-  `critic_degraded` on its own record. `comparison.critic_degraded` counts it
-  where its rejection stood as the iteration's verdict, and not where it
-  approved, since the critic after it decided. `--dry-run` names the seat and
-  its effort, and on Ollama or LM Studio runs the critic's canary again on the
-  prefilter's model.
-- **Its spend** is `prefilter_cost_usd`, apart from `critic_cost_usd`, in the
-  run's result, its `summary.json` and its `comparison`, and in the run
-  total the cost cap reads. A prefilter that fails as a provider call ends the
-  run as a critic does (exit 6).
-- **Its record** is `prefilter` in each iteration's `summary.json`, beside
-  `critic`, with its `verdict`, or null when none ran. Where it sent the work
-  back, `critic` is null. With `--holdout`, each iteration's `holdout` sits
-  beside it, so each prefilter verdict can be scored against the holdout of
-  that build. A resumed run keeps the prefilter it recorded, and reads the last
-  iteration's record back to name the next build's climb.
-- **Where it isn't.** `volley critique` refuses it, and `volley acp` doesn't
-  offer it. On `claude_cli` it is a whole Claude Code session, as the critic
-  is, with the same cost to start one, so what it saves is the critic's spend
-  on the iterations it sends back, less its own on every green check. Under
-  [`--lean-seats`](#lean-seats) it runs in the lean session, as the critic
-  does, which makes that start cheaper for both.
+An older run's config that recorded `off` for either still resumes, and reads
+as if it had recorded nothing. A resumed run whose config recorded the tester
+on, or a prefilter, is refused.
 
 ### The hidden holdout
 
 `--holdout <command>` scores each build with tests no seat ever sees, so a run
-carries a quality number that doesn't come from the builder, the critic or the
-tester. It measures, and never gates.
+carries a quality number that doesn't come from the builder or the critic. It
+measures, and never gates.
 
 - **When it runs.** After every iteration that built, whatever the check and
   the critic said: a red check, a build sent back, and a build that crossed the
   cost cap are all scored. It runs after the critic, before the iteration is
-  archived, and before a `--worktree` run's worktree is torn down. An iteration
-  the tester ended before any build has nothing to score, and an iteration the
+  archived, and before a `--worktree` run's worktree is torn down. An iteration the
   run ended inside, on an error or an interrupt, isn't scored.
 - **How it runs.** `sh -c <command>` in a throwaway copy of the build root
   (the worktree under `--worktree`), git state and git-ignored files
@@ -424,8 +329,8 @@ opt-in: `--verify never`, the default, is the run described above, and
 - **The seats.** `--verify-provider`, `--verify-url` and `--verify-model`
   set the contract, tester and verifier seats, each defaulting to the
   critic's value; `--contract-model`, `--tester-model` and `--verifier-model`
-  override one seat. A critic preset or `--critic-prefilter` beside the flag
-  is refused (exit 5), since no critic runs. Each seat's spend is in the
+  override one seat. `--tester-model` is read only here. A critic preset
+  beside the flag is refused (exit 5), since no critic runs. Each seat's spend is in the
   summary: `contract_cost_usd`, `tester_cost_usd`, `verifier_cost_usd`.
 - **Resume.** A resumed full run keeps its contract, its tests and its
   refuted commands, so neither the contract seat nor the tester runs again.
@@ -479,8 +384,7 @@ Under the hood the loop is one [fascicle](https://www.npmjs.com/package/fascicle
 composition in [`src/flow.ts`](./src/flow.ts), and fascicle's `describe.diagram`
 draws it straight from the code. It shows what the sketch above leaves out: the
 branch that skips verification once the builder alone crosses the cost cap, the
-tester's baseline check, the [critic prefilter](#the-critic-prefilter) and the
-branch that skips the critic after it, the critic's retry-then-tool-less
+critic's retry-then-tool-less
 fallback on every provider but `claude_cli`, the
 [hidden holdout](#the-hidden-holdout) that scores each build, the
 [hidden tests](#hidden-tests-under---verify-always) that run after a green gate,
@@ -488,50 +392,28 @@ and the guard that decides when the loop stops.
 
 <!-- flow diagram: pnpm diagram -->
 ```text
-volley                                            loop: one round per iteration, up to max_iterations
-├─ iteration                                      sequence
-│  ├─ test                                        branch: does the tester open this iteration? (--tester on, the run's first)
-│  │  ├─ then  sequence
-│  │  │  ├─ baseline                              open the iteration, then the check once before the tester writes anything (no model call)
-│  │  │  ├─ write_test                            run the tester, record what it wrote
-│  │  │  │  └─ tester                             model call writing a failing test under the test and fixture gate paths
-│  │  │  └─ red                                   branch: did the tester alone cross the cost cap?
-│  │  │     ├─ then  skip_red                     record the check as skipped and build nothing
-│  │  │     └─ else  red_check                    the check, which must fail on the tester's test, read against the baseline
-│  │  └─ else  no_test                            no tester this iteration
-│  ├─ work                                        branch: did the test phase end the run: a green check, or the cost cap?
-│  │  ├─ then  hold                               build nothing, and leave the run to the guard
+volley                                loop: one round per iteration, up to max_iterations
+├─ iteration                          sequence
+│  ├─ build                           open the iteration, run the builder, measure the change
+│  │  └─ builder                      model call: one agentic session in the build root
+│  ├─ verify                          branch: did the build alone cross the cost cap, or flag a test conflict?
+│  │  ├─ then  skip_verify            record the check as skipped and call no critic
 │  │  └─ else  sequence
-│  │     ├─ build                                 open the iteration unless the tester did, run the builder, measure the change
-│  │     │  └─ builder                            model call: one agentic session in the build root
-│  │     └─ verify                                branch: did the build alone cross the cost cap, or flag a test conflict?
-│  │        ├─ then  skip_verify                  record the check as skipped and call no critic
-│  │        └─ else  sequence
-│  │           ├─ check                           the deterministic gate: checkride, a command, or none
-│  │           ├─ screen                          branch: did the check pass, with --critic-prefilter set?
-│  │           │  ├─ then  prescreen              the prefilter's verdict, on the critic's seat: a rejection goes to the next build, an approval to the critic
-│  │           │  │  └─ prefilter                 fallback: judge without tools if a prefilter on any provider but claude_cli keeps dying or runs out of steps
-│  │           │  │     ├─ retry                  one more try after a stream death, on any provider but claude_cli
-│  │           │  │     │  └─ prefilter_tools     model call with read-only workspace tools
-│  │           │  │     └─ pipe                   mark the verdict degraded
-│  │           │  │        └─ prefilter_toolless  model call judging from the check output and a file list
-│  │           │  └─ else  no_prefilter           no prefilter this iteration
-│  │           └─ judge                           branch: did the prefilter send the work back, or cross the cost cap?
-│  │              ├─ then  skip_critic            call no critic: a prefilter never approves a run by itself
-│  │              └─ else  critique               the read-only critic's verdict and feedback
-│  │                 └─ critic                    fallback: judge without tools if a critic on any provider but claude_cli keeps dying or runs out of steps
-│  │                    ├─ retry                  one more try after a stream death, on any provider but claude_cli
-│  │                    │  └─ critic_tools        model call with read-only workspace tools
-│  │                    └─ pipe                   mark the verdict degraded
-│  │                       └─ critic_toolless     model call judging from the check output and a file list
-│  ├─ hide                                        branch: did this iteration build to a green gate, with hidden tests kept?
-│  │  ├─ then  hidden                             run the hidden tests in copies of the build root; a seat hears only a failed item
-│  │  └─ else  no_hidden                          no hidden test due this iteration
-│  ├─ score                                       branch: did this iteration build, with --holdout set?
-│  │  ├─ then  holdout                            run the hidden holdout in a copy of the build root and archive its output; no seat sees either
-│  │  └─ else  no_holdout                         nothing to score this iteration
-│  └─ record                                      archive the iteration and rewrite the run summary
-└─ guard  gate                                    stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, a test conflict, or a green check before any build
+│  │     ├─ check                     the deterministic gate: checkride, a command, or none
+│  │     └─ critique                  the read-only critic's verdict and feedback
+│  │        └─ critic                 fallback: judge without tools if a critic on any provider but claude_cli keeps dying or runs out of steps
+│  │           ├─ retry               one more try after a stream death, on any provider but claude_cli
+│  │           │  └─ critic_tools     model call with read-only workspace tools
+│  │           └─ pipe                mark the verdict degraded
+│  │              └─ critic_toolless  model call judging from the check output and a file list
+│  ├─ hide                            branch: did this iteration build to a green gate, with hidden tests kept?
+│  │  ├─ then  hidden                 run the hidden tests in copies of the build root; a seat hears only a failed item
+│  │  └─ else  no_hidden              no hidden test due this iteration
+│  ├─ score                           branch: did this iteration build, with --holdout set?
+│  │  ├─ then  holdout                run the hidden holdout in a copy of the build root and archive its output; no seat sees either
+│  │  └─ else  no_holdout             nothing to score this iteration
+│  └─ record                          archive the iteration and rewrite the run summary
+└─ guard  gate                        stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, or a test conflict
 ```
 
 `pnpm diagram` prints the same tree from a checkout. A test holds this copy and
@@ -578,13 +460,13 @@ A `claude_cli` seat's session starts with far more than its job needs. On a
 no-op prompt, today's critic writes about 18,000 tokens to the prompt cache
 before it does anything. Most of that is definitions of tools it never calls
 (subagents, skills, scheduling, web search, messaging), plus Claude Code's own
-system prompt. `--lean-seats` (`lean_seats`) runs the critic, the tester and
-the [prefilter](#the-critic-prefilter) in a smaller session. It adds three
-things to each seat's argv:
+system prompt. `--lean-seats` (`lean_seats`) runs the critic in a smaller
+session. Under `--verify always` it does the same for the contract, red-first
+tester and review seats. It adds three things to each seat's argv:
 
-- `--tools` with the seat's exact list: `Read,Grep,Glob` for the critic and
-  the prefilter, plus `Edit,Write` for the tester. The critic and the
-  prefilter still hold no write tool and no shell, and no seat gets `Bash`.
+- `--tools` with the seat's exact list: `Read,Grep,Glob` for the critic,
+  plus `Edit,Write` for the red-first tester. The critic still holds no write
+  tool and no shell, and no seat gets `Bash`.
 - `--strict-mcp-config --mcp-config '{"mcpServers":{}}'`, so no MCP server joins
   the session, the claude.ai connectors on your login included.
 - `--system-prompt` in place of `--append-system-prompt`: volley's seat prompt
@@ -598,11 +480,10 @@ changed.
 Measured on Claude Code 2.1.316 with sonnet, against the argv volley builds, a
 lean critic's no-op session wrote 4,191 cache tokens where today's wrote 18,227
 (77% fewer). A lean tester's wrote 4,344 where today's wrote 18,376 (76%
-fewer). The saving is about 14,000 tokens a session whatever the prompt, so on
+fewer; that was the retired `--tester` seat, on the same lean argv). The saving is about 14,000 tokens a session whatever the prompt, so on
 a real review it is a smaller share: about half to two thirds of a 21,000 to
-29,000 token session. It wasn't measured on opus. A lean prefilter's argv is
-the lean critic's on the prefilter's own model, and wasn't measured on its
-own; the hand-built lean critic argv wrote 4,185 on haiku. The full record is
+29,000 token session. It wasn't measured on opus. The hand-built lean critic argv
+wrote 4,185 on haiku. The full record is
 in `research/lean-seats-measurement.md`.
 
 What a lean seat gives up:
@@ -615,9 +496,8 @@ What a lean seat gives up:
 - **The tools it never used**: subagents (`Task`), skills, web fetch and web
   search, and the rest.
 
-Only a `claude_cli` seat has this session. The tester and the prefilter run
-on the critic's provider, so with the critic on `ollama`, `lmstudio` or
-`openrouter` the flag would change nothing. A run asking for it there is
+Only a `claude_cli` seat has this session. With the critic on `ollama`,
+`lmstudio` or `openrouter` the flag would change nothing. A run asking for it there is
 refused before any model call, rather than recorded as lean when it wasn't.
 `--dry-run` names the seats that will run lean. A lean run that is interrupted
 resumes lean. `volley critique --lean-seats`
@@ -674,10 +554,10 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--critic-effort` | `high` with `--effort-ladder` or `--ladder`, else none | The critic's effort on every call, from the same five levels as a rung. Or `VOLLEY_CRITIC_EFFORT`, or `critic_effort` in a config file. Unset with no ladder, the critic is sent no effort, as before. |
 | `--builder-permission-mode` | `acceptEdits` | Or `bypassPermissions` for fully trusted workspaces. |
 | `--critic` | `reviewer` | `reviewer`, `optimizer`, `researcher`, a prompt file path, or `none` for no critic (see [No critic](#no-critic)). |
-| `--tester` | `off` | `on` runs a tester before the first build, which writes a failing test from the criteria; needs a check (see [The tester seat](#the-tester-seat)). Or `VOLLEY_TESTER`, or `tester` in a config file. |
-| `--tester-model` | the critic's | The tester's model, with `--tester on`; refused with it off. Or `VOLLEY_TESTER_MODEL`, or `tester_model` in a config file. |
-| `--critic-prefilter` | off | A `model` or `model@effort` on the critic's provider that judges first after a green check, with the critic's prompt, tools and permission list: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides (see [The critic prefilter](#the-critic-prefilter)). Its effort is its own, never `--critic-effort`. Or `critic_prefilter` in a config file. Refused by `volley critique`. |
-| `--lean-seats` | off | Run the read-mostly `claude_cli` seats, the critic, the tester and the prefilter, in a smaller Claude Code session that holds only the tools each needs and volley's prompt as its whole system prompt; the builder is untouched (see [Lean seats](#lean-seats)). Refused when the critic isn't on `claude_cli`. `volley critique` takes it too, for its critic. Or `lean_seats` in a config file. |
+| `--tester` | retired | Retired: refused with exit 5, any value (see [Retired: `--tester` and `--critic-prefilter`](#retired---tester-and---critic-prefilter)). In a config file or `VOLLEY_TESTER`, `on` is refused and `off` reads as nothing. |
+| `--tester-model` | the critic's | The red-first tester's model, under `--verify always` only; refused otherwise (it applies only with `--verify always`). Or `VOLLEY_TESTER_MODEL`, or `tester_model` in a config file. |
+| `--critic-prefilter` | retired | Retired: refused with exit 5, any value (see [Retired: `--tester` and `--critic-prefilter`](#retired---tester-and---critic-prefilter)). In a config file, `off` reads as nothing and any other value is refused. |
+| `--lean-seats` | off | Run the read-mostly `claude_cli` seats in a smaller Claude Code session that holds only the tools each needs and volley's prompt as its whole system prompt: the critic, and under `--verify always` the contract, red-first tester and review seats too. The builder is untouched (see [Lean seats](#lean-seats)). Refused when the critic isn't on `claude_cli`. `volley critique` takes it too, for its critic. Or `lean_seats` in a config file. |
 | `--max-iterations` | `10` | Hard iteration cap. |
 | `--max-cost-usd` | none | Hard USD ceiling. Set it. |
 | `--git` | off | Commit after each phase (workspace must be a git repo). |
@@ -705,11 +585,11 @@ checkride.
 | Code | Meaning |
 |---|---|
 | 0 | Check passed and verdict approved; under `--verify always`, `satisfied` or `satisfied_unverified`. |
-| 2 | Max iterations reached without success (under `--verify always`, `not_converged`); for `volley critique`, the critic asked for changes or the check failed; for `volley verify`, the harness confirmed a failure or the check failed; with `--tester on`, the check passed on the tester's test before any build (`tester_passed_early`). |
+| 2 | Max iterations reached without success (under `--verify always`, `not_converged`); for `volley critique`, the critic asked for changes or the check failed; for `volley verify`, the harness confirmed a failure or the check failed; `tester_passed_early` is kept in the table for shape, and only an older run produced it. |
 | 3 | Builder, tester or provider error. |
 | 4 | Check pipeline error (broken pipeline, not failing checks). |
 | 5 | Configuration error. |
-| 6 | Critic, prefilter, contract seat or verifier error (schema validation failed after repair attempts, or the seat's report was refused). |
+| 6 | Critic, contract seat or verifier error (schema validation failed after repair attempts, or the seat's report was refused). |
 | 7 | Cost cap reached. |
 | 8 | The builder edited the gate and `--fail-on-gate-edit` was set. |
 | 9 | Under `--verify always`, `needs_person`: the builder flagged a test as conflicting with the goal or two items as contradicting each other, or the same failure came back in the last two rounds with no restart left to take. The run stops for a person to rule on what it names. |
@@ -852,8 +732,8 @@ none at all (`status: broke`) or when a stop file ended the sweep early (see
 
 #### Arms
 
-A cross product of models can't compare whole arrangements: a ladder, a tester,
-a prefilter, seats on different machines, a different effort. `--arms <file>`
+A cross product of models can't compare whole arrangements: a ladder,
+seats on different machines, a different effort. `--arms <file>`
 takes named arms instead, each a partial config laid over the base config, and
 sweeps them beside `--builders` and `--critics` or in place of them. With
 `--arms`, neither list is required; if you give one you give both, and their
@@ -864,7 +744,7 @@ pairings run after the arms.
   "task": "t1",
   "arms": {
     "C0": { "builder_model": "sonnet", "critic_model": "sonnet" },
-    "A1": { "builder_model": "haiku", "critic_model": "sonnet", "tester": "on" }
+    "A1": { "builder_model": "haiku", "critic_model": "sonnet", "critic_effort": "high" }
   }
 }
 ```
@@ -1316,7 +1196,7 @@ session, so `pnpm exec` runs against the install as it stands. Nothing is set
 without `--worktree`, or when the worktree has no link to the workspace's
 install (none to link, or an install of its own). It sets this one variable
 only: a check that runs `pnpm install` itself still sees the worktree as another
-project. The critic and the tester are not given it.
+project. The critic is not given it.
 
 Any run that does *not* converge (cost cap, budget exhausted, interrupt, error)
 is discarded wholesale in all three modes: an abandoned phase leaves nothing
@@ -1495,9 +1375,10 @@ for you ([below](#zed-setup)).
 `--builder-provider`, `--builder-model`, `--critic-provider`, and
 `--critic-model`. A missing one is refused with every missing flag named. The
 rest are optional: `--builder-url`, `--critic-url`, `--builder-max-steps`,
-`--builder-max-tool-calls`, `--builder-max-output-tokens`, `--allow-unsandboxed-builder`, `--critic`, `--check`, `--tester`,
-`--tester-model`, `--max-iterations`, `--max-cost-usd`, and `--state-dir`. It
-doesn't offer `--holdout`: the editor shows each turn and its summary, so
+`--builder-max-tool-calls`, `--builder-max-output-tokens`, `--allow-unsandboxed-builder`, `--critic`, `--check`,
+`--max-iterations`, `--max-cost-usd`, and `--state-dir`. It
+has no tester seat: `--tester` is declared only to be refused, and
+`--tester-model` is gone. It doesn't offer `--holdout`: the editor shows each turn and its summary, so
 nothing would stay hidden.
 
 It refuses these before serving, each with exit 5:
@@ -1508,13 +1389,9 @@ It refuses these before serving, each with exit 5:
 | `--git` | It commits to the open repo after every phase, which no permission prompt covers. |
 | `--json` | Stdout carries the protocol alone. |
 | a `claude_cli` builder | The Claude CLI runs its own tools under its own permission model, so its edits would never reach the editor's prompts. |
-| a `claude_cli` tester | The tester takes the critic's provider, and a Claude CLI tester's writes would never reach the editor's prompts. `VOLLEY_TESTER=on` counts. |
 
 A `claude_cli` critic is allowed: it only reads, and it runs on the host, where
-its login works. A tester on any other provider runs in a round of its own
-before the build, headed **Round 1: the tester's test**, and each of its
-writes asks with its diff, as the builder's do; a write it may not make is
-refused before you're asked about it. Its `--check auto` resolves against the
+its login works. Its `--check auto` resolves against the
 folder each session opens, so a prompt in a folder with no check fails with
 the reason rather than the startup. The whole config resolves once at startup, so a bad flag or an
 unset `OPENROUTER_API_KEY` exits 5 there, where Zed's agent log shows it, rather
@@ -1658,7 +1535,7 @@ ignores the variable.
 ### What it reads
 
 The `RunInput` sets the task. Every other flag in the agent's argv, the seats,
-`--max-iterations`, `--critic`, `--tester` and `--config` among them, applies
+`--max-iterations`, `--critic` and `--config` among them, applies
 as it does on the command line.
 
 | From the `RunInput` | Becomes |
@@ -1678,8 +1555,8 @@ On stdout, one `RunOutput`:
 - **`status`** is `passed` when the run succeeded, else `failed`, with a
   `fail_reason`: `iterations_exhausted` when it ran out of iterations,
   `cost_cap`, `gate_edit_blocked`, `interrupted`, `builder_error` for a builder's
-  or a tester's error, `check_error`, `critic_error`, and `not_passed` for any
-  other outcome, `tester_passed_early` among them.
+  or the red-first tester's error, `check_error`, `critic_error`, and `not_passed` for any
+  other outcome.
 - **`summary`** is a status line, then the critic's last feedback, cut to 4,000
   characters. **`detail`** is the error's message, when the run ended on one.
 - **`usage`** is the run's totals, its cost marked `estimated`, as Claude Code's
@@ -1791,7 +1668,6 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   feedback.md          # current critic feedback (harness-written)
   verdict              # approved | changes_requested (harness-written)
   iterations/NNN/      # per-iteration archive: feedback, verdict, check artifacts and digest, changes.patch, holdout.log, summary
-    tester/            # iteration 1 with --tester on: a copy of each file the tester wrote (name + .archived)
 ```
 
 - **Why outside.** Some checks read every file in the tree, dot-directories
@@ -1819,24 +1695,15 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   workspace whose `node_modules` is itself a link leaves it out too). A patch is capped at 512 KB: past that it is cut at a line,
   its last line says it was truncated and at what size, and the iteration's
   `summary.json` has `patch_truncated: true` (`false` for a whole one). A binary
-  file is named in the patch but its bytes aren't carried. Iteration 1 of a run
-  with `--tester on` also keeps `tester/`, a copy of each file the tester
-  wrote, at its path relative to the build root with `.archived` added to the
-  name (`test/a.test.mjs` is kept as `tester/test/a.test.mjs.archived`) and as
-  the tester left it, before any build touched it. The suffix keeps a test
-  runner that scans a build root holding the state directory (the legacy
-  `<workspace>/.volley/`, or a `--state-dir` inside the workspace) from finding
-  and running the copies. `tester/` is capped at the patch's 512 KB: files are
-  kept whole in order, and one that would pass the cap is left out and named in
-  `tester/TRUNCATED.txt`. Both are written to the state directory
-  alone, whether or not you asked for anything, and take no model call. Where
+  file is named in the patch but its bytes aren't carried. The patch is written to the state directory
+  alone, whether or not you asked for anything, and takes no model call. Where
   the build root isn't a git repository there is no `changes.patch` and no
   `patch_truncated`, and nothing fails.
 - **The ladder.** Each `iterations/NNN/summary.json` records `builds`
   (the builder sessions so far), `rung` (the effort that build ran at, or null
   with no ladder or a rung with no effort), `rung_model` (the model a
   `--ladder` rung put it on, or null for `--builder-model`), `climbed`
-  (`check_failed`, `critic_rejected`, `prefilter_rejected`, or null when it
+  (`check_failed`, `critic_rejected`, or null when it
   didn't climb), and
   `effort_ignored` (its provider dropped the effort), and a seat's record says
   `effort_ignored` too when its effort was dropped; the builder's record names
@@ -1847,26 +1714,19 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   `--builder-model` and an ignored effort as the provider's own
   ([The effort ladder](#the-effort-ladder),
   [The model and effort ladder](#the-model-and-effort-ladder)).
-- **The tester.** With `--tester on`, iteration 1's `summary.json` records
-  `tester` (its session, as `builder` and `critic` are), `baseline_check` (the
-  check run once before it), `tester_check` (the check run right after it,
-  which must fail), `tester_proof` (`newly_red`, `baseline_red`, or null when
-  that check passed or didn't run, or on a resume before iteration 1
-  finished), and `tester_changes` (what it wrote, measured as `changes` is); every other iteration has them null. The run's
-  `comparison.tester_proof` reads the proof back. Every iteration carries `tester_hashes`,
-  each file the tester wrote by its content hash after it ran: a build that
-  leaves one at that hash isn't counted as a gate edit there, and one that
-  changes it is. The critic reads the tester's test too, and its record
-  carries `test_findings` when it found the test wanting. A run that passes
-  its check before any build has a null `builder` and `check`, ends
-  `tester_passed_early`, and says so in `comparison.tester_passed_early`. The
-  run's `summary.json` and its `comparison` carry `tester_cost_usd` beside the
-  other two seats' costs.
-- **The prefilter.** With `--critic-prefilter`, each iteration's `summary.json`
-  records `prefilter` beside `critic`: its session, with its `verdict`, or null
-  when none ran. The run's `summary.json` and its `comparison` carry
-  `prefilter_cost_usd` beside the other seats' costs
-  ([The critic prefilter](#the-critic-prefilter)).
+- **The tester and the prefilter.** The retired `--tester` and
+  `--critic-prefilter` write nothing now: an iteration's `summary.json` no
+  longer carries `tester`, `tester_check`, `baseline_check`, `tester_proof`,
+  `tester_changes` or `prefilter`, and there is no `tester/` folder of copied
+  files. Every iteration still carries `tester_hashes`, each file the full
+  run's red-first tester wrote by its content hash: a build that leaves one at
+  that hash isn't counted as a gate edit there, and one that changes it is.
+  The run's `summary.json` and its `comparison` carry `tester_cost_usd`, the
+  red-first tester's spend, beside the other seats' costs. They keep
+  `prefilter_cost_usd` (always 0), `comparison.tester_proof` (null) and
+  `comparison.tester_passed_early` (false) for shape, so an older reader
+  still finds them. The `tester_passed_early` status is kept the same way, and
+  no run produces it now ([Retired](#retired---tester-and---critic-prefilter)).
 - **The holdout.** With `--holdout`, each scored iteration's `summary.json`
   records `holdout` and keeps its raw output beside it as `holdout.log`, and
   the run's `comparison` carries `holdout_trajectory` and `holdout_final`

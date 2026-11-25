@@ -34,12 +34,10 @@ export function uses_claude_cli(config: ResolvedConfig): boolean {
 
 export const BUILDER_ALLOWED_TOOLS = ['Read(/**)', 'Edit(/**)', 'Bash', 'WebFetch'] as const;
 
-/** The critic's list, which the prefilter (`--critic-prefilter`) judges
- * under too: it is a critic seat, so it reads and never writes. */
+/** The critic's list: it reads and never writes. */
 export const CRITIC_ALLOWED_TOOLS = ['Read(/**)'] as const;
 
-/** Refused to the critic and the prefilter outright, in every permission
- * mode. */
+/** Refused to the critic outright, in every permission mode. */
 export const CRITIC_DISALLOWED_TOOLS = 'Write,Edit,MultiEdit,NotebookEdit,Bash';
 
 /** The contract seat's list (keyframes C1): it reads the seed, its session's
@@ -108,16 +106,15 @@ export const TESTER_DISALLOWED_TOOLS = [
 
 /** A read-mostly `claude_cli` seat: one `--lean-seats` runs in the lean
  * session. The builder is never one (C4). */
-export type LeanSeat = 'critic' | 'tester' | 'prefilter' | 'contract' | 'review';
+export type LeanSeat = 'critic' | 'tester' | 'contract' | 'review';
 
 /** The only tools each lean seat's session holds (`--tools`), which is what
  * its job uses: reads and searches, and for the tester the writes its allow
- * rules confine. No seat gets Bash, and the critic, the prefilter, the
- * contract seat and the review seat get no write tool at all (C1). `--json-schema` still adds the verdict's
+ * rules confine. No seat gets Bash, and the critic, the contract seat and
+ * the review seat get no write tool at all (C1). `--json-schema` still adds the verdict's
  * StructuredOutput on top. */
 export const LEAN_SEAT_TOOLS: Readonly<Record<LeanSeat, string>> = {
   critic: 'Read,Grep,Glob',
-  prefilter: 'Read,Grep,Glob',
   tester: 'Read,Grep,Glob,Edit,Write',
   contract: 'Read,Grep,Glob',
   review: 'Read,Grep,Glob',

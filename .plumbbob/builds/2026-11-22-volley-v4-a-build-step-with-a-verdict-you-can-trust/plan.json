@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "4bea8df52e0028658da5f1376ec9377a7aa36b9b3fec62a8745ca28e6a36cea5"
+    "sha256": "60755c7a4a34447e95fe0a8e81207ea5161e3e139d4d632239102980b7990a4c"
   },
   "contract_paths": [],
   "decisions": [
@@ -731,7 +731,7 @@
         "text": "`pnpm exec vitest run test/unit/summary.test.ts test/unit/renderer.test.ts` passes; the summary lists every item with its result, the command and what it showed, the items that could not be checked, the refuted findings, the ledger and the hidden tests passed of those run at the first green gate (D46 (first-green-hidden)), `--json` carries the same, and stderr ends on one line per item"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-34",

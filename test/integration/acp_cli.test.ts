@@ -227,35 +227,10 @@ describe('acp_base_config', () => {
     );
   });
 
-  it('serves a local tester, whose --check auto each prompt resolves against its own workspace', () => {
-    expect(acp_base_config({ ...seats, tester: 'on' }, env).tester).toBe('on');
-    // A check of none can never go red, wherever a session opens.
-    expect(() => acp_base_config({ ...seats, tester: 'on', check: 'none' }, env)).toThrow(
-      '--tester on needs a check for its test to fail',
-    );
-  });
-
   it('refuses a holdout, which its command line never offers, from an embedder too', () => {
     expect(() => acp_base_config({ ...seats, holdout: 'node /elsewhere/holdout.mjs' }, env)).toThrow(
       'volley acp refuses holdout: the editor shows each turn and its summary',
     );
-  });
-
-  it('refuses a critic prefilter, which its command line never offers, from an embedder too', () => {
-    expect(() => acp_base_config({ ...seats, critic_prefilter: 'qwen3:8b' }, env)).toThrow(
-      'volley acp refuses critic_prefilter: the editor shows the critic\'s verdict each round',
-    );
-  });
-
-  it('refuses a claude_cli tester at startup, by flag or by VOLLEY_TESTER', () => {
-    const claude_critic = { ...seats, critic_provider: 'claude_cli', critic_model: 'sonnet' } as const;
-    expect(() => acp_base_config({ ...claude_critic, tester: 'on' }, env)).toThrow(
-      'volley acp refuses a claude_cli tester',
-    );
-    expect(() => acp_base_config(claude_critic, { ...env, VOLLEY_TESTER: 'on' })).toThrow(
-      'volley acp refuses a claude_cli tester',
-    );
-    expect(acp_base_config(claude_critic, env).critic_provider).toBe('claude_cli');
   });
 
   it.skipIf(process.getuid?.() === 0)('refuses at startup a state root it cannot write', () => {

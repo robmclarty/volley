@@ -96,11 +96,11 @@ describe('renderer', () => {
     const { renderer, output } = capture('quiet');
     renderer.rung(1, { model: 'haiku', effort: 'high' }, null);
     renderer.rung(2, { model: 'sonnet', effort: 'high' }, 'check_failed');
-    renderer.rung(3, { model: 'opus', effort: null }, 'prefilter_rejected');
+    renderer.rung(3, { model: 'opus', effort: null }, 'critic_rejected');
     expect(output()).toBe(
       '  [iter 1] rung haiku@high\n' +
         '  [iter 2] rung sonnet@high (climbed: check_failed)\n' +
-        '  [iter 3] rung opus (climbed: prefilter_rejected)\n',
+        '  [iter 3] rung opus (climbed: critic_rejected)\n',
     );
   });
 

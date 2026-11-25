@@ -5,22 +5,8 @@
  * around the flow (workspace setup, the worktree lifecycle, `run`, the final
  * summary) in `./orchestrator.ts`.
  *
- * With `--tester on`, the run's first iteration opens with the test phase: the
- * check runs once as a baseline, the tester writes a failing test, then the
- * check must fail on it, and its red is read against the baseline. A green
- * check there, or a tester that crossed the cost cap, holds the iteration with
- * no build, and the guard ends the run. Every other iteration, and every run with
- * the tester off, passes through `test` and `work` to today's build and verify.
- *
- * With `--critic-prefilter`, a green check goes to the prefilter first: a
- * cheaper judge of the critic's kind. Its rejection goes to the next build and
- * `judge` calls no critic; its approval hands the work to the critic, which
- * decides. A prefilter that crosses the cost cap is followed by no critic
- * either, and the guard ends the run. Without one, `screen` and `judge` pass
- * straight through to today's critique.
- *
- * With `--critic none`, `screen` and `judge` are steps that call no seat (the
- * tree below is drawn with a critic): the check alone gates the run, a green
+ * With `--critic none`, `critique` is `judge`, a step that calls no seat (the tree
+ * below is drawn with a critic): the check alone gates the run, a green
  * one ends the run in the guard, and a red one's output goes to the next
  * build. It is the plain single-builder arm keyframes C4 keeps for the
  * experiment.
@@ -89,7 +75,7 @@
  *      │  ├─ hand_over                    the contract and the tests go to the next build
  *      │  └─ volley                       loop: one round per iteration, up to max_iterations
  *      │     ├─ iteration                 sequence
- *      │     │  ├─ build                  open the iteration unless the tester did, run the builder, measure the change
+ *      │     │  ├─ build                  open the iteration, run the builder, measure the change
  *      │     │  │  └─ builder             model call: one agentic session in the build root
  *      │     │  ├─ gate_check             branch: did the build alone cross the cost cap, or flag a test conflict?
  *      │     │  │  ├─ then  skip_check    record the check as skipped: no check, hidden test or verifier this iteration
@@ -114,50 +100,28 @@
  * `test/unit/flow_diagram.test.ts` holds it to the code: change a row by changing
  * its step's `description`, then paste `pnpm diagram --prefix ' *   '` over it.
  *
- *   volley                                            loop: one round per iteration, up to max_iterations
- *   ├─ iteration                                      sequence
- *   │  ├─ test                                        branch: does the tester open this iteration? (--tester on, the run's first)
- *   │  │  ├─ then  sequence
- *   │  │  │  ├─ baseline                              open the iteration, then the check once before the tester writes anything (no model call)
- *   │  │  │  ├─ write_test                            run the tester, record what it wrote
- *   │  │  │  │  └─ tester                             model call writing a failing test under the test and fixture gate paths
- *   │  │  │  └─ red                                   branch: did the tester alone cross the cost cap?
- *   │  │  │     ├─ then  skip_red                     record the check as skipped and build nothing
- *   │  │  │     └─ else  red_check                    the check, which must fail on the tester's test, read against the baseline
- *   │  │  └─ else  no_test                            no tester this iteration
- *   │  ├─ work                                        branch: did the test phase end the run: a green check, or the cost cap?
- *   │  │  ├─ then  hold                               build nothing, and leave the run to the guard
+ *   volley                                loop: one round per iteration, up to max_iterations
+ *   ├─ iteration                          sequence
+ *   │  ├─ build                           open the iteration, run the builder, measure the change
+ *   │  │  └─ builder                      model call: one agentic session in the build root
+ *   │  ├─ verify                          branch: did the build alone cross the cost cap, or flag a test conflict?
+ *   │  │  ├─ then  skip_verify            record the check as skipped and call no critic
  *   │  │  └─ else  sequence
- *   │  │     ├─ build                                 open the iteration unless the tester did, run the builder, measure the change
- *   │  │     │  └─ builder                            model call: one agentic session in the build root
- *   │  │     └─ verify                                branch: did the build alone cross the cost cap, or flag a test conflict?
- *   │  │        ├─ then  skip_verify                  record the check as skipped and call no critic
- *   │  │        └─ else  sequence
- *   │  │           ├─ check                           the deterministic gate: checkride, a command, or none
- *   │  │           ├─ screen                          branch: did the check pass, with --critic-prefilter set?
- *   │  │           │  ├─ then  prescreen              the prefilter's verdict, on the critic's seat: a rejection goes to the next build, an approval to the critic
- *   │  │           │  │  └─ prefilter                 fallback: judge without tools if a prefilter on any provider but claude_cli keeps dying or runs out of steps
- *   │  │           │  │     ├─ retry                  one more try after a stream death, on any provider but claude_cli
- *   │  │           │  │     │  └─ prefilter_tools     model call with read-only workspace tools
- *   │  │           │  │     └─ pipe                   mark the verdict degraded
- *   │  │           │  │        └─ prefilter_toolless  model call judging from the check output and a file list
- *   │  │           │  └─ else  no_prefilter           no prefilter this iteration
- *   │  │           └─ judge                           branch: did the prefilter send the work back, or cross the cost cap?
- *   │  │              ├─ then  skip_critic            call no critic: a prefilter never approves a run by itself
- *   │  │              └─ else  critique               the read-only critic's verdict and feedback
- *   │  │                 └─ critic                    fallback: judge without tools if a critic on any provider but claude_cli keeps dying or runs out of steps
- *   │  │                    ├─ retry                  one more try after a stream death, on any provider but claude_cli
- *   │  │                    │  └─ critic_tools        model call with read-only workspace tools
- *   │  │                    └─ pipe                   mark the verdict degraded
- *   │  │                       └─ critic_toolless     model call judging from the check output and a file list
- *   │  ├─ hide                                        branch: did this iteration build to a green gate, with hidden tests kept?
- *   │  │  ├─ then  hidden                             run the hidden tests in copies of the build root; a seat hears only a failed item
- *   │  │  └─ else  no_hidden                          no hidden test due this iteration
- *   │  ├─ score                                       branch: did this iteration build, with --holdout set?
- *   │  │  ├─ then  holdout                            run the hidden holdout in a copy of the build root and archive its output; no seat sees either
- *   │  │  └─ else  no_holdout                         nothing to score this iteration
- *   │  └─ record                                      archive the iteration and rewrite the run summary
- *   └─ guard  gate                                    stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, a test conflict, or a green check before any build
+ *   │  │     ├─ check                     the deterministic gate: checkride, a command, or none
+ *   │  │     └─ critique                  the read-only critic's verdict and feedback
+ *   │  │        └─ critic                 fallback: judge without tools if a critic on any provider but claude_cli keeps dying or runs out of steps
+ *   │  │           ├─ retry               one more try after a stream death, on any provider but claude_cli
+ *   │  │           │  └─ critic_tools     model call with read-only workspace tools
+ *   │  │           └─ pipe                mark the verdict degraded
+ *   │  │              └─ critic_toolless  model call judging from the check output and a file list
+ *   │  ├─ hide                            branch: did this iteration build to a green gate, with hidden tests kept?
+ *   │  │  ├─ then  hidden                 run the hidden tests in copies of the build root; a seat hears only a failed item
+ *   │  │  └─ else  no_hidden              no hidden test due this iteration
+ *   │  ├─ score                           branch: did this iteration build, with --holdout set?
+ *   │  │  ├─ then  holdout                run the hidden holdout in a copy of the build root and archive its output; no seat sees either
+ *   │  │  └─ else  no_holdout             nothing to score this iteration
+ *   │  └─ record                          archive the iteration and rewrite the run summary
+ *   └─ guard  gate                        stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, or a test conflict
  */
 import { branch, fallback, loop, pipe, retry, sequence, step } from 'fascicle';
 import type { Engine, GenerateResult, RunContext, Step } from 'fascicle';
@@ -187,17 +151,11 @@ import {
   hidden_due,
   verify_due,
   initial_state,
-  prefilter_due,
-  prefilter_rejected,
   ran_out,
   remaining_iterations,
   restart_due,
-  tester_opened,
-  tester_opens,
-  tester_passed_early,
 } from './loop_state.js';
 import {
-  baseline_phase,
   build_phase,
   check_phase,
   contract_line,
@@ -206,29 +164,21 @@ import {
   hidden_phase,
   holdout_phase,
   measure_phase,
-  prefilter_phase,
   record_phase,
-  red_check_phase,
   red_first_phase,
-  skip_critic_phase,
-  skip_red_phase,
   skip_verify_phase,
-  test_phase,
   regress_phase,
   restart_phase,
   review_round_phase,
   verifier_round_phase,
 } from './phases.js';
 import type { PhaseDeps, ReviewRoundSeat, SeatEngineFor, VerifierRoundSeat } from './phases.js';
-import { make_tester_step } from './tester/run.js';
-import type { TesterDeps } from './tester/run.js';
 import { phase_error } from './types.js';
 import type {
   Contract,
   ContractItem,
   LoopState,
   PhaseRecord,
-  ResolvedConfig,
   RunInput,
   VolleyPhase,
 } from './types.js';
@@ -250,12 +200,6 @@ export type BuilderSeat = Pick<BuilderDeps, 'engine' | 'tools' | 'tool_set' | 'o
  * reads never ask. */
 export type CriticSeat = Pick<CriticDeps, 'engine' | 'tools' | 'tool_set'>;
 
-/** The tester seat: its engine and, when injected, the tools that replace
- * volley's tester tools, the name of their set, and the handler that answers
- * their approval requests. Absent, it rides the critic's engine, whose
- * provider and URL it takes. */
-export type TesterSeat = Pick<TesterDeps, 'engine' | 'tools' | 'tool_set' | 'on_tool_approval'>;
-
 /** What the flow is built from: the step bodies' dependencies, plus each
  * seat's model wiring and the builder's `bash` executor. The two seats share
  * one engine unless they reach one provider at different URLs. */
@@ -263,7 +207,6 @@ export type FlowDeps = PhaseDeps & {
   seats: {
     builder: BuilderSeat;
     critic: CriticSeat;
-    tester?: TesterSeat;
     verifier?: VerifierRoundSeat;
     review?: ReviewRoundSeat;
   };
@@ -281,11 +224,9 @@ export type LoopOutcome = { value: LoopState; converged: boolean };
  * stochastic parser failure, not load, so waiting buys nothing), then judged
  * once without tools. One that runs out of steps skips the retry, since
  * another identical tool loop would only run out again, and goes straight to
- * the tool-less pass. Anything else propagates from either rung untouched. A
- * prefilter (`deps.seat`) climbs the same ladder, named for its seat. */
+ * the tool-less pass. Anything else propagates from either rung untouched. */
 export function build_critic(deps: CriticDeps): CriticStep {
   const retryable = critic_retryable(deps.config);
-  const seat = deps.seat ?? 'critic';
   return fallback(
     retry(make_critic_tools_step(deps), {
       description: 'one more try after a stream death, on any provider but claude_cli',
@@ -298,8 +239,8 @@ export function build_critic(deps: CriticDeps): CriticStep {
       description: 'mark the verdict degraded',
     }),
     {
-      name: seat,
-      description: `judge without tools if a ${seat} on any provider but claude_cli keeps dying or runs out of steps`,
+      name: 'critic',
+      description: 'judge without tools if a critic on any provider but claude_cli keeps dying or runs out of steps',
       when: critic_degradable(deps.config),
       handoff: (prompt) => toolless_critic_prompt(deps.config, prompt),
       project: with_fallback_cause,
@@ -322,97 +263,23 @@ function critique_step(deps: PhaseDeps, seat: CriticSeat): Step<LoopState, LoopS
   });
 }
 
-/** The critic, after the prefilter when one is set (`--critic-prefilter`):
- * after a green check the prefilter judges first, on the critic's seat, and
- * the critic is skipped when it sent the work back or crossed the cost cap.
- * With no prefilter, or a red check, both branches pass through to the
- * critique, so every call is today's. Under `--critic none` (D26
- * (critic-none-baseline)) neither seat is built, since building one reads a
- * critic prompt the run has none of: both steps pass through, the guard reads
- * the check alone, and the run's only model call is the builder's. */
-function judged_steps(deps: FlowDeps): [Step<LoopState, LoopState>, Step<LoopState, LoopState>] {
-  const { config } = deps;
-  if (critic_off(config)) {
-    return [
-      step('screen', (s: LoopState) => s, { description: 'no prefilter: --critic none' }),
-      step('judge', (s: LoopState) => skip_critic_phase(deps, s), {
-        description: 'call no critic: --critic none, so the check decides',
-      }),
-    ];
+/** The critic's verdict on the iteration, today's critique. Under `--critic
+ * none` (D26 (critic-none-baseline)) no seat is built, since building one
+ * reads a critic prompt the run has none of: the step calls no critic, the
+ * guard reads the check alone, and the run's only model call is the
+ * builder's. */
+function judged_step(deps: FlowDeps): Step<LoopState, LoopState> {
+  if (critic_off(deps.config)) {
+    return step('judge', (s: LoopState) => s, {
+      description: 'call no critic: --critic none, so the check decides',
+    });
   }
-  const prefilter = build_critic({
-    ...deps.seats.critic,
-    config,
-    seat: 'prefilter',
-    on_chunk: deps.renderer.critic_chunk,
-  });
-  const screen: Step<LoopState, LoopState> = branch({
-    name: 'screen',
-    description: 'did the check pass, with --critic-prefilter set?',
-    when: (s: LoopState) => prefilter_due(config, s),
-    // oxlint-disable-next-line unicorn/no-thenable
-    then: step('prescreen', (s: LoopState, ctx) => prefilter_phase(deps, prefilter, s, ctx), {
-      description: "the prefilter's verdict, on the critic's seat: a rejection goes to the next build, an approval to the critic",
-      arm: prefilter,
-    }),
-    otherwise: step('no_prefilter', (s: LoopState) => s, { description: 'no prefilter this iteration' }),
-  });
-  const judge: Step<LoopState, LoopState> = branch({
-    name: 'judge',
-    description: 'did the prefilter send the work back, or cross the cost cap?',
-    when: (s: LoopState) => prefilter_rejected(s) || cost_cap_hit(config, s),
-    // oxlint-disable-next-line unicorn/no-thenable
-    then: step('skip_critic', (s: LoopState) => skip_critic_phase(deps, s), {
-      description: 'call no critic: a prefilter never approves a run by itself',
-    }),
-    otherwise: critique_step(deps, deps.seats.critic),
-  });
-  return [screen, judge];
+  return critique_step(deps, deps.seats.critic);
 }
 
 function record_step(deps: PhaseDeps): Step<LoopState, LoopState> {
   return step('record', (s: LoopState) => record_phase(deps, s), {
     description: 'archive the iteration and rewrite the run summary',
-  });
-}
-
-/** The test phase (move 1's D6, D17, D21): with the tester on, the run's
- * first iteration opens with the check as a baseline, then the tester writing
- * a failing test, then the check, which must fail on it, unless the tester
- * alone crossed the cost cap. Every other iteration passes straight through. */
-function test_step(deps: FlowDeps, resumed: boolean): Step<LoopState, LoopState> {
-  const { config } = deps;
-  const tester = make_tester_step({
-    ...(deps.seats.tester ?? { engine: deps.seats.critic.engine }),
-    config,
-    on_chunk: deps.renderer.tester_chunk,
-  });
-  const baseline = step('baseline', (s: LoopState, ctx) => baseline_phase(deps, s, ctx, resumed), {
-    description: 'open the iteration, then the check once before the tester writes anything (no model call)',
-  });
-  const write_test = step('write_test', (s: LoopState, ctx) => test_phase(deps, tester, s, ctx), {
-    description: 'run the tester, record what it wrote',
-    arm: tester,
-  });
-  const red: Step<LoopState, LoopState> = branch({
-    name: 'red',
-    description: 'did the tester alone cross the cost cap?',
-    when: (s: LoopState) => cost_cap_hit(config, s),
-    // oxlint-disable-next-line unicorn/no-thenable
-    then: step('skip_red', (s: LoopState) => skip_red_phase(deps, s), {
-      description: 'record the check as skipped and build nothing',
-    }),
-    otherwise: step('red_check', (s: LoopState, ctx) => red_check_phase(deps, s, ctx), {
-      description: "the check, which must fail on the tester's test, read against the baseline",
-    }),
-  });
-  return branch({
-    name: 'test',
-    description: "does the tester open this iteration? (--tester on, the run's first)",
-    when: (s: LoopState) => tester_opens(config, s),
-    // oxlint-disable-next-line unicorn/no-thenable
-    then: sequence([baseline, write_test, red]),
-    otherwise: step('no_test', (s: LoopState) => s, { description: 'no tester this iteration' }),
   });
 }
 
@@ -489,12 +356,6 @@ function prove_step(deps: PhaseDeps, seat: VerifierRoundSeat, review: ReviewRoun
   });
 }
 
-/** Whether the test phase ended the run before its build: the check passed on
- * the tester's test, or the tester crossed the cost cap. */
-function test_ended_run(config: ResolvedConfig, s: LoopState): boolean {
-  return tester_opened(s) && (tester_passed_early(s) || cost_cap_hit(config, s));
-}
-
 export function build_flow(
   deps: FlowDeps,
   resume_from: LoopState | null,
@@ -514,14 +375,13 @@ export function build_flow(
   // up under the step in `describe` and the trajectory's flow structure. The
   // build picks its leaf by the build's rung; the arm is the first build's.
   const build = step('build', (s: LoopState, ctx) => build_phase(deps, builders, s, ctx), {
-    description: 'open the iteration unless the tester did, run the builder, measure the change',
+    description: 'open the iteration, run the builder, measure the change',
     arm: builders.arm,
   });
   const skip_verify = step('skip_verify', (s: LoopState) => skip_verify_phase(deps, s), {
     description: 'record the check as skipped and call no critic',
   });
   const check = check_step(deps);
-  const [screen, judge] = judged_steps(deps);
   const record = record_step(deps);
 
   const verify: Step<LoopState, LoopState> = branch({
@@ -532,28 +392,15 @@ export function build_flow(
     // so nothing can mistake the config for a thenable.
     // oxlint-disable-next-line unicorn/no-thenable
     then: skip_verify,
-    otherwise: sequence([check, screen, judge]),
+    otherwise: sequence([check, judged_step(deps)]),
   });
 
-  const work: Step<LoopState, LoopState> = branch({
-    name: 'work',
-    description: 'did the test phase end the run: a green check, or the cost cap?',
-    when: (s: LoopState) => test_ended_run(config, s),
-    // oxlint-disable-next-line unicorn/no-thenable
-    then: step('hold', (s: LoopState) => s, {
-      description: 'build nothing, and leave the run to the guard',
-    }),
-    otherwise: sequence([build, verify]),
-  });
-
-  // A resume reruns the test phase only when iteration 1 hadn't finished.
-  const test = test_step(deps, resume_from !== null);
   const verifier = deps.seats.verifier;
-  // The full run's round has no tester of today's kind and no critic: the
-  // build, the check, the hidden tests, then the verifier.
+  // The full run's round has no critic: the build, the check, the hidden
+  // tests, then the verifier.
   const iteration: Step<LoopState, LoopState> =
     verifier === undefined
-      ? sequence([test, work, hidden_step(deps), score_step(deps), record], { name: 'iteration' })
+      ? sequence([build, verify, hidden_step(deps), score_step(deps), record], { name: 'iteration' })
       : sequence(
           [
             build,
@@ -585,7 +432,7 @@ export function build_flow(
       description:
         verifier !== undefined
           ? "stop on a green check, passed hidden tests and a tally that isn't failed, the cost cap, a gate edit, a test conflict, max_iterations rounds since the seed, or the same failure twice running with a restart left"
-          : 'stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, a test conflict, or a green check before any build',
+          : 'stop on approval over a green check and passed hidden tests, the cost cap, a gate edit, or a test conflict',
     }),
     // Where the flow verifies, the guard also stops rounds that ran out, and
     // those converged on nothing.

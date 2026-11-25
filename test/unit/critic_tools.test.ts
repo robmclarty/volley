@@ -1,17 +1,14 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { run } from 'fascicle';
 import type { Tool } from 'fascicle';
-import { make_critic_tools_step } from '../../src/critic/run.js';
 import {
   READ_FILE_MAX_BYTES,
   SEARCH_MAX_MATCHES,
   contain,
   read_only_tools,
 } from '../../src/critic/tools.js';
-import { temp_workspace, test_config } from '../helpers/harness.js';
-import { approve_reply, mock_engine } from '../helpers/mock_engine.js';
+import { temp_workspace } from '../helpers/harness.js';
 
 const ctx = {
   abort: new AbortController().signal,
@@ -208,30 +205,6 @@ describe('read_only_tools', () => {
       'search_files',
       'list_files',
     ]);
-  });
-
-  it('hands a local prefilter exactly the three read-only tools, as it does the critic', async () => {
-    const { workspace, cleanup } = temp_workspace();
-    try {
-      const config = test_config({
-        workspace,
-        critic_provider: 'ollama',
-        critic_model: 'qwen3:32b',
-        critic_prefilter: { model: 'qwen3:8b', effort: null },
-      });
-      for (const seat of ['critic', 'prefilter'] as const) {
-        const engine = mock_engine(() => approve_reply());
-        await run(make_critic_tools_step({ engine, config, seat, on_chunk: () => {} }), 'judge', {
-          install_signal_handlers: false,
-        });
-        const opts = engine.calls[0]?.opts;
-        expect(opts?.model).toBe(seat === 'critic' ? 'qwen3:32b' : 'qwen3:8b');
-        expect(opts?.tools?.map((t) => t.name)).toEqual(['read_file', 'search_files', 'list_files']);
-        expect(opts?.tools?.every((t) => t.read_only === true)).toBe(true);
-      }
-    } finally {
-      cleanup();
-    }
   });
 
   it("marks every one read_only, so a builder's per-turn cap doesn't count it", () => {

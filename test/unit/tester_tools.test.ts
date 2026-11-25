@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Tool } from 'fascicle';
 import { DEFAULT_GATE_PATTERNS } from '../../src/changes.js';
-import { tester_tools, writable_gate_patterns } from '../../src/tester/tools.js';
+import { red_first_tools, writable_gate_patterns } from '../../src/tester/tools.js';
 import { temp_workspace } from '../helpers/harness.js';
 
 const ctx = {
@@ -12,8 +12,12 @@ const ctx = {
   step_index: 0,
 } as const;
 
+/** A seed with no files, so the red-first tester's new-file rule never
+ * refuses here and the gate's own rules are what these cases see. */
+const NO_SEED = '/nonexistent-volley-seed';
+
 function tool_map(workspace: string, gate_paths = DEFAULT_GATE_PATTERNS): Record<string, Tool> {
-  return Object.fromEntries(tester_tools(workspace, gate_paths).map((t) => [t.name, t]));
+  return Object.fromEntries(red_first_tools(workspace, NO_SEED, gate_paths).map((t) => [t.name, t]));
 }
 
 async function call(tool: Tool | undefined, input: unknown): Promise<unknown> {
@@ -21,9 +25,9 @@ async function call(tool: Tool | undefined, input: unknown): Promise<unknown> {
   return tool.execute(input, ctx);
 }
 
-describe('tester_tools', () => {
+describe('the red-first tester\'s tools, held to the gate', () => {
   it('exposes the read trio plus write_file and edit_file, and no bash', () => {
-    expect(tester_tools('/ws', DEFAULT_GATE_PATTERNS).map((t) => t.name)).toEqual([
+    expect(red_first_tools('/ws', NO_SEED, DEFAULT_GATE_PATTERNS).map((t) => t.name)).toEqual([
       'read_file',
       'search_files',
       'list_files',

@@ -611,12 +611,12 @@ export function make_builder_ladder(deps: BuilderDeps): BuilderLadder {
   return { arm: at(builder_rungs(deps.config)?.[0] ?? null), at };
 }
 
-/** The tester's test as `state` carries it, or null when no tester ran: its
- * files' hashes outlive the iteration it opened, its check doesn't. */
+/** The red-first tests' files as `state` carries them, or null when the run
+ * has none. No check ran on them alone in the build root, so none is named. */
 function tester_test(state: LoopState): TesterTest | null {
   const paths = Object.keys(state.tester_hashes).toSorted();
-  if (paths.length === 0 && state.tester_check === null) return null;
-  return { paths, check: state.tester_check };
+  if (paths.length === 0) return null;
+  return { paths, check: null };
 }
 
 /** Mark the builder record as having asked for an effort its provider drops. */

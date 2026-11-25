@@ -87,9 +87,9 @@ export function exit_code_for_error(err: unknown): number {
     const phase = (err as PhaseError).phase;
     const cause_kind = error_kind((err as PhaseError).cause);
     if (cause_kind === 'aborted_error') return EXIT_INTERRUPTED;
-    // The prefilter is a critic seat, and fails as the critic does; so do a
-    // verify's contract seat and verifier, which ride the critic's seat.
-    if (phase === 'critic' || phase === 'prefilter' || phase === 'contract' || phase === 'verifier') {
+    // A verify's contract seat and verifier ride the critic's seat, and fail
+    // as the critic does.
+    if (phase === 'critic' || phase === 'contract' || phase === 'verifier') {
       return EXIT_CRITIC_ERROR;
     }
     if (phase === 'check') return EXIT_CHECK_ERROR;

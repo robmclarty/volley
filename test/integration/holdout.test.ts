@@ -100,12 +100,8 @@ function write(root: string, path: string, content: string): void {
   writeFileSync(join(root, path), content);
 }
 
-function is_tester(call: MockCall): boolean {
-  return typeof call.opts.system === 'string' && call.opts.system.includes('You are the tester');
-}
-
-function seat(call: MockCall): 'tester' | 'builder' | 'critic' {
-  return is_tester(call) ? 'tester' : call.role;
+function seat(call: MockCall): 'builder' | 'critic' {
+  return call.role === 'builder' ? 'builder' : 'critic';
 }
 
 /** Everything a seat's call is handed: its system prompt, its prompt, its
@@ -212,8 +208,7 @@ describe('the hidden holdout', () => {
         workspace,
         state_dir,
         holdout: plant_holdout(holdout_dir),
-        tester: true,
-        check: 'test -f test/ledger.test.txt && test -f src/ledger.txt',
+        check: 'test -f src/ledger.txt',
         check_resolved: 'command',
         builder_provider: 'ollama',
         builder_model: 'qwen3-coder:30b',
@@ -224,13 +219,6 @@ describe('the hidden holdout', () => {
       let builds = 0;
       let critiques = 0;
       const { engine, seen } = watching_engine((call) => {
-        if (is_tester(call)) {
-          return {
-            content: 'wrote the test',
-            cost_usd: 0,
-            effect: () => write(workspace, 'test/ledger.test.txt', 'the books balance\n'),
-          };
-        }
         if (call.role === 'builder') {
           builds += 1;
           return writes_ledger(workspace, builds);
@@ -242,7 +230,7 @@ describe('the hidden holdout', () => {
       const result = await run(config, engine);
 
       expect(result.status).toBe('success');
-      expect(engine.calls.map(seat)).toEqual(['tester', 'builder', 'critic', 'builder', 'critic']);
+      expect(engine.calls.map(seat)).toEqual(['builder', 'critic', 'builder', 'critic']);
       // Every seat looked, through its own tools as well as its prompts.
       expect(seen.some((text) => text.includes('src/ledger.txt'))).toBe(true);
       expect(engine.calls.every((call) => (call.opts.tools ?? []).length > 0)).toBe(true);
@@ -279,64 +267,6 @@ describe('the hidden holdout', () => {
         { iteration: 2, ran: true, ok: true, passed: PASSED_GREEN, total: TOTAL, by: { [CATEGORY]: [PASSED_GREEN, TOTAL] } },
       ]);
       expect(comparison['holdout_final']).toMatchObject({ iteration: 2, ok: true, passed: PASSED_GREEN });
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('reaches no prefilter, whose rejection and approval are both scored', async () => {
-    const { workspace, state_dir, holdout_dir, cleanup } = places();
-    try {
-      const config = test_config({
-        workspace,
-        state_dir,
-        holdout: plant_holdout(holdout_dir),
-        check: 'test -f src/ledger.txt',
-        check_resolved: 'command',
-        builder_provider: 'ollama',
-        builder_model: 'qwen3-coder:30b',
-        allow_unsandboxed_builder: true,
-        critic_provider: 'ollama',
-        critic_model: 'qwen3:8b',
-        critic_prefilter: { model: 'qwen3:4b', effort: null },
-      });
-      let builds = 0;
-      let screens = 0;
-      const { engine, seen } = watching_engine((call) => {
-        if (call.role === 'builder') {
-          builds += 1;
-          return writes_ledger(workspace, builds);
-        }
-        if (call.opts.model === 'qwen3:4b') {
-          screens += 1;
-          return screens === 1 ? reject_reply('the ledger is still v1', ['v2']) : approve_reply();
-        }
-        return approve_reply();
-      });
-
-      const result = await run(config, engine);
-
-      expect(result.status).toBe('success');
-      expect(engine.calls.map((call) => (call.opts.model === 'qwen3:4b' ? 'prefilter' : call.role))).toEqual([
-        'builder',
-        'prefilter',
-        'builder',
-        'prefilter',
-        'critic',
-      ]);
-      // The prefilter looked around through its read tools too.
-      expect(engine.calls.filter((call) => call.opts.model === 'qwen3:4b').every((call) => (call.opts.tools ?? []).length > 0)).toBe(true);
-      expect_unseen(seen);
-      for (const call of engine.calls) expect(JSON.stringify(call.opts.system)).not.toContain('holdout');
-      // Each prefilter verdict sits beside the holdout's score of that build.
-      expect(archived(config, 1)).toMatchObject({
-        prefilter: { verdict: 'changes_requested' },
-        holdout: { ran: true, ok: false, passed: PASSED_RED },
-      });
-      expect(archived(config, 2)).toMatchObject({
-        prefilter: { verdict: 'approved' },
-        holdout: { ran: true, ok: true, passed: PASSED_GREEN },
-      });
     } finally {
       cleanup();
     }
@@ -605,28 +535,6 @@ describe('the hidden holdout', () => {
       const ended = await run(exhausted, rejecting);
       expect(ended.status).toBe('budget_exhausted');
       expect(archived(exhausted, 1)['holdout']).toMatchObject({ ran: true, ok: true });
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('scores nothing when the tester ends the run before any build', async () => {
-    const { workspace, state_dir, holdout_dir, cleanup } = places();
-    try {
-      const config = test_config({
-        workspace,
-        state_dir,
-        tester: true,
-        check: 'true',
-        check_resolved: 'command',
-        holdout: plant_holdout(holdout_dir),
-      });
-      const engine = mock_engine(() => ({ content: 'wrote nothing', cost_usd: 0 }));
-      const result = await run(config, engine);
-      expect(result.status).toBe('tester_passed_early');
-      expect(archived(config, 1)['holdout']).toBeNull();
-      expect(readdirSync(iteration_dir(config, 1))).not.toContain('holdout.log');
-      expect(run_summary(config).comparison).toMatchObject({ holdout_trajectory: [], holdout_final: null });
     } finally {
       cleanup();
     }

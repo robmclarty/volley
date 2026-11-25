@@ -12,11 +12,9 @@ import { with_seed_checkout } from '../../src/contract/run.js';
 import { red_first_step } from '../../src/flow.js';
 import { SEED_CHECK_FILE } from '../../src/iteration.js';
 import { initial_state } from '../../src/loop_state.js';
-import { resolve_red_first_prompt, resolve_tester_prompt } from '../../src/tester/prompt.js';
+import { resolve_red_first_prompt } from '../../src/tester/prompt.js';
 import {
-  make_tester_step,
   run_red_first_tester,
-  tester_prompt,
   tests_schema,
 } from '../../src/tester/run.js';
 import type { RedFirstOutcome, TestsOutput } from '../../src/tester/run.js';
@@ -827,19 +825,19 @@ describe('--verify in the config', () => {
     try {
       // No check is needed: each test carries its own command.
       const always = resolve_config({ ...base(workspace), verify: 'always', critic_model: 'sonnet' }, { env: {} });
-      expect(always).toMatchObject({ verify: 'always', tester: false, tester_model: 'sonnet', check_resolved: 'none' });
+      expect(always).toMatchObject({ verify: 'always', tester_model: 'sonnet', check_resolved: 'none' });
       expect(
         resolve_config({ ...base(workspace), verify: 'always', tester_model: 'haiku' }, { env: {} }).tester_model,
       ).toBe('haiku');
       expect(() => resolve_config({ ...base(workspace), tester_model: 'haiku' }, { env: {} })).toThrow(
-        '--tester-model (tester_model) applies only with --tester on or --verify always',
+        '--tester-model (tester_model) applies only with --verify always',
       );
     } finally {
       cleanup();
     }
   });
 
-  it('refuses auto, a value that is neither, and --tester on beside it', () => {
+  it('refuses auto, a value that is neither, and the retired --tester on beside it', () => {
     const { workspace, cleanup } = temp_workspace();
     try {
       expect(() => resolve_config({ ...base(workspace), verify: 'auto' as never }, { env: {} })).toThrow(
@@ -850,7 +848,7 @@ describe('--verify in the config', () => {
       );
       expect(() =>
         resolve_config({ ...base(workspace), check: 'node --test', tester: 'on', verify: 'always' }, { env: {} }),
-      ).toThrow("--tester on can't be set with --verify always");
+      ).toThrow('--tester (tester) is retired');
     } finally {
       cleanup();
     }
@@ -887,35 +885,6 @@ describe('--verify in the config', () => {
       for (const mode of ['critique', 'verify'] as const) {
         expect(() => resolve_config({ ...base(workspace), verify: 'always' }, { env: {}, mode })).toThrow('--verify');
       }
-    } finally {
-      cleanup();
-    }
-  });
-});
-
-describe("today's tester, with --verify off", () => {
-  it('is the call it was: its own preset, the criteria in its prompt, and no schema', async () => {
-    const { workspace, cleanup } = temp_workspace();
-    try {
-      const engine = mock_engine(() => ({ content: 'wrote test/ledger.test.js' }));
-      const config = test_config({
-        workspace,
-        tester: true,
-        critic_provider: 'lmstudio',
-        criteria: 'the books balance',
-        check: 'node --test',
-      });
-      expect(config).not.toHaveProperty('verify');
-      await run(make_tester_step({ engine, config, on_chunk: () => {} }), tester_prompt(config), {
-        install_signal_handlers: false,
-      });
-      const [call] = engine.calls;
-      if (call === undefined) throw new Error('no call');
-      expect(call.opts.system).toBe(resolve_tester_prompt('lmstudio'));
-      expect(call.opts.system).not.toBe(resolve_red_first_prompt('lmstudio'));
-      expect(call.opts).not.toHaveProperty('schema');
-      expect(prompt_text(call)).toContain('ACCEPTANCE CRITERIA\n-------------------\nthe books balance');
-      expect(prompt_text(call)).not.toContain('CONTRACT');
     } finally {
       cleanup();
     }

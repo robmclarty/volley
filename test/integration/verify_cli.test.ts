@@ -80,7 +80,6 @@ describe('volley verify refuses', () => {
         [['--max-cost-usd', '1'], '--max-cost-usd (max_cost_usd)', 'a verify runs no builder and no loop'],
         [['--worktree'], '--worktree (worktree)', 'a verify runs no builder and no loop'],
         [['--git'], '--git (git_checkpoints)', 'a verify runs no builder and no loop'],
-        [['--tester', 'on'], '--tester (tester)', 'a verify runs no builder and no loop'],
         [['--critic', 'reviewer'], '--critic (critic)', 'a verify judges by its contract, and runs no critic'],
         [['--criteria', 'c'], '--criteria (criteria)', 'a verify judges by its contract, and runs no critic'],
       ];

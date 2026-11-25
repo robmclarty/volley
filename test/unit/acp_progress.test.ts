@@ -265,19 +265,6 @@ describe('progress_updates: rounds, verdicts, and the rest', () => {
     ]);
   });
 
-  it("gives the tester's test its own round line, then the build's, in the round the tester opened", () => {
-    const state = mapper();
-    expect(progress_updates(emit({ volley: 'test_start', round: 1 }), state)).toEqual([
-      message("**Round 1: the tester's test**\n\n"),
-    ]);
-    expect(progress_updates(emit({ volley: 'round_start', round: 1, after_test: true }), state)).toEqual([
-      message('\n\n**Round 1: the build**\n\n'),
-    ]);
-    expect(progress_updates(emit({ volley: 'round_start', round: 2 }), state)).toEqual([
-      message('\n\n**Round 2**\n\n'),
-    ]);
-  });
-
   it('marks a verdict the critic reached without its tools, and leaves out an empty list', () => {
     const update = progress_updates(
       emit({
@@ -449,11 +436,6 @@ describe('follow_rounds', () => {
     expect(seen).toHaveLength(3);
   });
 
-  it("counts the round the tester's test opens, before its build starts", () => {
-    const rounds = follow_rounds({ record: () => {}, start_span: () => 's', end_span: () => {} });
-    rounds.sink.record(emit({ volley: 'test_start', round: 1 }));
-    expect(rounds.round()).toBe(1);
-  });
 });
 
 function acp_turn(text: string, history: AcpHistoryEntry[]): AcpTurn {

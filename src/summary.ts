@@ -95,16 +95,17 @@ export type ComparisonSummary = {
   total_cost_usd: number;
   builder_cost_usd: number;
   critic_cost_usd: number;
-  /** The tester's spend; 0 with the tester off. Additive. */
-  tester_cost_usd: number;
-  /** The check passed on the tester's test before any build, so the run ended
-   * with nothing built: its test was vacuous, or the work was done already.
+  /** The full run's red-first tester's spend; 0 on every other run.
    * Additive. */
+  tester_cost_usd: number;
+  /** The retired `--tester`'s early pass, read from a run that had one; false
+   * on every run now. Kept so the block's shape is what it was. */
   tester_passed_early: boolean;
-  /** What the tester's red check proved against the baseline check before
-   * it, or null: no tester, or a check that wasn't red. Additive. */
+  /** What the retired `--tester`'s red check proved, read from an older
+   * run's archive; null on every run now. Kept for the block's shape. */
   tester_proof: TesterProof | null;
-  /** The prefilter's spend; 0 with no prefilter. Additive. */
+  /** The retired prefilter's spend, always 0 now. Kept for the block's
+   * shape. */
   prefilter_cost_usd: number;
   final_verdict: Verdict | null;
   check_trajectory: CheckTrajectoryPoint[];

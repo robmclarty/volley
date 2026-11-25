@@ -4,12 +4,10 @@
  * status the final state resolves to. Pure functions over `LoopState`; the
  * flow (`./flow.ts`) plugs them in.
  */
-import type { CheckrideSummary } from './check/checkride.js';
 import { cost_cap_hit, EMPTY_USAGE } from './cost.js';
 import { run_verdict } from './verdict.js';
 import type { RunVerdict } from './verdict.js';
 import type {
-  CheckResult,
   ClimbReason,
   FailureRecord,
   HaltReason,
@@ -17,7 +15,6 @@ import type {
   ResolvedConfig,
   RestartReason,
   RunStatus,
-  TesterProof,
 } from './types.js';
 
 export function initial_state(): LoopState {
@@ -32,19 +29,13 @@ export function initial_state(): LoopState {
     builder: null,
     critic: null,
     tester: null,
-    tester_check: null,
-    tester_changes: null,
     tester_hashes: {},
-    baseline_check: null,
-    tester_proof: null,
-    prefilter: null,
     holdout: null,
     total_usage: EMPTY_USAGE,
     total_cost_usd: 0,
     builder_cost_usd: 0,
     critic_cost_usd: 0,
     tester_cost_usd: 0,
-    prefilter_cost_usd: 0,
     check_duration_ms: 0,
     builder_max_steps_hits: 0,
     builds: 0,
@@ -86,11 +77,11 @@ export function rung_for_build<Rung>(ladder: ReadonlyArray<Rung> | null, build: 
 
 /** Why build `build` runs a rung above the build before it, read off the state
  * that build left (`previous`). That build didn't end the run, so its check
- * failed, the prefilter sent it back with no critic called, or the critic did:
- * a check that didn't fail and no prefilter rejection means the critic, which
- * is also how a resumed run reads it, since a resume keeps the last check and
- * prefilter but not the last verdict. Null when it doesn't climb, because it's
- * the first build, the ladder's top has been reached, or there is no ladder. */
+ * failed or the critic sent it back: a check that didn't fail means the
+ * critic, which is also how a resumed run reads it, since a resume keeps the
+ * last check but not the last verdict. Null when it doesn't climb, because
+ * it's the first build, the ladder's top has been reached, or there is no
+ * ladder. */
 export function climb_reason(
   ladder: ReadonlyArray<unknown> | null,
   build: number,
@@ -98,20 +89,7 @@ export function climb_reason(
 ): ClimbReason | null {
   if (ladder === null || build < 2 || build > ladder.length) return null;
   if (previous.check?.ok === false) return 'check_failed';
-  return prefilter_rejected(previous) ? 'prefilter_rejected' : 'critic_rejected';
-}
-
-/** Whether the prefilter judges this iteration: one is set, and the check
- * passed (or there is none, which leaves the gate open). A red check goes to
- * the critic as it always has. */
-export function prefilter_due(config: ResolvedConfig, s: LoopState): boolean {
-  return config.critic_prefilter !== null && s.check?.ok === true;
-}
-
-/** Whether this iteration's prefilter sent the work back, so the critic isn't
- * called and its feedback goes to the next build. */
-export function prefilter_rejected(s: LoopState): boolean {
-  return s.prefilter?.verdict === 'changes_requested' && s.critic === null;
+  return 'critic_rejected';
 }
 
 /** Whether the run has no critic (`--critic none`, D26 (critic-none-baseline)):
@@ -170,52 +148,6 @@ export function hidden_due(s: LoopState): boolean {
 function hidden_held(s: LoopState): boolean {
   if ((s.red_first?.hidden.tests.length ?? 0) === 0) return true;
   return s.hidden !== null && s.hidden.total > 0 && s.hidden.passed === s.hidden.total;
-}
-
-/** Whether the tester opens the iteration after `s`: it's on, and this is the
- * run's first (move 1's D17). A run resumed before iteration 1 completed runs
- * it again. */
-export function tester_opens(config: ResolvedConfig, s: LoopState): boolean {
-  return config.tester && s.iteration === 0;
-}
-
-/** Whether the test phase opened this iteration and no build has run in it
- * yet: the tester ran, and the run has started no build. The build then works
- * in the iteration the tester opened rather than opening the next. */
-export function tester_opened(s: LoopState): boolean {
-  return s.tester !== null && s.builds === 0;
-}
-
-/** Whether the check passed right after the tester, before any build. A check
- * skipped for the cost cap didn't run, so it never counts. */
-export function tester_passed_early(s: LoopState): boolean {
-  return tester_opened(s) && s.tester_check?.ran === true && s.tester_check.ok;
-}
-
-/** The checkride slots that passed in `check`: each one its summary names as
- * run and green. Empty for any other check, or a summary checkride didn't
- * write. */
-function passing_slots(check: CheckResult): Set<string> {
-  if (check.runner !== 'checkride') return new Set();
-  const checks = (check.summary as Partial<CheckrideSummary> | undefined)?.checks;
-  if (!Array.isArray(checks)) return new Set();
-  return new Set(
-    checks.filter((slot) => slot.ok === true && slot.skipped !== true).map((slot) => slot.name),
-  );
-}
-
-/** What the red check after the tester proves, read against the check run
- * before it (`baseline`). `newly_red`: the baseline was green, or a checkride
- * slot that passed there fails now, so the tester's test is what failed.
- * `baseline_red`: the gate was red before the tester wrote anything, and
- * nothing that passed then fails now, so the red check proves nothing about
- * its test. Null when there's nothing to read: no baseline, a check after the
- * tester that didn't run or passed (`tester_passed_early`). */
-export function tester_proof_of(baseline: CheckResult | null, red: CheckResult | null): TesterProof | null {
-  if (baseline === null || !baseline.ran || red === null || !red.ran || red.ok) return null;
-  if (baseline.ok) return 'newly_red';
-  const passed = passing_slots(baseline);
-  return red.failing_slots.some((slot) => passed.has(slot)) ? 'newly_red' : 'baseline_red';
 }
 
 /** How many rounds the loop may still run: the whole budget on a fresh run, what
@@ -299,11 +231,9 @@ function ruling(config: ResolvedConfig, state: LoopState, options: GateOptions):
     ? 'test_conflict'
     : gate_edit
       ? 'gate_edit'
-      : tester_passed_early(state)
-        ? 'tester_passed_early'
-        : !success && cost_cap_hit(config, state)
-          ? 'cost_cap'
-          : null;
+      : !success && cost_cap_hit(config, state)
+        ? 'cost_cap'
+        : null;
   return { success, halt };
 }
 
@@ -332,7 +262,7 @@ export function rounds_remain(config: ResolvedConfig, s: LoopState): boolean {
 }
 
 /** All stopping conditions live here: acceptance (`accepted`), cost cap, the gate
- * edit refusal, a tester's test passing before any build, a build's flag that
+ * edit refusal, a build's flag that
  * a test conflicts with the goal (`ruling`), and the iteration budget:
  * implicitly via `max_rounds`, or, where the flow verifies, the half the run
  * is in running out (`ran_out`), which stops the rounds with nothing
@@ -378,7 +308,6 @@ export function status_of(
 ): RunStatus {
   if (value.halt === 'test_conflict') return 'needs_person';
   if (value.halt === 'gate_edit') return 'gate_edit_blocked';
-  if (value.halt === 'tester_passed_early') return 'tester_passed_early';
   if (value.halt === 'cost_cap') return 'cost_cap_reached';
   if (config?.verify === 'always') {
     const ending = run_verdict_of(value, converged);

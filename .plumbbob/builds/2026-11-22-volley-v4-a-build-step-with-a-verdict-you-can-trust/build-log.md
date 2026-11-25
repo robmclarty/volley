@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 33 — feat(render): the verdict in the summary, `--json` and on stderr
+**Current step:** 34 — refactor(cli): retire `--tester` and `--critic-prefilter`
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -47,7 +47,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 30. feat(loop): narrow rounds, a regression re-run with no model call
 - ☑ 31. feat(loop): three rounds, one restart with a fresh builder, then stop
 - ☑ 32. feat(verdict): the four statuses and their exit codes
-- ☐ 33. feat(render): the verdict in the summary, `--json` and on stderr
+- ☑ 33. feat(render): the verdict in the summary, `--json` and on stderr
 - ☐ 34. refactor(cli): retire `--tester` and `--critic-prefilter`
 - ☐ 38. feat(protocol): runciter criteria in as items, the verdict out
 - ☐ 39. feat(cli): `--items`, a caller's items from a file
@@ -1358,3 +1358,5 @@ folder, so it rides the branch into the PR.)*
   **4.** Two items contradict when the builder's conflict file names both on its first line
 
   Rob took the lean at the pause. The builder's conflict section now tells it to put both ids on the first line when two items can't both hold. `lift_test_conflict` in `src/phases.ts` reads the first line against the run's items (each tested item, plus each contract item) and sets `TestConflict.contradicts` when it finds two. `run_verdict_of` passes the pair on as the contradiction, so the run ends `needs_person` with `items_contradict` and both ids, and the operator's warning names them. A file whose first line names one item is still a test conflict, even if other ids show up further down. `contradicts` is optional, so a conflict recorded before this change reads the same way it did. `src/builder.ts` and `src/phases.ts` are outside the seam (both are in the reach). Two new tests in `test/integration/test_conflict.test.ts` cover the two-item and one-item cases.
+
+- 2026-11-25 — step 33 checkpointed · 96fdf0dfd — feat(render): the verdict in the summary, `--json` and on stderr (1 drift, 9m)

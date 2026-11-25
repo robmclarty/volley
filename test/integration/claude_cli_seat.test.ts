@@ -131,12 +131,6 @@ describe('claude_cli seat effort', () => {
   });
 });
 
-/** A check that fails the first two times it runs and passes after: with the
- * tester on, the baseline before it and the check on its test are both red,
- * and the build's check is green, so a run goes tester, builder, critic. */
-const RED_THEN_GREEN =
-  'n=$(cat .checks 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > .checks; [ "$n" -gt 2 ]';
-
 /** Every call one run made on the fake, its argv with the workspace's path
  * written as `<ws>` so two runs' argv compare. */
 async function run_argv(overrides: Partial<Parameters<typeof test_config>[0]>): Promise<string[][]> {
@@ -233,39 +227,4 @@ describe('claude_cli seat argv under --lean-seats', () => {
     }
   });
 
-  it('changes the prefilter and the critic by their lean flags, and leaves the builder byte-for-byte', async () => {
-    const prefilter_on = { critic_prefilter: { model: 'haiku', effort: null } };
-    const today = await run_argv(prefilter_on);
-    const lean = await run_argv({ ...prefilter_on, lean_seats: true });
-    expect(today).toHaveLength(3);
-    const [builder, prefilter, critic] = today;
-    expect(flag_values(prefilter!, '--model')).toEqual(['haiku']);
-    expect(lean).toEqual([
-      builder,
-      as_lean(prefilter!, 'Read,Grep,Glob'),
-      as_lean(critic!, 'Read,Grep,Glob'),
-    ]);
-    // What it keeps of today's call, on the argv the CLI gets [C1].
-    const lean_prefilter = lean[1]!;
-    expect(flag_values(lean_prefilter, '--allowedTools')).toEqual(['Read(/**)']);
-    expect(flag_values(lean_prefilter, '--disallowedTools')).toEqual([
-      'Write,Edit,MultiEdit,NotebookEdit,Bash',
-    ]);
-    expect(JSON.parse(flag_values(lean_prefilter, '--settings')[0]!)).toEqual(BLOCKS);
-    expect(flag_values(lean_prefilter, '--setting-sources')).toEqual(['project,local']);
-    expect(lean_prefilter).toContain('--json-schema');
-  });
-
-  it('changes the tester and the critic by their lean flags, and leaves the builder byte-for-byte', async () => {
-    const tester_on = { tester: true, check: RED_THEN_GREEN, check_resolved: 'command' as const };
-    const today = await run_argv(tester_on);
-    const lean = await run_argv({ ...tester_on, lean_seats: true });
-    expect(today).toHaveLength(3);
-    const [tester, builder, critic] = today;
-    expect(lean).toEqual([
-      as_lean(tester!, 'Read,Grep,Glob,Edit,Write'),
-      builder,
-      as_lean(critic!, 'Read,Grep,Glob'),
-    ]);
-  });
 });

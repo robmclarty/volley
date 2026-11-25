@@ -4,7 +4,6 @@
  * of the critic's validated structured output.
  */
 import {
-  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -15,7 +14,6 @@ import {
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { PATCH_CAP_BYTES } from './changes.js';
 import type { RunPatch } from './changes.js';
 import { read_failing_artifacts } from './check/checkride.js';
 import type { CheckrideSummary, CheckrideSummaryCheck } from './check/checkride.js';
@@ -109,9 +107,6 @@ function phase_summary(record: PhaseRecord | null): Record<string, unknown> | nu
     // The critic's findings about the tester's test. Emitted only when it named
     // any. Additive.
     ...(record.test_findings !== undefined ? { test_findings: record.test_findings } : {}),
-    // The prefilter's verdict, on its record alone, since its approval is
-    // never the iteration's. Prefilter-only. Additive.
-    ...(record.verdict !== undefined ? { verdict: record.verdict } : {}),
     // The seat asked for an effort its provider drops. Emitted only when it
     // did. Additive.
     ...(record.effort_ignored === true ? { effort_ignored: true } : {}),
@@ -138,73 +133,13 @@ function check_summary(check: CheckResult | null): Record<string, unknown> | nul
       };
 }
 
-/** The suffix every archived tester file carries. The state directory can sit
+/** The suffix every archived test file carries. The state directory can sit
  * inside the build root (`state_dir` null is the legacy `<workspace>/.volley/`,
  * and `--state-dir` may name a path in the tree), and a runner that scans the
- * tree would otherwise find the copy of a test at `.../tester/test/a.test.mjs`
- * and run it, with its relative imports resolving to nothing. A name no test
- * glob, package manifest or module loader reads keeps the copy inert wherever
- * the state directory is. */
+ * tree would otherwise find the copy of a test and run it, with its relative
+ * imports resolving to nothing. A name no test glob, package manifest or
+ * module loader reads keeps the copy inert wherever the state directory is. */
 const ARCHIVED_SUFFIX = '.archived';
-
-/** What `tester/` keeps at most, in file bytes: the patch's cap, so the archive
- * stays small for the disk whatever the tester wrote. */
-export const TESTER_CAP_BYTES = PATCH_CAP_BYTES;
-
-/** Where an iteration's `tester/` marker lists what the cap left out. */
-export const TESTER_TRUNCATED_FILE = 'TRUNCATED.txt';
-
-/** Keep a copy of each file the tester wrote in iteration `iteration`'s
- * archive, under `tester/` at its path relative to the build root plus
- * `ARCHIVED_SUFFIX`. A Claude seat's trajectory doesn't record tool inputs, and
- * a worktree is gone when the run ends, so this is the one place the test
- * survives as written. It reads `root` and writes only the state directory. A
- * path that is gone (the tester deleted it), isn't a regular file, or would
- * land outside `tester/` is left out. Files are kept whole, in order, until
- * `TESTER_CAP_BYTES` is spent; a file that would pass it is not kept, and
- * `TRUNCATED.txt` says which and at what size. Returns the paths it kept. */
-export function archive_tester_files(
-  config: ResolvedConfig,
-  iteration: number,
-  root: string,
-  paths: ReadonlyArray<string>,
-): string[] {
-  const target = join(iteration_dir(config, iteration), 'tester');
-  const kept: string[] = [];
-  const left_out: string[] = [];
-  let size = 0;
-  for (const path of paths) {
-    const destination = join(target, `${path}${ARCHIVED_SUFFIX}`);
-    if (relative(target, destination).startsWith('..')) continue;
-    try {
-      const source = join(root, path);
-      const stat = lstatSync(source);
-      if (!stat.isFile()) continue;
-      if (size + stat.size > TESTER_CAP_BYTES) {
-        left_out.push(path);
-        continue;
-      }
-      mkdirSync(dirname(destination), { recursive: true });
-      copyFileSync(source, destination);
-      size += stat.size;
-      kept.push(path);
-    } catch {
-      // Evidence, never a precondition: a file that can't be copied is left out.
-    }
-  }
-  if (left_out.length > 0) {
-    try {
-      mkdirSync(target, { recursive: true });
-      writeFileSync(
-        join(target, TESTER_TRUNCATED_FILE),
-        `# volley: tester files past the ${String(TESTER_CAP_BYTES)}-byte cap were not kept\n${left_out.join('\n')}\n`,
-      );
-    } catch {
-      // Same: the marker is evidence too.
-    }
-  }
-  return kept;
-}
 
 /** Where a run's red-first tests are recorded, under its state directory. */
 const TESTS_DIR = 'tests';
@@ -471,27 +406,9 @@ export function archive_iteration(
     builder: phase_summary(state.builder),
     check: check_summary(check),
     critic: phase_summary(state.critic),
-    // The prefilter's session beside the critic's, with its verdict, or null
-    // when none ran: no prefilter, or a check that wasn't green. Where it sent
-    // the work back, `critic` is null and its feedback is this iteration's;
-    // where it approved, `critic` decided. A resumed run reads it back to
-    // tell a prefilter's rejection from the critic's. Additive.
-    prefilter: phase_summary(state.prefilter),
-    // The tester's session, the check right after it, which had to fail, and
-    // what it wrote, in the iteration it opened; null in every other. Its
-    // files' hashes ride in every iteration, since a resume reads them back
-    // to tell a builder's edit to the tester's test from the test itself.
-    // Additive.
-    tester: phase_summary(state.tester),
-    tester_check: check_summary(state.tester_check),
-    // The check run once before the tester wrote anything, and what the red
-    // check after it proves against that: `newly_red`, or `baseline_red` when
-    // the gate was red already. Null in every iteration the tester didn't
-    // open. The run summary's `comparison.tester_proof` reads it back.
-    // Additive.
-    baseline_check: check_summary(state.baseline_check),
-    tester_proof: state.tester_proof,
-    tester_changes: state.tester_changes,
+    // The red-first tests' files' hashes ride in every iteration, since a
+    // resume reads them back to tell a builder's edit to a test from the test
+    // itself. Additive.
     tester_hashes: state.tester_hashes,
     // What the builder reached for this iteration (`src/changes.ts`), archived
     // beside the check's verdict so the two can be read against each other after
@@ -583,7 +500,8 @@ export function run_result_from_state(
     builder_cost_usd: state.builder_cost_usd,
     critic_cost_usd: state.critic_cost_usd,
     tester_cost_usd: state.tester_cost_usd,
-    prefilter_cost_usd: state.prefilter_cost_usd,
+    // The retired prefilter's, kept so the result's shape is what it was.
+    prefilter_cost_usd: 0,
     check_duration_ms: state.check_duration_ms,
     builder_max_steps_hits: state.builder_max_steps_hits,
     final_verdict: state.verdict,
@@ -731,7 +649,6 @@ type ArchivedRound = {
   rung_model?: unknown;
   climbed?: unknown;
   builder?: unknown;
-  prefilter?: unknown;
   tester_hashes?: unknown;
   check?: {
     ran?: unknown;
@@ -823,13 +740,6 @@ function archived_builder(recorded: unknown): PhaseRecord | null {
     : null;
 }
 
-/** An archived prefilter record, or null for none: the verdict a resumed
- * run's next build climbs by, so a record without a known one is none. */
-function archived_prefilter(recorded: unknown): PhaseRecord | null {
-  const record = archived_builder(recorded);
-  return record?.verdict === 'approved' || record?.verdict === 'changes_requested' ? record : null;
-}
-
 /** An archived rung, or null for none, or one this volley doesn't know. */
 function archived_rung(recorded: unknown): EffortRung | null {
   return (EFFORT_RUNGS as ReadonlyArray<unknown>).includes(recorded) ? (recorded as EffortRung) : null;
@@ -864,7 +774,8 @@ function recorded_ladder(recorded: unknown[]): string[] {
 }
 
 /** A `config.json` prefilter as the `critic_prefilter` setting, or undefined
- * when the run had none. */
+ * when the run had none: kept so that resuming a run that had one is refused
+ * as the retired flag is, rather than resuming without it unsaid. */
 function recorded_prefilter(recorded: unknown): { critic_prefilter: string } | undefined {
   if (typeof recorded !== 'object' || recorded === null) return undefined;
   const { model, effort } = recorded as Record<string, unknown>;
@@ -877,30 +788,26 @@ function recorded_prefilter(recorded: unknown): { critic_prefilter: string } | u
 }
 
 function archived_climb(recorded: unknown): ClimbReason | null {
-  return recorded === 'check_failed' || recorded === 'critic_rejected' || recorded === 'prefilter_rejected'
-    ? recorded
-    : null;
+  return recorded === 'check_failed' || recorded === 'critic_rejected' ? recorded : null;
 }
 
 /** What the last completed iteration left for the next build: its check and
  * its builder's record, which tell the resumed run's first builder what the
  * gate said and whether the last session ran out of steps, as a run that never
  * stopped would have, the builds so far with the last one's rung, which set
- * the next build's rung, and its prefilter's record, which says whether that
- * rung climbed on a prefilter's rejection. Null and none before the first
+ * the next build's rung. Null and none before the first
  * iteration. An archive older than the count had one build an iteration. */
 function archived_round(
   run: StateLocation,
   completed: number,
 ): Pick<
   LoopState,
-  'check' | 'builder' | 'prefilter' | 'builds' | 'rung' | 'rung_model' | 'climbed' | 'tester_hashes'
+  'check' | 'builder' | 'builds' | 'rung' | 'rung_model' | 'climbed' | 'tester_hashes'
 > {
   if (completed === 0) {
     return {
       check: null,
       builder: null,
-      prefilter: null,
       builds: 0,
       rung: null,
       rung_model: null,
@@ -914,7 +821,6 @@ function archived_round(
   return {
     check: archived_check(dir, recorded?.check),
     builder: archived_builder(recorded?.builder),
-    prefilter: archived_prefilter(recorded?.prefilter),
     builds: typeof builds === 'number' && Number.isInteger(builds) && builds >= 0 ? builds : completed,
     rung: archived_rung(recorded?.rung),
     rung_model: archived_rung_model(recorded?.rung_model),
@@ -1041,8 +947,8 @@ export function load_resume_state(
     ...(full && Array.isArray(recorded['verifier_allow_hosts'])
       ? { verifier_allow_hosts: recorded['verifier_allow_hosts'] as string[] }
       : {}),
-    // A resumed run keeps the prefilter it recorded, as `--critic-prefilter`
-    // takes it, and resolving it checks the model and effort again.
+    // A run that recorded a prefilter is refused as `--critic-prefilter` is,
+    // since the seat is retired.
     ...recorded_prefilter(recorded['critic_prefilter']),
     // Off when the run left it off or predates it: a resume never turns lean.
     ...(recorded['lean_seats'] === true ? { lean_seats: true } : {}),
@@ -1080,14 +986,8 @@ export function load_resume_state(
     // captured at resume — a resumed run reports what it changes from there.
     changes: null,
     critic: null,
-    // The tester ran in iteration 1, which a resume past it never repeats.
     tester: null,
-    tester_check: null,
-    tester_changes: null,
-    baseline_check: null,
-    tester_proof: null,
-    // A resumed iteration runs its own holdout, and its own prefilter: the
-    // last one's record, read back above, only says how its build climbed.
+    // A resumed iteration runs its own holdout.
     holdout: null,
     total_usage: summary?.total_usage ?? EMPTY_USAGE,
     total_cost_usd: summary?.total_cost_usd ?? 0,
@@ -1095,7 +995,6 @@ export function load_resume_state(
     critic_cost_usd: summary?.critic_cost_usd ?? 0,
     // An older volley's summary has none.
     tester_cost_usd: summary?.tester_cost_usd ?? 0,
-    prefilter_cost_usd: summary?.prefilter_cost_usd ?? 0,
     check_duration_ms: summary?.check_duration_ms ?? 0,
     // An older volley's summary has no count.
     builder_max_steps_hits: summary?.builder_max_steps_hits ?? 0,

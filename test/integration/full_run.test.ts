@@ -442,7 +442,7 @@ describe('the full run in config', () => {
       cleanup();
     }
     expect(() => full({ critic: 'reviewer' })).toThrow(/--critic reviewer can't be set with --verify always/);
-    expect(() => full({ critic_prefilter: 'haiku' })).toThrow(/--critic-prefilter can't be set with --verify always/);
+    expect(() => full({ critic_prefilter: 'haiku' })).toThrow(/--critic-prefilter \(critic_prefilter\) is retired/);
   });
 
   it("seats the contract, tester and verifier on --verify-* flags, each defaulting to the critic's, with --<seat>-model on top", () => {

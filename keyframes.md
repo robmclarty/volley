@@ -76,22 +76,20 @@ evidence, and nothing else: planning stays inside the builder's own autonomy.
 
 - **C1 (only-the-builder-changes-the-build)**: Only the builder changes the build. The contract,
   tester, verifier and review seats work in throwaway copies or on files the harness owns. The
-  critic only reads, and the harness writes its `feedback.md` and `verdict`. Until it is
-  retired, `--tester` is the exception: it writes a failing test under the gate paths.
+  critic only reads, and the harness writes its `feedback.md` and `verdict`.
   - because: a seat that changes what it judges is judging its own work.
   - held-by: file:test/unit/claude_cli_permissions.test.ts#"disallows every write and Bash",
     file:test/unit/critic_tools.test.ts#"exposes exactly the three read-only tools",
-    file:test/unit/claude_cli_permissions.test.ts#"holds the prefilter to the critic",
-    file:test/unit/claude_cli_permissions.test.ts#"holds a lean prefilter to the critic's list too",
+    file:test/integration/red_first.test.ts#"holds a tool-loop seat's writes to new test and fixture files in the copy",
     file:test/unit/lean_seats.test.ts#"holds no write tool and no Bash, and keeps its deny list"
 - **C2 (contained-builder)**: A builder other than `claude_cli`, and any seat off `claude_cli`
   that runs builder-written code (a tester or a verifier), runs only inside the sandbox, unless
   the operator opts out with `--allow-unsandboxed-builder`. The all-Claude path never needs
   Docker.
-  - because: a local builder runs a real shell, the check runs what a tester writes, and a
+  - because: a local builder runs a real shell, the harness runs what a tester writes, and a
     verifier runs what the builder wrote.
   - held-by: file:test/unit/config.test.ts#"refuses a local builder with no opt-out",
-    file:test/unit/config.test.ts#"refuses a local tester uncontained and not opted out",
+    file:test/integration/red_first.test.ts#"refuses a local red-first tester uncontained and not opted out",
     file:test/unit/preflight.test.ts#"skips the containment checks even when the probes would fail"
 - **C3 (no-keys-in-children)**: No process volley starts can read a seat's key,
   `OPENROUTER_API_KEY` or `ANTHROPIC_API_KEY`.

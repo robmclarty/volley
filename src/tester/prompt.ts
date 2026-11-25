@@ -1,17 +1,9 @@
 /**
- * The tester's prompts: its system prompt, the `tester.md` preset and a line
- * naming the tools its seat holds, and the prompt of its one call, composed
- * from the criteria, where it may write, the check that will run its test, and
- * the workspace inventory.
- *
- * The tester writes from the criteria rather than the task (move 1's Frame): a
- * critic can be argued with about prose criteria, a test can't, so the test
- * is the criteria made executable. The inventory saves its first turns on
- * finding where the tests live.
- *
- * Under `--verify always` the tester is the red-first one
- * (`research/specs/volley-spec-v4.md`, part 2), with a preset and a prompt of
- * its own: `red_first.md`, and the contract in place of the criteria. On V1
+ * The tester's prompts. The tester is the red-first one of `--verify always`
+ * (`research/specs/volley-spec-v4.md`, part 2), with the `red_first.md`
+ * preset and the contract as its input; the old tester's `tester.md`, which
+ * wrote from the criteria, went with `--tester` (D22
+ * (retire-tester-prefilter)). On V1
  * no tester wrote a test that a defective build would fail
  * (`research/detection-by-kind-plan.md`), so that preset is about a test
  * being specific to its item and decided by a command the harness runs. Its
@@ -24,7 +16,6 @@ import { fileURLToPath } from 'node:url';
 import { print_items } from '../contract/index.js';
 import { config_error } from '../types.js';
 import type { ContractItem, CriticProvider } from '../types.js';
-import type { ToolSet } from '../workspace_tools.js';
 
 /** Walk up from this module to the package root (works from src/ under tsx
  * and from dist/ in the published package, which ships src/tester/presets). */
@@ -34,85 +25,10 @@ export function tester_presets_dir(): string {
     const candidate = join(dir, 'src', 'tester', 'presets');
     if (existsSync(candidate)) return candidate;
     const local = join(dir, 'presets');
-    if (existsSync(join(local, 'tester.md'))) return local;
+    if (existsSync(join(local, 'red_first.md'))) return local;
     dir = dirname(dir);
   }
   throw config_error('tester presets directory not found');
-}
-
-/** The tools a tester on `provider` holds, as its system prompt names them:
- * the Claude CLI's own, under the tester's permission list, fascicle's under
- * `volley acp`, whose writes ask the person in the editor first, or
- * volley's. */
-function tools_paragraph(provider: CriticProvider, tool_set: ToolSet): string {
-  if (provider === 'claude_cli') {
-    return [
-      'Read the workspace with Read, Grep and Glob. Write and Edit work only on the',
-      'paths your prompt lists as writable, and are refused anywhere else. You',
-      'cannot run commands.',
-    ].join('\n');
-  }
-  if (tool_set === 'acp') {
-    return [
-      'You have five tools, every path relative to the workspace root:',
-      '- read_file, list_files and search read the workspace.',
-      '- write_file(path, content) and edit_file(path, old_text, new_text) write',
-      '  only the paths your prompt lists as writable; anywhere else they refuse,',
-      '  naming why. The person in the editor may be asked before each write, and',
-      '  a write they decline is not made.',
-      'You cannot run commands; no other tools are available to you.',
-    ].join('\n');
-  }
-  return [
-    'You have five tools, every path workspace-relative:',
-    '- read_file(path), search_files(pattern, path?, ignore_case?) and',
-    '  list_files(path?, contains?) read the workspace.',
-    '- write_file(path, content) and edit_file(path, old_str, new_str) write',
-    '  only the paths your prompt lists as writable; anywhere else they refuse,',
-    '  naming why.',
-    'You cannot run commands; no other tools are available to you.',
-  ].join('\n');
-}
-
-/** The tester's system prompt for a seat on `provider` holding `tool_set`. */
-export function resolve_tester_prompt(provider: CriticProvider, tool_set: ToolSet = 'volley'): string {
-  const base = readFileSync(join(tester_presets_dir(), 'tester.md'), 'utf8');
-  return `${base.trimEnd()}\n\n${tools_paragraph(provider, tool_set)}`;
-}
-
-export type TesterPromptInput = {
-  criteria: string;
-  /** The gate patterns the tester may write under (`writable_gate_patterns`). */
-  writable: ReadonlyArray<string>;
-  /** The check that runs after the tester, as configured (`auto`, a command). */
-  check: string;
-  /** The build root's paths and sizes (`workspace_inventory`). */
-  inventory: string;
-};
-
-export function compose_tester_prompt(input: TesterPromptInput): string {
-  const check = input.check === 'auto' ? 'checkride, found by --check auto' : `\`${input.check}\``;
-  return [
-    'ACCEPTANCE CRITERIA',
-    '-------------------',
-    input.criteria,
-    '',
-    'WHERE YOU MAY WRITE',
-    '-------------------',
-    'Paths matching these patterns, except package.json, *.config.* files and',
-    'anything under .github/:',
-    ...input.writable.map((pattern) => `  ${pattern}`),
-    '',
-    'THE CHECK',
-    '---------',
-    `${check} runs once you finish. It must fail then, on your test.`,
-    '',
-    'WORKSPACE FILE INVENTORY',
-    '------------------------',
-    input.inventory,
-    '',
-    'Write the failing test now.',
-  ].join('\n');
 }
 
 /** The tools a red-first tester on `provider` holds, as its system prompt

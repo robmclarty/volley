@@ -186,16 +186,13 @@ describe('--critic none, resolved', () => {
     }
   });
 
-  it('refuses a run with nothing to gate it, a tester, a prefilter, or a critique', () => {
+  it('refuses a run with nothing to gate it, or a critique', () => {
     const { workspace, cleanup } = temp_workspace();
     try {
       const options = { env: {}, state_dir: null };
       expect(refusal(() => resolve_config({ ...raw(workspace), check: 'none' }, options))).toMatch(
         /--critic none needs a check/,
       );
-      expect(
-        refusal(() => resolve_config({ ...raw(workspace), critic_prefilter: 'haiku' }, options)),
-      ).toMatch(/refuses --critic-prefilter/);
       expect(
         refusal(() => resolve_config({ ...raw(workspace), prompt: '' }, { ...options, mode: 'critique' })),
       ).toMatch(/critique refuses --critic none/);

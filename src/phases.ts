@@ -26,7 +26,7 @@ import { run_checkride } from './check/checkride.js';
 import { CHECK_REJECTED, rejected_check, run_command_check, skipped_check } from './check/command.js';
 import { builder_rungs } from './config.js';
 import { run_critic } from './critic/run.js';
-import { accumulate, add_usage, cost_cap_hit, phase_record } from './cost.js';
+import { accumulate, add_usage, phase_record } from './cost.js';
 import { command_env } from './engine.js';
 import type { CriticStep } from './critic/run.js';
 import {
@@ -46,7 +46,6 @@ import {
   archive_red_first,
   archive_refuted,
   archive_seed_check,
-  archive_tester_files,
   lock_tests,
   run_result_from_state,
 } from './iteration.js';
@@ -55,20 +54,17 @@ import type { ContractDeps } from './contract/run.js';
 import { archive_ledger, lead_slugs, merge_ledger, open_leads, read_ledger, settle_leads } from './ledger.js';
 import {
   climb_reason,
-  critic_off,
   half_spent,
   half_start,
   repeated_failures,
   rung_for_build,
-  tester_opened,
-  tester_proof_of,
 } from './loop_state.js';
 import type { Renderer } from './render/renderer.js';
 import { review_model, run_review } from './review/run.js';
 import type { ReviewDeps } from './review/run.js';
 import { write_run_summary } from './summary.js';
-import { run_red_first_tester, run_tester, tester_model } from './tester/run.js';
-import type { RedFirstDeps, TesterStep } from './tester/run.js';
+import { run_red_first_tester, tester_model } from './tester/run.js';
+import type { RedFirstDeps } from './tester/run.js';
 import { check_on_seed, place_tests } from './tester/seed_check.js';
 import { error_kind, phase_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
@@ -91,12 +87,8 @@ import type {
 import { git_checkpoint, iteration_dir, run_state_dir, state_root_within } from './workspace.js';
 import { build_root, linked_modules, linked_modules_env, reset_worktree, worktree_branch } from './worktree.js';
 
-/** A round's build starting. `after_test` marks the build of the round the
- * tester opened, which its `test_start` announced first. */
-export type RoundStartEvent = { volley: 'round_start'; round: number; after_test?: true };
-
-/** A round opening with the tester's test, before its build (move 1's D17). */
-export type TestStartEvent = { volley: 'test_start'; round: number };
+/** A round's build starting. */
+export type RoundStartEvent = { volley: 'round_start'; round: number };
 
 /** The check starting, with the command line it runs. */
 export type CheckStartEvent = { volley: 'check_start'; round: number; command: string };
@@ -128,7 +120,6 @@ export type VerdictEvent = {
  * lines, the verdict thought, and the rest of what the editor shows. */
 export type PhaseEvent =
   | RoundStartEvent
-  | TestStartEvent
   | CheckStartEvent
   | CheckEndEvent
   | VerdictEvent;
@@ -285,11 +276,6 @@ function next_iteration(s: LoopState): LoopState {
     verdict: null,
     unmet_criteria: [],
     tester: null,
-    tester_check: null,
-    tester_changes: null,
-    baseline_check: null,
-    tester_proof: null,
-    prefilter: null,
     holdout: null,
     restored_tests: [],
     hidden: null,
@@ -398,119 +384,6 @@ function climb(config: ResolvedConfig, s: LoopState, next: LoopState): LoopState
     rung_model: rung?.model ?? null,
     climbed: climb_reason(rungs, builds, s),
   };
-}
-
-/** `baseline`: with the tester on, iteration 1 opens with the check, once,
- * before the tester writes anything, so its red check after can be read
- * against what the gate said before it. It costs no tokens. It's recorded
- * apart from the check after the build, and its result goes to no seat. A run
- * resumed before iteration 1 finished runs no baseline: an earlier attempt's
- * test, or its build, may be in the build root already, so a check now isn't
- * one from before the tester, and no `tester_proof` is recorded. */
-export async function baseline_phase(
-  deps: PhaseDeps,
-  s: LoopState,
-  ctx: RunContext,
-  resumed = false,
-): Promise<LoopState> {
-  const next = next_iteration(s);
-  emit(ctx, { volley: 'test_start', round: next.iteration });
-  if (resumed) {
-    deps.renderer.warn(
-      'resumed before iteration 1 finished: an earlier attempt may have written to the build root ' +
-        'already, so no baseline check runs and no tester_proof is recorded',
-    );
-    return { ...next, baseline_check: null };
-  }
-  const checked = await check_phase(deps, next, ctx);
-  const result = checked.check;
-  deps.renderer.info(
-    `baseline: the check ${result?.ok === true ? 'passes' : 'fails'} before the tester writes anything`,
-  );
-  return { ...checked, check: null, baseline_check: result };
-}
-
-/** `test`: the tester writes its failing test in the iteration the baseline
- * opened, then volley records what it wrote, by hash, and under `--git`
- * checkpoints it, so the build that follows is measured apart from it (move
- * 1's D9, D22). */
-export async function test_phase(
-  deps: PhaseDeps,
-  tester: TesterStep,
-  next: LoopState,
-  ctx: RunContext,
-): Promise<LoopState> {
-  const { config, renderer } = deps;
-  renderer.phase_start(next.iteration, 'tester');
-  const root = build_root(config.workspace, config.worktree);
-  const before = snapshot_changes(change_options(deps, root));
-  const tested = await run_tester(tester, config, next, ctx);
-  renderer.phase_end(tested.iteration, 'tester', true);
-  renderer.cost_line(tested.iteration, 'tester', tested.tester?.cost_usd ?? null, tested.total_cost_usd);
-  if (tested.cost_warned && !next.cost_warned) {
-    renderer.warn('cost unavailable for this phase; recording null (run totals sum what is known)');
-  }
-  const written = tester_written(change_options(deps, root), before);
-  if (written.changes !== null) {
-    const paths = written.changes.files.map((file) => file.path);
-    renderer.info(
-      paths.length === 0
-        ? 'tester: wrote no file'
-        : `tester: wrote ${String(paths.length)} file(s): ${paths.join(', ')}`,
-    );
-  }
-  if (written.changes !== null) {
-    // Kept as written, before the build can change it.
-    archive_tester_files(
-      config,
-      tested.iteration,
-      root,
-      written.changes.files.filter((file) => file.status !== 'deleted').map((file) => file.path),
-    );
-  }
-  if (config.git_checkpoints) {
-    git_checkpoint(
-      root,
-      `volley iter ${String(tested.iteration)}: test`,
-      state_root_within(root, config.state_dir),
-    );
-  }
-  return { ...tested, tester_changes: written.changes, tester_hashes: written.hashes };
-}
-
-/** `red_check`: the check right after the tester, which must fail on its
- * test. It's recorded apart from the check after the build, with what its red
- * proves against the baseline (`tester_proof`). A pass ends the run before any
- * build, at the loop guard (D6). */
-export async function red_check_phase(
-  deps: PhaseDeps,
-  s: LoopState,
-  ctx: RunContext,
-): Promise<LoopState> {
-  const checked = await check_phase(deps, s, ctx);
-  const result = checked.check;
-  const proof = tester_proof_of(s.baseline_check, result);
-  if (result?.ok === true) {
-    deps.renderer.warn(
-      "the check passed on the tester's test before any build: the test is vacuous, or the " +
-        'work is already done. Ending the run with no build (tester_passed_early, exit 2).',
-    );
-  } else if (proof === 'baseline_red') {
-    deps.renderer.warn(
-      'the check was already red before the tester wrote anything, and nothing that passed then ' +
-        "fails now, so its red proves nothing about the tester's test (tester_proof: baseline_red); building",
-    );
-  } else {
-    deps.renderer.info("the check fails on the tester's test, as it must; building");
-  }
-  return { ...checked, check: null, tester_check: result, tester_proof: proof };
-}
-
-/** `skip_red`: the tester alone crossed the cost cap, so the check is recorded
- * as skipped, and the guard halts the run on the cap with no build (D21). */
-export function skip_red_phase(deps: PhaseDeps, s: LoopState): LoopState {
-  deps.renderer.warn('cost cap crossed during the tester; skipping the check, the build and the critic');
-  return { ...s, tester_check: skipped_check('cost_cap') };
 }
 
 /** The red-first tester's seat: how to get an engine for a session in its
@@ -1061,7 +934,7 @@ export function restart_phase(deps: PhaseDeps, s: LoopState): LoopState {
  * volley lifts out a test conflict it flagged, measures what it changed, its
  * tester's untouched test aside, puts back any locked red-first test the
  * build edited or deleted, and, under `--git`, checkpoints it. It opens the
- * iteration, unless the tester already did. */
+ * iteration. */
 export async function build_phase(
   deps: PhaseDeps,
   builders: BuilderLadder,
@@ -1069,9 +942,8 @@ export async function build_phase(
   ctx: RunContext,
 ): Promise<LoopState> {
   const { config, renderer } = deps;
-  const opened = tester_opened(s);
-  const next = climb(config, s, opened ? s : next_iteration(s));
-  emit(ctx, { volley: 'round_start', round: next.iteration, ...(opened ? { after_test: true as const } : {}) });
+  const next = climb(config, s, next_iteration(s));
+  emit(ctx, { volley: 'round_start', round: next.iteration });
   renderer.phase_start(next.iteration, 'builder');
   const rung = { model: next.rung_model, effort: next.rung };
   if (rung.model !== null || rung.effort !== null) renderer.rung(next.iteration, rung, next.climbed);
@@ -1340,50 +1212,6 @@ export async function critique_phase(
     critiqued.total_cost_usd,
   );
   return critiqued;
-}
-
-/** `prescreen`: after a green check, the prefilter judges first, with the
- * critic's prompt, schema, tools and permission list, on its own model. A
- * rejection becomes the iteration's verdict and feedback, which the next build
- * hears as a critic's, and no critic is called; an approval is kept on its
- * record alone and hands the work to the critic, which decides. It emits no
- * verdict event: a host that shows one shows the critic's. */
-export async function prefilter_phase(
-  deps: PhaseDeps,
-  prefilter: CriticStep,
-  s: LoopState,
-  ctx: RunContext,
-): Promise<LoopState> {
-  const { renderer } = deps;
-  renderer.phase_start(s.iteration, 'prefilter');
-  const screened = await run_critic({ critic: prefilter, config: deps.config, seat: 'prefilter' }, s, ctx);
-  const verdict = screened.prefilter?.verdict;
-  renderer.phase_end(screened.iteration, 'prefilter', verdict === 'approved', verdict);
-  renderer.cost_line(
-    screened.iteration,
-    'prefilter',
-    screened.prefilter?.cost_usd ?? null,
-    screened.total_cost_usd,
-  );
-  if (screened.cost_warned && !s.cost_warned) {
-    renderer.warn('cost unavailable for this phase; recording null (run totals sum what is known)');
-  }
-  return screened;
-}
-
-/** `skip_critic`: the run has no critic (`--critic none`), so the guard reads
- * the check alone; or the prefilter sent the work back, so its feedback goes
- * to the next build with no critic called, or the prefilter crossed the cost
- * cap, so the critic is skipped and the guard halts the run on the cap. With
- * a critic, no approval was given, so the run can't end on success here. */
-export function skip_critic_phase(deps: PhaseDeps, s: LoopState): LoopState {
-  if (critic_off(deps.config)) return s;
-  if (cost_cap_hit(deps.config, s)) {
-    deps.renderer.warn('cost cap crossed during the prefilter; skipping the critic');
-  } else {
-    deps.renderer.info('the prefilter sent the work back; no critic this iteration');
-  }
-  return s;
 }
 
 /** `holdout`: the hidden holdout over the build, after an iteration that

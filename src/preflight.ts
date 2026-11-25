@@ -33,18 +33,10 @@
  * Under `--critic none` the critic's seat is never called, so it gets no
  * endpoint probe and no canary, and the dry run says the check alone gates.
  *
- * With `--critic-prefilter`, the prefilter seat is named with its effort, and
- * on a local critic provider it gets the critic's canary on its own model,
- * which predicts its degradation as it does the critic's.
+ * With `--lean-seats`, the dry run says the critic will run in the lean
+ * Claude Code session.
  *
- * With `--lean-seats`, the dry run names the read-mostly seats that will run
- * in the lean Claude Code session: the critic, and the prefilter and the
- * tester when they are on.
- *
- * With `--tester on`, the tester seat is named, and a local tester gets a
- * canary of its own: one $0 call with its model and system prompt that must
- * make a read, through read tools only, so a dry run writes nothing. It has no
- * fallback to predict, so a failure exits 5.
+ * Under `--verify always`, the full run's tester seat is named.
  *
  * The probes are injectable so the exit-code contract is unit-testable without
  * a daemon, a git repo, or a live model endpoint.
@@ -67,10 +59,8 @@ import { builder_rungs, ignores_effort, ladder_rung_text } from './config.js';
 import { detect_containment } from './containment.js';
 import { critic_off, full_run } from './loop_state.js';
 import { contract_model } from './contract/run.js';
-import { critic_canary, critic_seat_model } from './critic/run.js';
-import type { CriticSeatKind } from './critic/run.js';
-import { tester_canary, tester_model } from './tester/run.js';
-import { writable_gate_patterns } from './tester/tools.js';
+import { critic_canary } from './critic/run.js';
+import { tester_model } from './tester/run.js';
 import { verifier_model, verifier_network } from './verifier/run.js';
 import {
   command_env,
@@ -137,19 +127,12 @@ function seat_endpoints(
     (!critic_off(config) || full_run(config)) && takes_seat_url(config.critic_provider)
       ? seat_base_url(config.critic_provider, config.critic_url, env)
       : null;
-  // The prefilter and the tester sit on the critic's server.
-  const on_critic = [
-    'critic',
-    ...(config.critic_prefilter !== null ? ['prefilter'] : []),
-    ...(config.tester ? ['tester'] : []),
-  ];
-  const critic_seats = seat_list(on_critic);
   if (builder !== null && builder === critic) {
-    return [{ seats: seat_list(['builder', ...on_critic]), url: builder }];
+    return [{ seats: seat_list(['builder', 'critic']), url: builder }];
   }
   return [
     ...(builder === null ? [] : [{ seats: 'builder', url: builder }]),
-    ...(critic === null ? [] : [{ seats: critic_seats, url: critic }]),
+    ...(critic === null ? [] : [{ seats: 'critic', url: critic }]),
   ];
 }
 
@@ -364,7 +347,7 @@ function default_canary_engine(
 /** A seat's info line: its model and provider, and the endpoint a seat on a
  * URL-taking provider will reach. */
 function seat_line(
-  seat: 'builder' | 'critic' | 'tester' | 'prefilter' | 'contract' | 'verifier',
+  seat: 'builder' | 'critic' | 'tester' | 'contract' | 'verifier',
   model: string,
   provider: BuilderProvider | CriticProvider,
   url: string | null,
@@ -430,51 +413,16 @@ function report_gate_posture(config: ResolvedConfig, renderer: Renderer): void {
   );
 }
 
-/** The prefilter seat, when one is set: its model and effort on the critic's
- * provider, and what it decides. */
-function report_prefilter(
-  config: ResolvedConfig,
-  renderer: Renderer,
-  env: Record<string, string | undefined>,
-): void {
-  const prefilter = config.critic_prefilter;
-  if (prefilter === null) {
-    if (config.mode === 'run') renderer.info('prefilter: off');
-    return;
-  }
-  renderer.info(seat_line('prefilter', escaped(prefilter.model), config.critic_provider, config.critic_url, env));
-  const ignored = ignores_effort(config.critic_provider) ? ', ignored on this provider' : '';
-  renderer.info(
-    `prefilter effort: ${prefilter.effort === null ? "the provider's" : `${prefilter.effort}${ignored}`}; ` +
-      "after a green check it judges first, under the critic's read-only list: its rejection skips the " +
-      'critic, and its approval hands the work to the critic, which decides',
-  );
-}
-
-/** The tester seat, when it's on: its model and provider (the critic's), and
- * where it may write. */
+/** The full run's tester: its model and provider (the critic's). It writes
+ * one test per contract item in a copy of the seed, and the harness places
+ * what it accepts. */
 function report_tester(
   config: ResolvedConfig,
   renderer: Renderer,
   env: Record<string, string | undefined>,
 ): void {
-  if (full_run(config)) {
-    // The full run's tester writes one test per contract item in a copy of
-    // the seed, and the harness places what it accepts.
-    renderer.info(seat_line('tester', tester_model(config), config.critic_provider, config.critic_url, env));
-    return;
-  }
-  if (!config.tester) {
-    if (config.mode === 'run') renderer.info('tester: off');
-    return;
-  }
-  renderer.info(
-    seat_line('tester', tester_model(config), config.critic_provider, config.critic_url, env),
-  );
-  renderer.info(
-    `tester writes: ${writable_gate_patterns(config.gate_paths).join(', ')} ` +
-      '(not package.json, *.config.* or .github/)',
-  );
+  if (!full_run(config)) return;
+  renderer.info(seat_line('tester', tester_model(config), config.critic_provider, config.critic_url, env));
 }
 
 /** Under `--lean-seats`, which seats run in the lean session. Resolving the
@@ -483,55 +431,27 @@ function report_tester(
  * nothing, so a dry run without the flag reads as it did. */
 function report_lean_seats(config: ResolvedConfig, renderer: Renderer): void {
   if (!config.lean_seats) return;
-  const seats = [
-    'critic',
-    ...(config.critic_prefilter !== null ? ['prefilter'] : []),
-    ...(config.tester ? ['tester'] : []),
-  ];
   renderer.info(
-    `lean seats: the ${seat_list(seats)} ${seats.length === 1 ? 'runs' : 'run'} in a smaller Claude Code session (--tools with each ` +
+    'lean seats: the critic runs in a smaller Claude Code session (--tools with each ' +
       "seat's list, no MCP servers, volley's prompt as the whole system prompt)" +
       (config.mode === 'run' ? "; the builder's session is unchanged" : ''),
   );
 }
 
-/** The local tester's canary, on the engine the critic's uses. False, after
- * naming the seat, when it failed. */
-async function probe_tester(
-  config: ResolvedConfig,
-  renderer: Renderer,
-  env: Record<string, string | undefined>,
-  probes: PreflightProbes,
-): Promise<boolean> {
-  const engine = (probes.canary_engine ?? default_canary_engine)(config, env);
-  const seat = `model '${tester_model(config)}' in the tester seat (provider: ${config.critic_provider})`;
-  try {
-    const canary = await tester_canary(engine, config, env);
-    if (canary.outcome === 'failed') {
-      renderer.error(`preflight: tester canary failed — ${seat}: ${canary.detail}`);
-      return false;
-    }
-    renderer.info(`tester canary: ok (${seat} answered through its read tools)`);
-    return true;
-  } finally {
-    await engine.dispose();
-  }
-}
-
-/** The critic-seat canary for a local critic or prefilter, on the engine the
- * critic's uses. False, after naming the seat, when even the tool-less pass
- * died; a degradable death warns and predicts the degraded mark. */
+/** The critic-seat canary for a local critic, on the engine the critic's
+ * uses. False, after naming the seat, when even the tool-less pass died; a
+ * degradable death warns and predicts the degraded mark. */
 async function probe_critic_seat(
   config: ResolvedConfig,
   renderer: Renderer,
   env: Record<string, string | undefined>,
   probes: PreflightProbes,
-  kind: CriticSeatKind,
 ): Promise<boolean> {
+  const kind = 'critic';
   const engine = (probes.canary_engine ?? default_canary_engine)(config, env);
-  const seat = `model '${escaped(critic_seat_model(config, kind))}' in the ${kind} seat (provider: ${config.critic_provider})`;
+  const seat = `model '${escaped(config.critic_model)}' in the ${kind} seat (provider: ${config.critic_provider})`;
   try {
-    const canary = await critic_canary(engine, config, env, kind);
+    const canary = await critic_canary(engine, config, env);
     if (canary.outcome === 'failed') {
       renderer.error(`preflight: ${kind} canary failed — ${seat}: ${canary.detail}`);
       return false;
@@ -625,7 +545,6 @@ export async function preflight(
       seat_line('critic', config.critic_model, config.critic_provider, config.critic_url, env),
     );
   }
-  report_prefilter(config, renderer, env);
   report_tester(config, renderer, env);
   report_lean_seats(config, renderer);
   // What a successful run does with its effects, predicted here for any
@@ -688,16 +607,7 @@ export async function preflight(
   // and predicts `critic_degraded` (refusing it would contradict the fallback
   // ladder); only a would-fail-even-degraded combo exits 5, named model×seat.
   if (!critic_off(config) && is_local_critic(config.critic_provider)) {
-    if (!(await probe_critic_seat(config, renderer, env, probes, 'critic'))) return EXIT_CONFIG_ERROR;
-    // The prefilter takes the critic's wiring and ladder on its own model, so
-    // it gets the same probe.
-    if (config.critic_prefilter !== null) {
-      if (!(await probe_critic_seat(config, renderer, env, probes, 'prefilter'))) return EXIT_CONFIG_ERROR;
-    }
-  }
-
-  if (config.tester && is_local_critic(config.critic_provider)) {
-    if (!(await probe_tester(config, renderer, env, probes))) return EXIT_CONFIG_ERROR;
+    if (!(await probe_critic_seat(config, renderer, env, probes))) return EXIT_CONFIG_ERROR;
   }
 
   return EXIT_SUCCESS;

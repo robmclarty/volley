@@ -9,9 +9,7 @@
  * Out: `progress_updates` wraps fascicle's `to_session_updates`, so every
  * event still reaches it, and adds what volley's own events say:
  *
- *   test_start           a **Round 1: the tester's test** line, with --tester on
- *   round_start          a **Round N** line in the reply, **Round 1: the build**
- *                        after the tester's
+ *   round_start          a **Round N** line in the reply
  *   the check's chunks   the card fascicle opens, given the look of a command:
  *                        titled with the command line, closed with its output
  *   verdict              a thought: the verdict, the feedback, the unmet criteria
@@ -90,7 +88,6 @@ const PHASE_WORDS: Record<VolleyPhase, string> = {
   check: 'the check',
   critic: 'the critique',
   tester: "the tester's test",
-  prefilter: 'the prefilter',
   contract: 'the contract',
   verifier: 'the verifier',
   review: 'the review',
@@ -187,7 +184,7 @@ export function follow_rounds(sink: TrajectoryLogger): {
       ...sink,
       record: (event) => {
         const volley = event['volley'];
-        if (event.kind === 'emit' && (volley === 'round_start' || volley === 'test_start')) {
+        if (event.kind === 'emit' && volley === 'round_start') {
           const started = event['round'];
           if (typeof started === 'number') round = started;
         }
@@ -273,13 +270,9 @@ function thought(text: string): SessionUpdate {
   return { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text } };
 }
 
-/** A round's opening line, apart from the reply before it. The round the
- * tester opened has two: its test's, which comes first, then its build's. */
-function round_line(round: number, part: 'test' | 'build' | null = null): string {
-  const first = round === 1 && part !== 'build';
-  const title =
-    part === 'test' ? ": the tester's test" : part === 'build' ? ': the build' : '';
-  return `${first ? '' : '\n\n'}**Round ${String(round)}${title}**\n\n`;
+/** A round's opening line, apart from the reply before it. */
+function round_line(round: number): string {
+  return `${round === 1 ? '' : '\n\n'}**Round ${String(round)}**\n\n`;
 }
 
 /** The critic's verdict as a thought: the verdict, the feedback, and what it
@@ -347,10 +340,8 @@ function progress_event(event: TrajectoryEvent): ProgressEvent | null {
 
 function progress_of(event: ProgressEvent): SessionUpdate[] {
   switch (event.volley) {
-    case 'test_start':
-      return [message(round_line(event.round, 'test'))];
     case 'round_start':
-      return [message(round_line(event.round, event.after_test === true ? 'build' : null))];
+      return [message(round_line(event.round))];
     case 'verdict':
       return [thought(verdict_text(event))];
     case 'summary':

@@ -59,6 +59,22 @@ function dry_run(
   }
 }
 
+describe('volley --tester / --critic-prefilter (D22 (retire-tester-prefilter))', () => {
+  it('refuses each retired flag, whatever its value, naming what replaced it, with exit 5', () => {
+    const cases: Array<[string[], string]> = [
+      [['--tester', 'on'], '--tester (tester) is retired: the full run, --verify always, writes a failing test'],
+      [['--tester', 'off'], '--tester (tester) is retired'],
+      [['--critic-prefilter', 'haiku'], '--critic-prefilter (critic_prefilter) is retired: the full run, --verify always, has a verifier'],
+      [['--critic-prefilter', 'off'], '--critic-prefilter (critic_prefilter) is retired'],
+    ];
+    for (const [flag, refusal] of cases) {
+      const { status, stderr } = dry_run(flag);
+      expect(status, flag.join(' ')).toBe(EXIT_CONFIG_ERROR);
+      expect(stderr).toContain(refusal);
+    }
+  });
+});
+
 describe('volley --builder-url / --critic-url', () => {
   it('refuses a URL on the default claude_cli critic as a config error, before any spend', () => {
     const { status, stderr } = dry_run(['--critic-url', 'http://localhost:1']);

@@ -37,7 +37,7 @@ import { create_seat_engines, create_volley_engine, dispose_seat_engines } from 
 import type { SeatEngines } from './engine.js';
 import { with_builder_sandbox } from './builder.js';
 import { build_critique_flow, build_flow, build_full_flow, build_verify_flow, initial_verify_state } from './flow.js';
-import type { BuilderSeat, CriticSeat, HeldEngine, TesterSeat, VerifyState } from './flow.js';
+import type { BuilderSeat, CriticSeat, HeldEngine, VerifyState } from './flow.js';
 import type { CheckGate } from './phases.js';
 import { run_result_from_state } from './iteration.js';
 import { full_run, initial_state, status_of } from './loop_state.js';
@@ -76,8 +76,6 @@ export type OrchestratorDeps = {
   seats?: {
     builder?: Omit<BuilderSeat, 'engine'>;
     critic?: Omit<CriticSeat, 'engine'>;
-    /** The tester's, which rides the critic's engine. */
-    tester?: Omit<TesterSeat, 'engine'>;
   };
   /** A second sink for the run's trajectory, beside the run's
    * `trajectory.jsonl`. With one, the flow runs through `run.stream`, so the
@@ -245,7 +243,6 @@ async function run_loop(
   const seats = {
     builder: { ...deps.seats?.builder, engine: engines.builder },
     critic: { ...deps.seats?.critic, engine: engines.critic },
-    tester: { ...deps.seats?.tester, engine: engines.critic },
   };
   const flow_deps = {
     seats,

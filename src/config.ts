@@ -24,7 +24,6 @@ import type {
   CriticProvider,
   EffortRung,
   LadderRung,
-  PrefilterSeat,
   ResolvedConfig,
   VolleyConfig,
 } from './types.js';
@@ -171,16 +170,10 @@ function resolve_critic(
 
 /** `--critic none` (D26 (critic-none-baseline)): the plain single-builder
  * run, gated by the check alone. Refused before any spend (P1) wherever it
- * can't mean that: a critique is nothing but its critic, a check of `none`
- * would leave nothing to gate the run, so the first build would end it, and
- * the tester and the prefilter are seats beside a critic, which this arm has
- * none of. */
-function refuse_misfit_critic_none(
-  critique: boolean,
-  check_resolved: CheckRunnerKind,
-  tester: boolean,
-  prefilter: PrefilterSeat | null,
-): void {
+ * can't mean that: a critique is nothing but its critic, and a check of
+ * `none` would leave nothing to gate the run, so the first build would end
+ * it. */
+function refuse_misfit_critic_none(critique: boolean, check_resolved: CheckRunnerKind): void {
   if (critique) {
     throw config_error(
       'volley critique refuses --critic none: a critique is one critic call, so name a preset or a prompt file',
@@ -190,15 +183,6 @@ function refuse_misfit_critic_none(
     throw config_error(
       '--critic none needs a check to gate the run, and --check resolved to none: give --check a ' +
         'command, or keep a critic',
-    );
-  }
-  const beside = [tester ? '--tester on' : null, prefilter !== null ? '--critic-prefilter' : null].filter(
-    (flag): flag is string => flag !== null,
-  );
-  if (beside.length > 0) {
-    throw config_error(
-      `--critic none runs the builder alone, so it refuses ${beside.join(' and ')}: drop ` +
-        `${beside.length > 1 ? 'them' : 'it'}, or keep a critic`,
     );
   }
 }
@@ -237,14 +221,12 @@ const CRITIQUE_REFUSED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
   ['builder_trim_history', '--builder-trim-history'],
   ['effort_ladder', '--effort-ladder'],
   ['ladder', '--ladder'],
-  ['tester', '--tester'],
   ['tester_model', '--tester-model'],
   ['verify', '--verify'],
   ['hidden_share', '--hidden-share'],
   ['verify_provider', '--verify-provider'],
   ['verify_url', '--verify-url'],
   ['verify_model', '--verify-model'],
-  ['critic_prefilter', '--critic-prefilter'],
   ['holdout', '--holdout'],
   ['builder_permission_mode', '--builder-permission-mode'],
   ['allow_unsandboxed_builder', '--allow-unsandboxed-builder'],
@@ -516,15 +498,38 @@ function resolve_critic_effort(
   return ladder === null ? null : DEFAULT_LADDER_CRITIC_EFFORT;
 }
 
-/** `--tester` (`tester`) wins over `VOLLEY_TESTER`, and takes `on` or `off`;
- * an empty variable counts as unset, and unset is off (move 1's D8). */
-function resolve_tester(value: unknown, env: Record<string, string | undefined>): boolean {
-  const env_value = env['VOLLEY_TESTER'];
-  const given = value ?? (env_value === '' ? undefined : env_value);
-  if (given === undefined || given === null) return false;
-  const setting = typeof given === 'string' ? given.trim() : given;
-  if (setting === 'on' || setting === 'off') return setting === 'on';
-  throw config_error(`--tester (tester) / VOLLEY_TESTER takes on or off; got: ${JSON.stringify(given)}`);
+/** What replaced the retired `--tester`, as its refusal names it (D22
+ * (retire-tester-prefilter)). */
+export const TESTER_RETIRED =
+  '--tester (tester) is retired: the full run, --verify always, writes a failing test for each ' +
+  'contract item before the first build, checks each on the seed, and locks the ones it keeps. ' +
+  'Drop --tester, or pass --verify always';
+
+/** What replaced the retired `--critic-prefilter`, as its refusal names it
+ * (D22 (retire-tester-prefilter)). */
+export const PREFILTER_RETIRED =
+  '--critic-prefilter (critic_prefilter) is retired: the full run, --verify always, has a verifier ' +
+  'run the build in a throwaway copy and the harness re-run what it claims, in place of a cheap judge ' +
+  'before the critic. Drop --critic-prefilter, or pass --verify always';
+
+/** Refuse the retired `--tester` and `--critic-prefilter`, naming what
+ * replaced each, before anything else is read. What they recorded when off
+ * stays readable, so an older run's `config.json` resumes: `tester: false`
+ * or `off` (and `VOLLEY_TESTER=off`), and a prefilter of `off`. */
+function refuse_retired_seats(raw: VolleyConfig, env: Record<string, string | undefined>): void {
+  const tester: unknown = raw.tester ?? env['VOLLEY_TESTER'];
+  const tester_off =
+    tester === undefined ||
+    tester === null ||
+    tester === false ||
+    (typeof tester === 'string' && ['', 'off'].includes(tester.trim()));
+  if (!tester_off) throw config_error(TESTER_RETIRED);
+  const prefilter: unknown = raw.critic_prefilter;
+  const prefilter_off =
+    prefilter === undefined ||
+    prefilter === null ||
+    (typeof prefilter === 'string' && prefilter.trim().toLowerCase() === 'off');
+  if (!prefilter_off) throw config_error(PREFILTER_RETIRED);
 }
 
 /** `--verify` (`verify`): `always` is the full run, and `never` or unset is
@@ -617,8 +622,7 @@ function refuse_unheld_hidden_tests(
   }
 }
 
-/** The tester's model where a tester runs, `--tester on` or the full run's
- * red-first one: `--tester-model` (`tester_model`), else
+/** The full run's red-first tester's model: `--tester-model` (`tester_model`), else
  * `VOLLEY_TESTER_MODEL`, else the critic's. With neither, null, and a model
  * named by flag or config is refused rather than ignored; the variable,
  * which may be set for every run, is left unread. */
@@ -631,7 +635,7 @@ function resolve_tester_model(
   const named = typeof value === 'string' ? value.trim() : value;
   if (!tester) {
     if (named === undefined || named === null || named === '') return null;
-    throw config_error('--tester-model (tester_model) applies only with --tester on or --verify always');
+    throw config_error('--tester-model (tester_model) applies only with --verify always');
   }
   if (named !== undefined && named !== null && named !== '') {
     if (typeof named !== 'string') {
@@ -746,35 +750,23 @@ export function refuse_uncontained_verifier(critic_provider: CriticProvider, gua
   );
 }
 
-/** Refuse a tester that can't do its job, or can't be contained, before any
- * spend (P1). It needs a check to go red (D18), a test or fixture gate pattern
- * to write under, and, on any provider but `claude_cli`, the containment a
- * builder needs, since the check runs what it writes (D14). Under acp, where
- * a person approves each edit, a local tester isn't refused here. */
+/** Refuse a red-first tester that can't do its job, or can't be contained,
+ * before any spend (P1). It needs a test or fixture gate pattern to write
+ * under, and, on any provider but `claude_cli`, the containment a builder
+ * needs, since the harness runs what it writes (D14). A red-first test
+ * carries its own command, which the harness runs (D12
+ * (tests-carry-commands)), so it needs no check to go red. */
 function refuse_unready_tester(
-  check_resolved: CheckRunnerKind,
   gate_paths: ReadonlyArray<string>,
   critic_provider: CriticProvider,
   guarded: boolean,
-  red_first = false,
 ): void {
-  // A red-first test carries its own command, which the harness runs (D12
-  // (tests-carry-commands)), so it needs no check to go red.
-  if (!red_first && check_resolved === 'none') {
-    throw config_error(
-      '--tester on needs a check for its test to fail: set --check to a command, or to auto ' +
-        'in a workspace with checkride, rather than none',
-    );
-  }
   if (writable_gate_patterns(gate_paths).length === 0) {
-    throw config_error(
-      `${red_first ? '--verify always' : '--tester on'} needs a test or fixture gate pattern ` +
-        'to write under; gate_paths names none',
-    );
+    throw config_error('--verify always needs a test or fixture gate pattern to write under; gate_paths names none');
   }
   if (critic_provider !== 'claude_cli' && !guarded) {
     throw config_error(
-      `a tester on '${critic_provider}' writes tests the ${red_first ? 'harness' : 'check'} then runs, so it is contained as a ` +
+      `a tester on '${critic_provider}' writes tests the harness then runs, so it is contained as a ` +
         `builder is: launch volley inside its sandbox container (VOLLEY_CONTAINED=1), or pass ` +
         `--allow-unsandboxed-builder (VOLLEY_ALLOW_UNSANDBOXED_BUILDER=1). A claude_cli builder ` +
         `stays on the host, so with one, the opt-out is the only way.`,
@@ -782,60 +774,8 @@ function refuse_unready_tester(
   }
 }
 
-const PREFILTER_FLAG = '--critic-prefilter (critic_prefilter)';
-
-/** `--critic-prefilter` (`critic_prefilter`): a model on the critic's
- * provider, or `model@effort`. Unset, null or `off`, in any case, is no
- * prefilter. Its effort is its own, never the critic's, and none passes no
- * effort. A bare
- * effort (`high`, `none`, or one in another case) is refused rather than read
- * as a model of that name, which would fail only at the first green check,
- * after a build had spent (P1). */
-function resolve_critic_prefilter(value: unknown): PrefilterSeat | null {
-  if (value === undefined || value === null) return null;
-  if (typeof value !== 'string') {
-    throw config_error(`${PREFILTER_FLAG} takes a model or model@effort; got a ${typeof value}`);
-  }
-  const text = value.trim();
-  // `off` reads in any case, as an effort word does, so `Off` never becomes a
-  // model that fails only after a build has spent (P1).
-  if (text.toLowerCase() === 'off') return null;
-  const at = text.lastIndexOf('@');
-  const model = (at === -1 ? text : text.slice(0, at)).trim();
-  if (model.toLowerCase() === 'off') {
-    throw config_error(
-      `${PREFILTER_FLAG} ${text}: off takes no effort. Write off, or leave it unset, for no ` +
-        "prefilter, or give a model on the critic's provider",
-    );
-  }
-  if (model.length === 0) {
-    throw config_error(
-      `${PREFILTER_FLAG} names no model${at === -1 ? '' : ` before the @ in ${text}`}: ` +
-        "give a model on the critic's provider, or model@effort",
-    );
-  }
-  if (at === -1) {
-    const folded = model.toLowerCase();
-    if (folded === 'none' || (EFFORT_RUNGS as ReadonlyArray<string>).includes(folded)) {
-      throw config_error(
-        `${PREFILTER_FLAG} ${text} is an effort, not a model: write model@effort, with a model on ` +
-          `the critic's provider and an effort of ${EFFORT_RUNGS.join(', ')}`,
-      );
-    }
-    return { model, effort: null };
-  }
-  const effort = text.slice(at + 1).trim();
-  if (!(EFFORT_RUNGS as ReadonlyArray<string>).includes(effort)) {
-    const why = effort === 'none' ? '; leave the @ off to pass no effort' : '';
-    throw config_error(
-      `${PREFILTER_FLAG} ${text}: the effort after the @ takes ${EFFORT_RUNGS.join(', ')}; got: ${effort}${why}`,
-    );
-  }
-  return { model, effort: effort as EffortRung };
-}
-
-/** `--lean-seats`: on only where it changes a call. The read-mostly seats
- * (critic, tester, prefilter) all run on the critic's provider, and only a
+/** `--lean-seats`: on only where it changes a call. The read-mostly seat,
+ * the critic, runs on the critic's provider, and only a
  * `claude_cli` seat has the smaller session, so on any other provider the flag
  * would change nothing, and a run recorded as lean would be one that wasn't:
  * refused before any spend (P1). */
@@ -846,8 +786,8 @@ function resolve_lean_seats(value: unknown, critic_provider: CriticProvider): bo
   }
   if (critic_provider !== 'claude_cli') {
     throw config_error(
-      `--lean-seats (lean_seats) changes only claude_cli seats, and the critic, whose provider ` +
-        `the tester and the prefilter share, is on '${critic_provider}': drop --lean-seats, or ` +
+      `--lean-seats (lean_seats) changes only claude_cli seats, and the critic is on ` +
+        `'${critic_provider}': drop --lean-seats, or ` +
         `run the critic on claude_cli (--critic-provider claude_cli)`,
     );
   }
@@ -1016,6 +956,7 @@ export function resolve_config(
   // its seat keeps the defaults. `critique` below means "no builder" for both.
   const verify = options.mode === 'verify';
   const critique = options.mode === 'critique' || verify;
+  refuse_retired_seats(raw, critique ? {} : env);
   if (critique) refuse_builder_settings(raw, verify ? 'verify' : 'critique');
   const builder_env = critique ? {} : env;
 
@@ -1214,29 +1155,18 @@ export function resolve_config(
 
   const check = raw.check ?? DEFAULT_CHECK;
   const check_resolved = resolve_check_runner(check, workspace);
-  const tester = resolve_tester(raw.tester, builder_env);
-  // A critique or a verify refused it above, with the builder's settings.
-  if (tester && full_run) {
-    throw config_error(
-      "--tester on can't be set with --verify always: the full run has a tester of its own, which " +
-        'writes a test per contract item. Drop --tester',
-    );
-  }
-  if (tester || full_run) {
+  if (full_run) {
     refuse_unready_tester(
-      check_resolved,
       gate_paths,
       critic_provider,
-      // Under acp a person approves each of today's tester's edits. A
-      // red-first tester writes in a copy and the harness runs its tests,
+      // A red-first tester writes in a copy and the harness runs its tests,
       // with no one asked, so only containment or the opt-out holds it.
-      (!full_run && options.uncontained_builder === 'ask') || !unguarded_builder(raw, builder_env),
-      full_run,
+      !unguarded_builder(raw, builder_env),
     );
   }
   const lean_seats = resolve_lean_seats(raw.lean_seats, critic_provider);
   const critic_model = (full_run ? raw.verify_model : undefined) ?? raw.critic_model ?? DEFAULT_CRITIC_MODEL;
-  const tester_model = resolve_tester_model(tester || full_run, raw.tester_model, builder_env, critic_model);
+  const tester_model = resolve_tester_model(full_run, raw.tester_model, builder_env, critic_model);
   // `volley verify` and the full run seat a contract writer and a verifier.
   const verifies = verify || full_run;
   const contract_model = resolve_contract_model(raw.contract_model, verifies);
@@ -1248,15 +1178,7 @@ export function resolve_config(
   if (verifies) {
     refuse_uncontained_verifier(critic_provider, !unguarded_builder({ allow_unsandboxed_builder }, env));
   }
-  // A critique refused it above, with the builder's settings.
-  const critic_prefilter = resolve_critic_prefilter(raw.critic_prefilter);
-  if (full_run && critic_prefilter !== null) {
-    throw config_error(
-      "--critic-prefilter can't be set with --verify always: a prefilter judges before a critic, and the " +
-        'full run has none. Drop --critic-prefilter',
-    );
-  }
-  if (!critic_seated) refuse_misfit_critic_none(critique, check_resolved, tester, critic_prefilter);
+  if (!critic_seated) refuse_misfit_critic_none(critique, check_resolved);
 
   const sandbox_image = resolve_sandbox_image(raw, builder_env);
   const state_dir =
@@ -1305,7 +1227,6 @@ export function resolve_config(
     critic_provider,
     critic_url,
     critic_effort,
-    tester,
     tester_model,
     ...(full_run ? { verify: 'always' as const } : {}),
     ...(hidden_share !== undefined ? { hidden_share } : {}),
@@ -1313,7 +1234,6 @@ export function resolve_config(
     ...(verifier_model !== undefined ? { verifier_model } : {}),
     ...(review_model !== undefined ? { review_model } : {}),
     ...(verifier_allow_hosts !== undefined ? { verifier_allow_hosts } : {}),
-    critic_prefilter,
     lean_seats,
     holdout,
     builder_permission_mode,

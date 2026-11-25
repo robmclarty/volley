@@ -13,6 +13,8 @@ import { ACP_MAX_ITERATIONS, acp_base_config, acp_serve_config } from './acp.js'
 import {
   DEFAULT_CHECK,
   DEFAULT_SANDBOX_IMAGE,
+  PREFILTER_RETIRED,
+  TESTER_RETIRED,
   builder_rungs,
   ignores_effort,
   ladder_rung_text,
@@ -50,7 +52,6 @@ import type {
   EffortRung,
   ResolvedConfig,
   RunResult,
-  TesterSetting,
   VerifySetting,
   VolleyConfig,
 } from './types.js';
@@ -402,8 +403,12 @@ export function load_contract_file(path: string): Contract {
 }
 
 /** The flags a command was given, over its config file's values: each flag
- * as `VolleyConfig` names it, a comma-separated list split into its items. */
+ * as `VolleyConfig` names it, a comma-separated list split into its items.
+ * The retired `--tester` and `--critic-prefilter` are refused whatever value
+ * they are given, naming what replaced each (D22 (retire-tester-prefilter)). */
 export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
+  if (flags.tester !== undefined) throw config_error(TESTER_RETIRED);
+  if (flags.criticPrefilter !== undefined) throw config_error(PREFILTER_RETIRED);
   return {
     ...base,
     ...(flags.prompt !== undefined ? { prompt: flags.prompt } : {}),
@@ -438,7 +443,6 @@ export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
       : {}),
     ...(flags.criticUrl !== undefined ? { critic_url: flags.criticUrl } : {}),
     ...(flags.criticEffort !== undefined ? { critic_effort: flags.criticEffort as EffortRung } : {}),
-    ...(flags.tester !== undefined ? { tester: String(flags.tester) as TesterSetting } : {}),
     ...(flags.testerModel !== undefined ? { tester_model: String(flags.testerModel) } : {}),
     ...(flags.verify !== undefined ? { verify: String(flags.verify) as VerifySetting } : {}),
     ...(flags.verifyProvider !== undefined ? { verify_provider: flags.verifyProvider as CriticProvider } : {}),
@@ -451,7 +455,6 @@ export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
     ...(flags.verifierAllowHost !== undefined
       ? { verifier_allow_hosts: [flags.verifierAllowHost].flat().flatMap((value) => parse_glob_list(String(value))) }
       : {}),
-    ...(flags.criticPrefilter !== undefined ? { critic_prefilter: String(flags.criticPrefilter) } : {}),
     ...(flags.leanSeats === true ? { lean_seats: true } : {}),
     ...(flags.holdout !== undefined ? { holdout: String(flags.holdout) } : {}),
     ...(flags.builderPermissionMode !== undefined
@@ -593,8 +596,8 @@ async function main(argv: string[]): Promise<number> {
   with_seat_options(run_command)
     .option('--builder-permission-mode <mode>', 'acceptEdits | bypassPermissions')
     .option('--critic <critic>', 'reviewer | optimizer | researcher | path to prompt file | none (no critic: the check alone gates the run, and a green one ends it)')
-    .option('--tester <on|off>', "Before the first build, a tester on the critic's seat writes a failing test from the criteria under the test and fixture gate paths; needs a check (default: off)")
-    .option('--tester-model <model>', "The tester's model, with --tester on or --verify always (default: --verify-model)")
+    .option('--tester <on|off>', 'Retired: refused. --verify always writes a failing test for each contract item instead')
+    .option('--tester-model <model>', "The full run's tester's model, with --verify always (default: --verify-model)")
     .option('--verify <mode>', 'always: the full run, where a contract seat, red-first tests and a verifier with a shell judge each build, the harness tallies the verdict, and no critic runs; never: the run without them; auto is not available yet (default: never)')
     .option('--verify-provider <name>', "With --verify always, the contract, tester and verifier seats' provider (default: --critic-provider's)")
     .option('--verify-url <url>', "With --verify always, those seats' server URL (default: --critic-url's)")
@@ -604,8 +607,8 @@ async function main(argv: string[]): Promise<number> {
     .option('--review-model <model>', "With --verify always, the review seat's model (default: --verify-model)")
     .option('--verifier-allow-host <host>', "With --verify always, a LAN host (a private or link-local IP, or a .local name) a claude_cli verifier's shell may reach, beside the run's seat URLs; repeat it or separate with commas (default: none)")
     .option('--hidden-share <share>', "With --verify always, the share of the accepted tests, 0 to 1, kept out of the workspace and run only after a green gate, rounded down with one hidden once three are accepted (default: a third)")
-    .option('--critic-prefilter <model[@effort]>', "After a green check, a cheap read-only seat on the critic's provider judges first: its rejection goes to the next build without calling the critic, and its approval hands the work to the critic, which decides (default: off)")
-    .option('--lean-seats', 'Run the read-mostly seats (critic, tester, prefilter) in a smaller Claude Code session, claude_cli only (default: off)')
+    .option('--critic-prefilter <model[@effort]>', 'Retired: refused. --verify always has a verifier run the build and the harness re-run its claims instead')
+    .option('--lean-seats', 'Run the read-mostly seats (the critic, and the contract, tester and review seats of --verify always) in a smaller Claude Code session, claude_cli only (default: off)')
     .option('--max-iterations <n>', 'Iteration cap (default: 10). With --verify always, the rounds from the seed (default: 3); under --worktree a run that uses them all, or sees the same failure twice running, restarts once from the seed with a fresh builder for as many again')
     .option('--max-cost-usd <usd>', 'Hard USD ceiling, enforced in the loop guard')
     .option('--git', 'Auto-commit after each phase (workspace must be a git repo)')
@@ -927,8 +930,7 @@ async function main(argv: string[]): Promise<number> {
   const acp_command = cli.command('acp', 'Serve volley to an editor as an ACP agent over stdio');
   with_seat_options(acp_command, true)
     .option('--critic <critic>', 'reviewer | optimizer | researcher | path to prompt file')
-    .option('--tester <on|off>', "Before the first build, a tester on the critic's seat writes a failing test, each write asking as the builder's do; needs a check, and refuses a claude_cli critic (default: off)")
-    .option('--tester-model <model>', "The tester's model, with --tester on (default: the critic's)")
+    .option('--tester <on|off>', 'Retired: refused. --verify always writes a failing test for each contract item instead')
     .option('--check <check>', `auto | none | shell command (default: ${DEFAULT_CHECK})`)
     .option('--max-iterations <n>', `Iteration cap per prompt (default: ${String(ACP_MAX_ITERATIONS)})`)
     .option('--max-cost-usd <usd>', 'Hard USD ceiling per prompt, enforced in the loop guard')

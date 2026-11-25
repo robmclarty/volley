@@ -23,7 +23,9 @@ import {
   expand_at_file,
   ladder_rung_text,
   load_config_file,
+  PREFILTER_RETIRED,
   resolve_config,
+  TESTER_RETIRED,
   refuse_uncontained_verifier,
   resolve_contract_model,
   resolve_verifier_allow_hosts,
@@ -1610,158 +1612,52 @@ describe('resolve_config: the verifier', () => {
   });
 });
 
-describe('resolve_config: the tester', () => {
-  /** A run with a check for the tester's test to fail. */
-  function checked(workspace: string) {
-    return { ...base(workspace), check: 'node --test' };
-  }
-
-  it('is off by default, with no model', () => {
+describe('resolve_config: the retired tester (D22 (retire-tester-prefilter))', () => {
+  it('refuses --tester on, by flag, config file or VOLLEY_TESTER, naming the full run that replaced it', async () => {
     const { workspace, cleanup } = temp_workspace();
     try {
-      const config = resolve_config(base(workspace), { env: {} });
-      expect(config.tester).toBe(false);
-      expect(config.tester_model).toBeNull();
-    } finally {
-      cleanup();
-    }
-  });
-
-  it("takes the critic's model, unless --tester-model or VOLLEY_TESTER_MODEL names one", () => {
-    const { workspace, cleanup } = temp_workspace();
-    try {
-      const on = merge_flags(checked(workspace), { tester: 'on', criticModel: 'sonnet' });
-      expect(resolve_config(on, { env: {} })).toMatchObject({ tester: true, tester_model: 'sonnet' });
-      expect(resolve_config(on, { env: { VOLLEY_TESTER_MODEL: 'haiku' } }).tester_model).toBe('haiku');
-      const named = merge_flags(on, { testerModel: 'opus' });
-      expect(resolve_config(named, { env: { VOLLEY_TESTER_MODEL: 'haiku' } }).tester_model).toBe('opus');
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('reads VOLLEY_TESTER and a config file, the flag winning, and refuses anything but on or off', async () => {
-    const { workspace, cleanup } = temp_workspace();
-    try {
-      expect(resolve_config(checked(workspace), { env: { VOLLEY_TESTER: 'on' } }).tester).toBe(true);
-      expect(resolve_config(checked(workspace), { env: { VOLLEY_TESTER: '' } }).tester).toBe(false);
-      const off = merge_flags(checked(workspace), { tester: 'off' });
-      expect(resolve_config(off, { env: { VOLLEY_TESTER: 'on' } }).tester).toBe(false);
-      expect(() =>
-        resolve_config(merge_flags(checked(workspace), { tester: 'yes' }), { env: {} }),
-      ).toThrow('--tester (tester) / VOLLEY_TESTER takes on or off; got: "yes"');
-
+      expect(TESTER_RETIRED).toContain('--verify always');
+      // The flag is refused whatever it is given, off included.
+      for (const value of ['on', 'off']) {
+        expect(() => merge_flags(base(workspace), { tester: value })).toThrow(TESTER_RETIRED);
+      }
+      expect(() => resolve_config({ ...base(workspace), tester: 'on' }, { env: {} })).toThrow(TESTER_RETIRED);
+      expect(() => resolve_config(base(workspace), { env: { VOLLEY_TESTER: 'on' } })).toThrow(TESTER_RETIRED);
       const path = join(workspace, 'volley.config.ts');
-      writeFileSync(
-        path,
-        `export default { prompt: 'p', workspace: '.', criteria: 'c', check: 'node --test', tester: 'on' };\n`,
+      writeFileSync(path, `export default { prompt: 'p', workspace: '.', criteria: 'c', tester: 'on' };\n`);
+      const loaded = await load_config_file(path);
+      expect(() => resolve_config(loaded, { cwd: workspace, env: {} })).toThrow(TESTER_RETIRED);
+      // So is a full run beside it: the full run has its own tester.
+      expect(() => resolve_config({ ...base(workspace), tester: 'on', verify: 'always' }, { env: {} })).toThrow(
+        TESTER_RETIRED,
       );
-      expect(resolve_config(await load_config_file(path), { cwd: workspace, env: {} }).tester).toBe(true);
     } finally {
       cleanup();
     }
   });
 
-  it('refuses --tester-model with the tester off, but leaves VOLLEY_TESTER_MODEL unread', () => {
+  it("reads the off an older run's config recorded, and VOLLEY_TESTER off or empty, as nothing", () => {
     const { workspace, cleanup } = temp_workspace();
     try {
-      expect(() =>
-        resolve_config(merge_flags(checked(workspace), { testerModel: 'opus' }), { env: {} }),
-      ).toThrow('--tester-model (tester_model) applies only with --tester on');
-      expect(
-        resolve_config(checked(workspace), { env: { VOLLEY_TESTER_MODEL: 'opus' } }).tester_model,
-      ).toBeNull();
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('refuses the tester with no check, naming --check, whether none or an auto that finds nothing', () => {
-    const { workspace, cleanup } = temp_workspace();
-    try {
-      for (const check of ['none', 'auto']) {
-        expect(() =>
-          resolve_config({ ...base(workspace), check, tester: 'on' }, { env: {} }),
-        ).toThrow('--tester on needs a check for its test to fail: set --check');
+      for (const tester of ['off', false] as const) {
+        const config = resolve_config({ ...base(workspace), tester: tester as never }, { env: {} });
+        expect(config).not.toHaveProperty('tester');
       }
-      writeFileSync(join(workspace, 'checkride.config.json'), '{}\n');
-      expect(resolve_config({ ...base(workspace), check: 'auto', tester: 'on' }, { env: {} }).tester).toBe(true);
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('refuses the tester when no gate pattern names a test or fixture path', () => {
-    const { workspace, cleanup } = temp_workspace();
-    try {
-      expect(() =>
-        resolve_config(
-          { ...checked(workspace), tester: 'on', gate_paths: ['**/package.json'] },
-          { env: {} },
-        ),
-      ).toThrow('--tester on needs a test or fixture gate pattern to write under');
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('refuses a local tester uncontained and not opted out, a claude_cli builder included', () => {
-    const { workspace, cleanup } = temp_workspace();
-    try {
-      for (const critic_provider of ['ollama', 'lmstudio'] as const) {
-        const raw = { ...checked(workspace), tester: 'on' as const, critic_provider, critic_model: 'qwen3:8b' };
-        expect(() => resolve_config(raw, { env: {} })).toThrow(
-          `a tester on '${critic_provider}' writes tests the check then runs, so it is contained as a builder is`,
-        );
-        // The opt-out is the only way beside a claude_cli builder, which stays on the host.
-        expect(resolve_config({ ...raw, allow_unsandboxed_builder: true }, { env: {} }).tester).toBe(true);
-        expect(
-          resolve_config(raw, { env: { VOLLEY_ALLOW_UNSANDBOXED_BUILDER: '1' } }).tester,
-        ).toBe(true);
-        // Under acp a person approves each of its edits instead.
-        expect(resolve_config(raw, { env: {}, uncontained_builder: 'ask' }).tester).toBe(true);
+      for (const value of ['off', '']) {
+        expect(() => resolve_config(base(workspace), { env: { VOLLEY_TESTER: value } })).not.toThrow();
       }
-      // Contained, with a local builder too, it runs.
-      const contained = {
-        ...checked(workspace),
-        tester: 'on' as const,
-        builder_provider: 'ollama' as const,
-        critic_provider: 'ollama' as const,
-      };
-      expect(resolve_config(contained, { env: { VOLLEY_CONTAINED: '1' } }).tester).toBe(true);
-      // A claude_cli tester runs under its own permission list, on the host.
-      expect(resolve_config({ ...checked(workspace), tester: 'on' }, { env: {} }).tester).toBe(true);
     } finally {
       cleanup();
     }
   });
 
-  it('keeps the tester and its model across a resume, and a run without one stays without', () => {
+  it('refuses --tester-model with no full run, but leaves VOLLEY_TESTER_MODEL unread', () => {
     const { workspace, cleanup } = temp_workspace();
     try {
-      const run_id = 'tester-run';
-      const config = resolve_config(
-        merge_flags(checked(workspace), { tester: 'on', testerModel: 'haiku' }),
-        { run_id, state_dir: null, env: {} },
+      expect(() => resolve_config(merge_flags(base(workspace), { testerModel: 'opus' }), { env: {} })).toThrow(
+        '--tester-model (tester_model) applies only with --verify always',
       );
-      initialize_run_state(config);
-      write_resolved_config(config);
-      const restored = resolve_config(load_resume_state(workspace, run_id).raw_config, {
-        run_id,
-        state_dir: null,
-        env: {},
-      });
-      expect(restored).toMatchObject({ tester: true, tester_model: 'haiku' });
-
-      const plain = resolve_config(checked(workspace), { run_id: 'plain-run', state_dir: null, env: {} });
-      initialize_run_state(plain);
-      write_resolved_config(plain);
-      const resumed = resolve_config(load_resume_state(workspace, 'plain-run').raw_config, {
-        run_id: 'plain-run',
-        state_dir: null,
-        env: { VOLLEY_TESTER: 'on' },
-      });
-      expect(resumed.tester).toBe(false);
+      expect(resolve_config(base(workspace), { env: { VOLLEY_TESTER_MODEL: 'opus' } }).tester_model).toBeNull();
     } finally {
       cleanup();
     }
@@ -1871,9 +1767,7 @@ describe('resolve_config: a critique', () => {
         [{ builder_trim_history: 32768 }, '--builder-trim-history (builder_trim_history)'],
         [{ effort_ladder: ['low'] }, '--effort-ladder (effort_ladder)'],
         [{ ladder: ['haiku@high'] }, '--ladder (ladder)'],
-        [{ tester: 'on' }, '--tester (tester)'],
         [{ tester_model: 'haiku' }, '--tester-model (tester_model)'],
-        [{ critic_prefilter: 'haiku' }, '--critic-prefilter (critic_prefilter)'],
         [{ holdout: 'node holdout.mjs' }, '--holdout (holdout)'],
         [{ builder_permission_mode: 'acceptEdits' }, '--builder-permission-mode (builder_permission_mode)'],
         [{ allow_unsandboxed_builder: true }, '--allow-unsandboxed-builder (allow_unsandboxed_builder)'],
@@ -1920,59 +1814,26 @@ describe('resolve_config: a critique', () => {
   });
 });
 
-describe('resolve_config: the critic prefilter', () => {
-  it('is off unset, null or off, so every call is today\'s', () => {
+describe('resolve_config: the retired critic prefilter (D22 (retire-tester-prefilter))', () => {
+  it('refuses --critic-prefilter, by flag or config, naming the full run that replaced it', () => {
     const { workspace, cleanup } = temp_workspace();
     try {
-      expect(resolve_config(base(workspace), { env: {} }).critic_prefilter).toBeNull();
-      for (const off of ['off', 'Off', ' OFF ']) {
-        expect(resolve_config({ ...base(workspace), critic_prefilter: off }, { env: {} }).critic_prefilter).toBeNull();
+      expect(PREFILTER_RETIRED).toContain('--verify always');
+      for (const value of ['haiku', 'off']) {
+        expect(() => merge_flags(base(workspace), { criticPrefilter: value })).toThrow(PREFILTER_RETIRED);
       }
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('takes a model, or model@effort, on the critic\'s provider', () => {
-    const { workspace, cleanup } = temp_workspace();
-    try {
-      const resolved = (critic_prefilter: string) =>
-        resolve_config({ ...base(workspace), critic_prefilter }, { env: {} }).critic_prefilter;
-      expect(resolved('haiku')).toEqual({ model: 'haiku', effort: null });
-      expect(resolved(' haiku@low ')).toEqual({ model: 'haiku', effort: 'low' });
-      // A model id with an @ in it keeps it: only the last @ splits.
-      expect(resolved('org@host/model@max')).toEqual({ model: 'org@host/model', effort: 'max' });
-      // Its effort is its own: a ladder's default critic effort doesn't reach it.
-      const laddered = resolve_config(
-        { ...base(workspace), critic_prefilter: 'haiku', effort_ladder: ['low', 'high'] },
-        { env: {} },
-      );
-      expect(laddered.critic_effort).toBe('high');
-      expect(laddered.critic_prefilter).toEqual({ model: 'haiku', effort: null });
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('refuses a value that names no model, or no known effort, before any spend', () => {
-    const { workspace, cleanup } = temp_workspace();
-    try {
-      const refused: ReadonlyArray<readonly [unknown, string]> = [
-        ['', '--critic-prefilter (critic_prefilter) names no model'],
-        ['@low', '--critic-prefilter (critic_prefilter) names no model before the @ in @low'],
-        ['high', '--critic-prefilter (critic_prefilter) high is an effort, not a model: write model@effort'],
-        ['None', '--critic-prefilter (critic_prefilter) None is an effort, not a model'],
-        ['haiku@fast', 'the effort after the @ takes low, medium, high, xhigh, max; got: fast'],
-        ['haiku@none', 'got: none; leave the @ off to pass no effort'],
-        ['off@low', '--critic-prefilter (critic_prefilter) off@low: off takes no effort'],
-        ['Off@high', '--critic-prefilter (critic_prefilter) Off@high: off takes no effort'],
-        [3, '--critic-prefilter (critic_prefilter) takes a model or model@effort; got a number'],
-      ];
-      for (const [critic_prefilter, message] of refused) {
+      for (const value of ['haiku', 'haiku@low']) {
+        expect(() => resolve_config({ ...base(workspace), critic_prefilter: value }, { env: {} })).toThrow(
+          PREFILTER_RETIRED,
+        );
         expect(() =>
-          resolve_config({ ...base(workspace), critic_prefilter } as VolleyConfig, { env: {} }),
-        ).toThrow(message);
+          resolve_config({ ...base(workspace), critic_prefilter: value }, { env: {}, mode: 'critique' }),
+        ).toThrow(PREFILTER_RETIRED);
       }
+      // Off, as a config may say, is no prefilter, and nothing to refuse.
+      expect(resolve_config({ ...base(workspace), critic_prefilter: 'off' }, { env: {} })).not.toHaveProperty(
+        'critic_prefilter',
+      );
     } finally {
       cleanup();
     }
@@ -2014,9 +1875,8 @@ describe('resolve_config: lean seats', () => {
             { env: { OPENROUTER_API_KEY: 'sk-or-test' } },
           ),
         ).toThrow(
-          `--lean-seats (lean_seats) changes only claude_cli seats, and the critic, whose provider ` +
-            `the tester and the prefilter share, is on '${critic_provider}': drop --lean-seats, or ` +
-            `run the critic on claude_cli (--critic-provider claude_cli)`,
+          `--lean-seats (lean_seats) changes only claude_cli seats, and the critic is on ` +
+            `'${critic_provider}': drop --lean-seats, or run the critic on claude_cli (--critic-provider claude_cli)`,
         );
       }
     } finally {
@@ -2035,7 +1895,7 @@ describe('resolve_config: lean seats', () => {
           { ...base(workspace), lean_seats: true, critic_provider: 'ollama', critic_model: 'qwen3:8b' },
           critique,
         ),
-      ).toThrow("--lean-seats (lean_seats) changes only claude_cli seats, and the critic, whose provider ");
+      ).toThrow('--lean-seats (lean_seats) changes only claude_cli seats, and the critic is on ');
     } finally {
       cleanup();
     }
@@ -2072,36 +1932,24 @@ describe('resolve_config: lean seats', () => {
     }
   });
 
-  it('keeps a lean run with a prefilter both lean and prefiltered across a resume', () => {
+  it("refuses to resume an older run whose config recorded a prefilter, or the tester on, as the retired flags are", () => {
     const { workspace, cleanup } = temp_workspace();
     try {
-      const both = resolve_config(
-        { ...base(workspace), lean_seats: true, critic_prefilter: 'haiku@low' },
-        { run_id: 'both-run', state_dir: null, env: {} },
-      );
-      initialize_run_state(both);
-      write_resolved_config(both);
-      const restored = resolve_config(load_resume_state(workspace, 'both-run').raw_config, {
-        run_id: 'both-run',
-        state_dir: null,
-        env: {},
-      });
-      expect(restored.lean_seats).toBe(true);
-      expect(restored.critic_prefilter).toEqual({ model: 'haiku', effort: 'low' });
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('still refuses a prefilter to a lean critique, before any spend', () => {
-    const { workspace, cleanup } = temp_workspace();
-    try {
-      expect(() =>
-        resolve_config(
-          { ...base(workspace), lean_seats: true, critic_prefilter: 'haiku' },
-          { mode: 'critique', env: {} },
-        ),
-      ).toThrow('volley critique refuses --critic-prefilter (critic_prefilter)');
+      const cases: Array<[string, Record<string, unknown>, string]> = [
+        ['prefilter-run', { lean_seats: true, critic_prefilter: { model: 'haiku', effort: 'low' } }, PREFILTER_RETIRED],
+        ['tester-run', { tester: true }, TESTER_RETIRED],
+      ];
+      for (const [run_id, recorded, refusal] of cases) {
+        const original = resolve_config({ ...base(workspace), lean_seats: true }, { run_id, state_dir: null, env: {} });
+        initialize_run_state(original);
+        write_resolved_config(original);
+        const config_path = join(workspace, '.volley', 'config.json');
+        const record = JSON.parse(readFileSync(config_path, 'utf8')) as Record<string, unknown>;
+        writeFileSync(config_path, `${JSON.stringify({ ...record, ...recorded }, null, 2)}\n`);
+        // An older volley's config carries no signature, so it resumes only trusted.
+        const resume = load_resume_state(workspace, run_id, null, { trust_config: true });
+        expect(() => resolve_config(resume.raw_config, { run_id, state_dir: null, env: {} })).toThrow(refusal);
+      }
     } finally {
       cleanup();
     }

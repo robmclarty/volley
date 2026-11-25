@@ -16,7 +16,7 @@ export const GLYPH_PHASE_FAIL = '✗';
 
 export const VERBOSE_TRUNCATE_CHARS = 4000;
 
-export type Role = 'builder' | 'critic' | 'tester' | 'prefilter' | 'check' | 'contract' | 'verifier' | 'review';
+export type Role = 'builder' | 'critic' | 'tester' | 'check' | 'contract' | 'verifier' | 'review';
 
 export function colors_enabled(
   env: Record<string, string | undefined> = process.env,
@@ -34,7 +34,6 @@ export function paint(role: Role | 'cost' | 'error', text: string, color: boolea
     case 'builder':
       return pc.cyan(text);
     case 'critic':
-    case 'prefilter':
     case 'verifier':
     case 'review':
       return pc.yellow(text);

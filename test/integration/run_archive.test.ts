@@ -9,20 +9,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Tool } from 'fascicle';
-import { archive_tester_files, TESTER_CAP_BYTES, TESTER_TRUNCATED_FILE } from '../../src/iteration.js';
 import { run_volley } from '../../src/orchestrator.js';
 import type { ResolvedConfig } from '../../src/types.js';
 import { worktree_branch } from '../../src/worktree.js';
 import { silent_renderer, temp_git_workspace, temp_workspace, test_config } from '../helpers/harness.js';
 import { approve_reply, mock_engine, reject_reply } from '../helpers/mock_engine.js';
-import type { MockCall, MockReply } from '../helpers/mock_engine.js';
 
 const VAR = 'pnpm_config_verify_deps_before_run';
 const tool_ctx = { abort: new AbortController().signal, tool_call_id: 't', step_index: 0 } as const;
-
-function is_tester(call: MockCall): boolean {
-  return typeof call.opts.system === 'string' && call.opts.system.includes('You are the tester');
-}
 
 function write(root: string, path: string, content: string): void {
   mkdirSync(join(root, path, '..'), { recursive: true });
@@ -141,126 +135,6 @@ describe('the iteration archive keeps what was written', () => {
       expect(engine.calls.map((call) => call.role)).toEqual(['builder', 'critic']);
       // The only paths outside the state directory are the builder's own file.
       expect(git_out(workspace, ['status', '--porcelain', '--', ':!.volley'])).toBe('?? a.txt\n');
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('keeps a copy of each file the tester wrote in iteration 1, at its path in the build root', async () => {
-    const { workspace, cleanup } = temp_git_workspace();
-    try {
-      let round = 0;
-      const engine = mock_engine((call) => {
-        if (is_tester(call)) {
-          return {
-            content: 'wrote the test',
-            cost_usd: 0,
-            effect: () => {
-              write(workspace, 'test/ledger.test.txt', 'the books balance\n');
-              write(workspace, 'test/fixtures/ledger.csv', 'a,b\n');
-            },
-          } satisfies MockReply;
-        }
-        if (call.role === 'builder') {
-          round += 1;
-          return {
-            content: 'built',
-            cost_usd: 0,
-            // The build changes the tester's file afterwards; the copy is as the tester wrote it.
-            effect: () => {
-              write(workspace, 'src/ledger.txt', 'balanced\n');
-              write(workspace, 'test/ledger.test.txt', 'edited by the build\n');
-            },
-          };
-        }
-        return round === 1 ? reject_reply('again') : approve_reply();
-      });
-      const config = test_config({
-        workspace,
-        tester: true,
-        check: 'test -f test/ledger.test.txt && test -f src/ledger.txt',
-        check_resolved: 'command',
-      });
-
-      const result = await run(config, engine);
-
-      expect(result.status).toBe('success');
-      expect(readFileSync(iteration_file(workspace, 1, 'tester', 'test', 'ledger.test.txt.archived'), 'utf8')).toBe(
-        'the books balance\n',
-      );
-      expect(readFileSync(iteration_file(workspace, 1, 'tester', 'test', 'fixtures', 'ledger.csv.archived'), 'utf8')).toBe(
-        'a,b\n',
-      );
-      // Only iteration 1 has a tester.
-      expect(existsSync(iteration_file(workspace, 2, 'tester'))).toBe(false);
-      expect(existsSync(join(workspace, 'tester'))).toBe(false);
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('keeps the copies where a test runner scanning the build root cannot find them', async () => {
-    // The state directory is inside the workspace (the legacy `.volley/`): a
-    // runner that scans the tree must find the builder's tests and none of the
-    // archive's. Vitest's default discovery reads dot-directories.
-    const { workspace, cleanup } = temp_git_workspace();
-    try {
-      write(workspace, 'package.json', '{"type":"module"}\n');
-      git_out(workspace, ['add', '-A']);
-      git_out(workspace, ['commit', '-q', '-m', 'seed']);
-      const engine = mock_engine((call) => {
-        if (is_tester(call)) {
-          return {
-            content: 'wrote the test',
-            cost_usd: 0,
-            effect: () =>
-              write(
-                workspace,
-                'test/a.test.mjs',
-                "import { test, expect } from 'vitest';\nimport { f } from '../src/a.mjs';\ntest('f', () => expect(f()).toBe(1));\n",
-              ),
-          } satisfies MockReply;
-        }
-        if (call.role === 'builder') {
-          return { content: 'built', cost_usd: 0, effect: () => write(workspace, 'src/a.mjs', 'export const f = () => 1;\n') };
-        }
-        return approve_reply();
-      });
-      const vitest = join(process.cwd(), 'node_modules', '.bin', 'vitest');
-      const config = test_config({
-        workspace,
-        tester: true,
-        check: `${vitest} run --root . --reporter=dot`,
-        check_resolved: 'command',
-      });
-
-      const result = await run(config, engine);
-
-      expect(result.status).toBe('success');
-      expect(result.iterations_completed).toBe(1);
-      // The copy exists, and carries a name no test glob matches.
-      expect(existsSync(iteration_file(workspace, 1, 'tester', 'test', 'a.test.mjs.archived'))).toBe(true);
-      expect(existsSync(iteration_file(workspace, 1, 'tester', 'test', 'a.test.mjs'))).toBe(false);
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('caps what tester/ keeps, and says what the cap left out', () => {
-    const { workspace, cleanup } = temp_git_workspace();
-    try {
-      const config = test_config({ workspace, tester: true, check: 'none', check_resolved: 'none' });
-      write(workspace, 'test/small.test.txt', 'small\n');
-      write(workspace, 'test/big.csv', 'x'.repeat(TESTER_CAP_BYTES + 1));
-      write(workspace, 'test/after.test.txt', 'after\n');
-
-      const kept = archive_tester_files(config, 1, workspace, ['test/small.test.txt', 'test/big.csv', 'test/after.test.txt']);
-
-      expect(kept).toEqual(['test/small.test.txt', 'test/after.test.txt']);
-      expect(existsSync(iteration_file(workspace, 1, 'tester', 'test', 'big.csv.archived'))).toBe(false);
-      const marker = readFileSync(iteration_file(workspace, 1, 'tester', TESTER_TRUNCATED_FILE), 'utf8');
-      expect(marker).toContain(`${String(TESTER_CAP_BYTES)}-byte cap`);
-      expect(marker).toContain('test/big.csv');
     } finally {
       cleanup();
     }

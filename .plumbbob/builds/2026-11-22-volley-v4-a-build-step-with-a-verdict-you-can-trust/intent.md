@@ -295,7 +295,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/verdict.ts`, `src/types.ts`, `src/loop_state.ts`, `src/exit_codes.ts`, `src/protocol/runciter_run.ts`, `src/index.ts`, `README.md`, `test/unit/exit_codes.test.ts`, `test/unit/verdict.test.ts`, `test/integration/full_run.test.ts`
     - proof: `pnpm exec vitest run test/unit/exit_codes.test.ts test/unit/verdict.test.ts test/integration/full_run.test.ts` passes; the tally gives `satisfied`, `satisfied_unverified`, `not_converged` or `needs_person` (the same failure again after the restart per D41 (repeat-restarts), a flagged test, or two items that contradict), each exits with the code D31 (status-exit-codes) gives it, every old status keeps its code, and the README's table lists them
     - model: opus (the exit table under keyframes C6)
-33. [ ] feat(render): the verdict in the summary, `--json` and on stderr
+33. [x] feat(render): the verdict in the summary, `--json` and on stderr
     - seam: `src/summary.ts`, `src/render/format.ts`, `src/render/renderer.ts`, `src/types.ts`, `test/unit/summary.test.ts`, `test/unit/renderer.test.ts`
     - proof: `pnpm exec vitest run test/unit/summary.test.ts test/unit/renderer.test.ts` passes; the summary lists every item with its result, the command and what it showed, the items that could not be checked, the refuted findings, the ledger and the hidden tests passed of those run at the first green gate (D46 (first-green-hidden)), `--json` carries the same, and stderr ends on one line per item
     - model: sonnet (formatting from a settled shape)
