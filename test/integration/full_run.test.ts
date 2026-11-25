@@ -236,6 +236,13 @@ describe('the full run under --verify always', () => {
 
       expect(result.verify?.status).toBe('satisfied');
       expect(result.verify?.items.map((item) => item.status)).toEqual(['pass', 'pass', 'pass']);
+      // The verdict as --json carries it: each item's command, the refuted,
+      // the ledger and the hidden tests at the first green gate.
+      expect(result.verify?.items.every((item) => item.command !== null)).toBe(true);
+      expect(result.verify?.refuted).toEqual([]);
+      expect(result.ledger).toEqual([]);
+      expect(result.hidden_first_green).toMatchObject({ iteration: 1 });
+      expect(result.hidden_first_green?.passed).toBe(result.hidden_first_green?.total);
     } finally {
       f.cleanup();
     }

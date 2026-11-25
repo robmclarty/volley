@@ -23,6 +23,7 @@ import { EFFORT_RUNGS, ladder_rung_text } from './config.js';
 import { print_items } from './contract/index.js';
 import { EMPTY_USAGE } from './cost.js';
 import { shown } from './render/format.js';
+import { full_run_extras, verify_summary_of } from './summary.js';
 import { config_error } from './types.js';
 import type {
   AcceptedTest,
@@ -592,31 +593,30 @@ export function run_result_from_state(
     salvaged_branch: null,
     run_state_dir: run_state_dir(config),
     mode: config.mode,
-    ...(config.verify === 'always' ? full_run_result(state) : {}),
+    ...(config.verify === 'always' ? full_run_result(config, state) : {}),
   };
 }
 
-/** What a full run's summary adds: each new seat's spend, and the last
- * round's tally once a verifier has run, as `volley verify` reports its
- * own. */
-function full_run_result(state: LoopState): Pick<RunResult, 'contract_cost_usd' | 'verifier_cost_usd' | 'verify'> {
+/** What a full run's summary adds: each new seat's spend, its ledger, the
+ * hidden tests at its first green gate, and the last round's tally once a
+ * verifier has run, as `volley verify` reports its own. */
+function full_run_result(
+  config: ResolvedConfig,
+  state: LoopState,
+): Pick<RunResult, 'contract_cost_usd' | 'verifier_cost_usd' | 'verify' | 'ledger' | 'hidden_first_green'> {
   const last = state.verification;
   return {
     contract_cost_usd: state.contract_cost_usd,
     verifier_cost_usd: state.verifier_cost_usd,
+    ...full_run_extras(config),
     ...(last !== null && state.contract !== null
       ? {
-          verify: {
-            status: last.verdict.status,
-            contract_source: 'drafted' as const,
-            items: last.verdict.items,
-            counts: last.verdict.counts,
-            unverified: last.verdict.unverified,
-            reasons: last.verdict.reasons,
+          verify: verify_summary_of({
+            verification: last,
+            contract_source: 'drafted',
             contract_cost_usd: state.contract_cost_usd,
             verifier_cost_usd: state.verifier_cost_usd,
-            files: last.files,
-          },
+          }),
         }
       : {}),
   };

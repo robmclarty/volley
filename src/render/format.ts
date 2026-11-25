@@ -4,7 +4,7 @@
  */
 import pc from 'picocolors';
 import { ladder_rung_text } from '../config.js';
-import type { ClimbReason, LadderRung } from '../types.js';
+import type { ClimbReason, LadderRung, VerifyItem } from '../types.js';
 
 export const GLYPH_TOOL = '🔧';
 export const GLYPH_OK = '✅';
@@ -105,4 +105,29 @@ export function summarize_value(value: unknown, max = 120): string {
   }
   const flat = text.replace(/\s+/g, ' ');
   return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
+/** How much of what a command showed an item's stderr line keeps. */
+const ITEM_SAW_CHARS = 160;
+
+/** A seat's text on one line: its runs of whitespace as one space, cut at
+ * `max` with an ellipsis, and every character that could redraw or reorder
+ * the line escaped, since a verifier's command and what it saw are a seat's
+ * words. */
+export function one_line(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return escaped(flat.length > max ? `${flat.slice(0, max)}…` : flat);
+}
+
+/** One item of a verdict on one line, as stderr ends on them: its id and
+ * slug, its status, the command that showed it and what that showed,
+ * `S1 (empty-input): pass, \`node cli.js\` showed: []`. An item with no
+ * command says what the verifier saw, and one with no result says so. */
+export function format_item(item: VerifyItem): string {
+  const head = `${escaped(item.id)} (${escaped(item.slug)}): ${item.status === 'no_result' ? 'no result' : item.status}`;
+  const saw = item.saw === null ? null : one_line(item.saw, ITEM_SAW_CHARS);
+  if (item.command !== null) {
+    return `${head}, \`${one_line(item.command, ITEM_SAW_CHARS)}\` showed: ${saw ?? '(nothing)'}`;
+  }
+  return saw === null ? head : `${head}, ${saw}`;
 }

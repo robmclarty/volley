@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "3e94b5aaee39c0aca192c40205ba3c09a963b0b2cbe63c2e4b2a7efcd5598f25"
+    "sha256": "4bea8df52e0028658da5f1376ec9377a7aa36b9b3fec62a8745ca28e6a36cea5"
   },
   "contract_paths": [],
   "decisions": [
@@ -706,7 +706,7 @@
         "text": "`pnpm exec vitest run test/unit/exit_codes.test.ts test/unit/verdict.test.ts test/integration/full_run.test.ts` passes; the tally gives `satisfied`, `satisfied_unverified`, `not_converged` or `needs_person` (the same failure again after the restart per D41 (repeat-restarts), a flagged test, or two items that contradict), each exits with the code D31 (status-exit-codes) gives it, every old status keeps its code, and the README's table lists them"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-33",

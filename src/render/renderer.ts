@@ -16,8 +16,10 @@ import {
   GLYPH_TOOL,
   VERBOSE_TRUNCATE_CHARS,
   dim,
+  format_item,
   format_rung,
   format_usd,
+  one_line,
   paint,
   summarize_value,
   truncate,
@@ -216,15 +218,41 @@ export function create_renderer(options: RendererOptions): Renderer {
       line('');
       line(`run ${result.run_id}: ${result.status}`);
       const verify = result.verify;
+      // A full run (`--verify always`) carries its first-green hidden count,
+      // null or not; no other run does.
+      const full = result.mode === 'run' && result.hidden_first_green !== undefined;
+      if (full) line(`iterations: ${String(result.iterations_completed)}`);
       if (verify !== undefined) {
-        // A verify has no builder or critic: its seats are the contract's and
-        // the verifier's, and its verdict is the harness's tally.
+        // A verify has no builder or critic, and a full run no critic: the
+        // verdict is the harness's tally.
         const { counts } = verify;
         line(
           `verdict: ${verify.status} | items: ${String(counts.pass)} pass, ${String(counts.fail)} fail, ` +
             `${String(counts.cannot_verify + counts.no_result)} not verified | findings confirmed: ${String(counts.findings_confirmed)}`,
         );
         verify.reasons.forEach((reason) => line(`  ${reason}`));
+      } else if (!full) {
+        line(
+          `iterations: ${String(result.iterations_completed)} | verdict: ${result.final_verdict ?? 'n/a'}`,
+        );
+      } else {
+        line('verdict: none, no round reached the verifier');
+      }
+      if (full) {
+        const hidden = result.hidden_first_green ?? null;
+        line(
+          hidden === null
+            ? 'hidden tests at the first green gate: none ran'
+            : `hidden tests at the first green gate: ${String(hidden.passed)} of ${String(hidden.total)} passed (iteration ${String(hidden.iteration)})`,
+        );
+      }
+      (verify?.refuted ?? []).forEach((refuted) =>
+        line(`refuted: ${one_line(refuted.subject, 80)}, \`${one_line(refuted.command, 120)}\`: ${one_line(refuted.reason, 120)}`),
+      );
+      (result.ledger ?? []).forEach((entry) =>
+        line(`ledger: ${one_line(entry.slug, 80)} at ${one_line(entry.file, 120)}:${String(entry.line)}, ${one_line(entry.text, 120)}`),
+      );
+      if (result.mode === 'verify' && verify !== undefined) {
         line(
           paint(
             'cost',
@@ -233,10 +261,17 @@ export function create_renderer(options: RendererOptions): Renderer {
             color,
           ),
         );
-      } else {
+      } else if (full) {
         line(
-          `iterations: ${String(result.iterations_completed)} | verdict: ${result.final_verdict ?? 'n/a'}`,
+          paint(
+            'cost',
+            `${GLYPH_COST} total: ${format_usd(result.total_cost_usd)} (builder ${format_usd(result.builder_cost_usd)}, ` +
+              `contract ${format_usd(result.contract_cost_usd ?? 0)}, tester ${format_usd(result.tester_cost_usd)}, ` +
+              `verifier ${format_usd(result.verifier_cost_usd ?? 0)})`,
+            color,
+          ),
         );
+      } else {
         line(
           paint(
             'cost',
@@ -250,6 +285,8 @@ export function create_renderer(options: RendererOptions): Renderer {
         `tokens: ${String(result.total_usage.input_tokens)} in / ${String(result.total_usage.output_tokens)} out`,
       );
       line(`state: ${result.run_state_dir}`);
+      // Last, so stderr ends on the verdict's items, one line each.
+      (verify?.items ?? []).forEach((item) => line(format_item(item)));
     },
   };
 }

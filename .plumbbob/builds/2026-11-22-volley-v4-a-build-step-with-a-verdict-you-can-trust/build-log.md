@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 32 — feat(verdict): the four statuses and their exit codes
+**Current step:** 33 — feat(render): the verdict in the summary, `--json` and on stderr
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -46,7 +46,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 29. feat(verifier): leads go to the verifier, the rest to a ledger
 - ☑ 30. feat(loop): narrow rounds, a regression re-run with no model call
 - ☑ 31. feat(loop): three rounds, one restart with a fresh builder, then stop
-- ☐ 32. feat(verdict): the four statuses and their exit codes
+- ☑ 32. feat(verdict): the four statuses and their exit codes
 - ☐ 33. feat(render): the verdict in the summary, `--json` and on stderr
 - ☐ 34. refactor(cli): retire `--tester` and `--critic-prefilter`
 - ☐ 38. feat(protocol): runciter criteria in as items, the verdict out
@@ -75,7 +75,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] the review reads the whole diff from the baseline, so the harness-placed visible red-first tests show as added files it could raise leads on; consider filtering them out of the review's patch
 - [x] a resumed --worktree run starts from a fresh checkout of HEAD: the interrupted run's teardown discards its worktree, so the builds before the stop are lost while their feedback is still handed to the next builder (seen at step 31; older than v4)
 - [x] a full run's builder prompt says ITERATION: n by the run's count, so the fresh builder after a restart is told it is on iteration 4 over a seed; src/builder.ts could number it from the restart (seen at step 31)
-- [ ] a repeat after the full run's restart could stop the run at once as needs_person, instead of running its second half to the cap first (the spec says the run stops; step 31 runs to the cap)
+- [x] a repeat after the full run's restart could stop the run at once as needs_person, instead of running its second half to the cap first (the spec says the run stops; step 31 runs to the cap)
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -110,6 +110,8 @@ Harvest results this boundary:
 - 2026-11-25, at the step 31 boundary: 2 parked ideas, classified.
 - **tangent**: park 10 · a resumed --worktree run starts from a fresh checkout of HEAD: the interrupted run's teardown discards its worktree, so the builds before the stop are lost while their feedback is still handed to the next builder (seen at step 31; older than v4) → it is older than v4 and no step ahead resumes a worktree run; the restart's own resume cases pass because the locked tests are put back either way
 - **tangent**: park 11 · a full run's builder prompt says ITERATION: n by the run's count, so the fresh builder after a restart is told it is on iteration 4 over a seed; src/builder.ts could number it from the restart (seen at step 31) → the fresh builder's prompt already carries no earlier feedback, and the number alone has not been seen to mislead one
+- 2026-11-25, at the step 32 boundary: 1 parked idea, classified.
+- **tangent**: park 12 · a repeat after the full run's restart could stop the run at once as needs_person, instead of running its second half to the cap first (the spec says the run stops; step 31 runs to the cap) → right now a repeat after the restart still ends `needs_person`, just a round or two later, so stopping early only saves spend; that is worth weighing after the range 8 real run, not before
 
 ## Log
 
@@ -1302,3 +1304,57 @@ folder, so it rides the branch into the PR.)*
 
   - A resumed `--worktree` run starts from a fresh checkout, because the interrupted run's teardown discards its worktree. The builds before the stop are lost while their feedback still goes to the next builder. This is older than v4. The restart's resume cases pass because the locked tests are put back either way.
   - The fresh builder is told `ITERATION: 4` over a seed. Numbering it from the restart is a change to `src/builder.ts`.
+- 2026-11-25 — step 32 checkpointed · df0c30834 — feat(verdict): the four statuses and their exit codes (1 drift, 19m)
+
+  **Summary**: A full run now ends on one of four statuses the harness works out, with no model call. `satisfied` and `satisfied_unverified` exit 0, `not_converged` exits 2, and `needs_person` exits 9. Every old status keeps its code, the README's table lists the new ones, and the check and the proof command are green. A run ends `needs_person` when a build flags a test, when a build names two items as contradicting each other (Rob took the lean: both ids on the first line of `VOLLEY_TEST_CONFLICT.md`), or when the same failure shows up in the last two rounds once the restart is used up (or when there is no restart to take).
+
+  1. The tally is `run_verdict` in `src/verdict.ts`, and `status_of` calls it for a full run
+  2. "The same failure again after the restart" means a repeat in two rounds running, not a failure seen in both halves
+  3. Six places outside the seam now check for "converged" instead of `=== 'success'`
+  4. Two items contradict when the builder's conflict file names both on its first line
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/unit/exit_codes.t…` · exit 0 · 6.2s
+  decisions    3 of 3 honored
+  constraints  8 of 8 honored
+  plumb        seam 10 · reach 6 · out 6
+               - test/integration/leads.test.ts
+               - test/integration/narrow_rounds.test.ts
+               - test/integration/round_cap.test.ts
+               - test/integration/test_conflict.test.ts
+               - test/integration/use_ledger.test.ts
+               - test/unit/protocol.test.ts
+  diff         +448 -49 across 22 files
+               - README.md +14 -6
+               - src/acp_progress.ts +5 -2
+               - src/builder.ts +3 -0
+               - src/exit_codes.ts +9 -2
+               - src/index.ts +9 -1
+               - src/loop_state.ts +33 -1
+               - src/matrix.ts +4 -4
+               - and 15 more
+  spent        19 min · 3 turns · 50s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Land it. The proof is met as written, including the contradiction case, and the gate is green.
+
+  **1.** The tally is `run_verdict` in `src/verdict.ts`, and `status_of` calls it for a full run
+
+  `run_verdict` is a pure function. Its inputs are whether the guard accepted the last round, the last round's tally, the flagged test, the contradiction, the failure record, the repeats, and the restart. It returns the status, a `NeedsPerson` (its reason and its subjects, so the run "says which"), and the reasons as text. `status_of(value, converged, config)` uses it only under `--verify always`, and only when no halt of the run's own ended it: a gate edit or the cost cap keep their statuses. Every other run still ends on `success` or `budget_exhausted`. `run_verdict_of` is exported so step 33 can render the reasons. New `RunStatus` values are `satisfied`, `satisfied_unverified` and `not_converged`, and the protocol maps them to `passed` or `iterations_exhausted`.
+
+  **2.** "The same failure again after the restart" means a repeat in two rounds running, not a failure seen in both halves
+
+  At first I counted any failure seen before the restart and still open after it. That made step 31's alternating script end `needs_person`, but that script is the very case D41 (repeat-restarts) calls `not_converged`: failures that keep changing. So the rule is now `repeats` at the end: open in the last two rounds with the same reproduction. A repeat in the first half triggers the restart, so a repeat still there at the end comes after it. Without `--worktree` there is no restart, and D41 does not say what happens then. I followed the spec's own rule (the same item failing twice the same way needs a person), so step 31's no-worktree test now ends `needs_person`. The new round-cap test runs the same failure across the restart and gets `needs_person` with "after the restart: S2".
+
+  **3.** Six places outside the seam now check for "converged" instead of `=== 'success'`
+
+  `converged_status(status)` lives in `src/types.ts`. Worktree integration and salvage in `src/orchestrator.ts`, `iterations_to_converge` in `src/summary.ts`, the ACP ending in `src/acp_progress.ts` (plus endings for the three new statuses), and three checks in `src/matrix.ts` all use it. Without this, a satisfied `--worktree --git` run would have been thrown away instead of merged. All six files are in the step's reach. The tests in leads, narrow_rounds, round_cap, use_ledger and protocol needed their expected statuses updated.
+
+  **4.** Two items contradict when the builder's conflict file names both on its first line
+
+  Rob took the lean at the pause. The builder's conflict section now tells it to put both ids on the first line when two items can't both hold. `lift_test_conflict` in `src/phases.ts` reads the first line against the run's items (each tested item, plus each contract item) and sets `TestConflict.contradicts` when it finds two. `run_verdict_of` passes the pair on as the contradiction, so the run ends `needs_person` with `items_contradict` and both ids, and the operator's warning names them. A file whose first line names one item is still a test conflict, even if other ids show up further down. `contradicts` is optional, so a conflict recorded before this change reads the same way it did. `src/builder.ts` and `src/phases.ts` are outside the seam (both are in the reach). Two new tests in `test/integration/test_conflict.test.ts` cover the two-item and one-item cases.

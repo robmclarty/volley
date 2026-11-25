@@ -4,12 +4,19 @@ import { describe, expect, it } from 'vitest';
 import { EMPTY_USAGE } from '../../src/cost.js';
 import { archive_iteration } from '../../src/iteration.js';
 import { initial_state } from '../../src/loop_state.js';
+import { archive_ledger } from '../../src/ledger.js';
+import type { LedgerEntry } from '../../src/ledger.js';
 import {
   build_run_summary,
+  first_green_hidden,
+  full_run_extras,
   transport_of,
+  verify_summary_of,
   write_run_summary,
 } from '../../src/summary.js';
-import type { ClimbReason, EffortRung, RunResult, RunStatus } from '../../src/types.js';
+import { tally_verdict } from '../../src/verdict.js';
+import type { CheckedReport } from '../../src/verdict.js';
+import type { ClimbReason, Contract, EffortRung, RunResult, RunStatus } from '../../src/types.js';
 import { initialize_run_state } from '../../src/workspace.js';
 import { test_config, temp_workspace } from '../helpers/harness.js';
 
@@ -340,6 +347,140 @@ describe('the effort ladder in the summaries', () => {
       const { comparison } = build_run_summary(test_config({ workspace, mode: 'critique' }), run_result());
       expect(comparison.rungs).toEqual([]);
       expect(comparison.ladder_flat).toBe(true);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+/** A hidden run as an iteration archive holds it, for `first_green_hidden`. */
+function archive_hidden(workspace: string, iteration: number, hidden: { passed: number; total: number } | null): void {
+  const dir = join(workspace, '.volley', 'iterations', String(iteration).padStart(3, '0'));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'summary.json'),
+    JSON.stringify({
+      iteration,
+      hidden: hidden === null ? null : { ...hidden, failed_items: [], results: [], log: '' },
+    }),
+  );
+}
+
+const CONTRACT: Contract = {
+  items: [
+    { id: 'S1', kind: 'S', slug: 'empty-input', text: 'an empty file parses to []', source: 'contract' },
+    { id: 'S2', kind: 'S', slug: 'bad-date', text: 'a bad date exits 1', source: 'contract' },
+    { id: 'C1', kind: 'C', slug: 'parser-stays', text: 'src/parser.ts keeps its export', source: 'contract' },
+    { id: 'C2', kind: 'C', slug: 'no-network', text: 'nothing calls out', source: 'contract' },
+  ],
+  amendments: [],
+};
+
+const exited = (exit_code: number, output: string) => ({ kind: 'exited' as const, exit_code, output, duration_ms: 5 });
+
+/** A report after the harness: S1's pass reproduced, S2's fail confirmed, C1
+ * could not be checked, C2 got no result, and one fail on S1 was refuted. */
+const REPORT = {
+  results: [
+    {
+      item: 'S1',
+      status: 'pass',
+      claimed: 'pass',
+      command: 'node cli.js parse empty.txt',
+      saw: '[]',
+      check: { outcome: 'reproduced', attempts: [exited(0, '[]')] },
+    },
+    {
+      item: 'S2',
+      status: 'fail',
+      claimed: 'fail',
+      command: 'node cli.js parse bad.txt',
+      saw: 'exit 0\nprinted a date of NaN',
+      check: { outcome: 'confirmed', attempts: [exited(0, 'NaN'), exited(0, 'NaN')] },
+    },
+    {
+      item: 'C1',
+      status: 'cannot_verify',
+      claimed: 'cannot_verify',
+      saw: 'no way to see the export without a build',
+      check: { outcome: 'not_run' },
+    },
+  ],
+  findings: [],
+  refuted: [{ command: 'node cli.js parse missing.txt', subject: 'S1', reason: 'exited 0 in a clean copy' }],
+} as unknown as CheckedReport;
+
+describe('verify_summary_of', () => {
+  it('lists every item with its result, the command and what it showed, the unverified, and the refuted', () => {
+    const verdict = tally_verdict({ contract: CONTRACT, report: REPORT, gate_green: true, hidden: null });
+    const files = { contract: 'contract.md', verdict: 'verdict.json', evidence: ['evidence/S1.json'] };
+    const summary = verify_summary_of({
+      verification: { report: REPORT, verdict, files },
+      contract_source: 'drafted',
+      contract_cost_usd: 0.01,
+      verifier_cost_usd: 0.02,
+    });
+
+    expect(summary.status).toBe('failed');
+    expect(summary.items).toEqual([
+      { id: 'S1', slug: 'empty-input', status: 'pass', command: 'node cli.js parse empty.txt', saw: '[]' },
+      { id: 'S2', slug: 'bad-date', status: 'fail', command: 'node cli.js parse bad.txt', saw: 'exit 0\nprinted a date of NaN' },
+      { id: 'C1', slug: 'parser-stays', status: 'cannot_verify', command: null, saw: 'no way to see the export without a build' },
+      { id: 'C2', slug: 'no-network', status: 'no_result', command: null, saw: null },
+    ]);
+    expect(summary.unverified).toEqual(['C1', 'C2']);
+    expect(summary.refuted).toEqual([
+      { command: 'node cli.js parse missing.txt', subject: 'S1', reason: 'exited 0 in a clean copy' },
+    ]);
+    expect(summary.reasons).toContain('S2 (bad-date) failed, reproduced');
+    expect(summary).toMatchObject({ contract_source: 'drafted', contract_cost_usd: 0.01, verifier_cost_usd: 0.02, files });
+  });
+});
+
+describe('first_green_hidden', () => {
+  it('reads the hidden tests of the first iteration that ran any, not a later one', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      archive_hidden(workspace, 1, null);
+      archive_hidden(workspace, 2, { passed: 2, total: 4 });
+      archive_hidden(workspace, 3, { passed: 4, total: 4 });
+      expect(first_green_hidden(test_config({ workspace }))).toEqual({ iteration: 2, passed: 2, total: 4 });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('is null when no gate went green, or the run hid no test', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      expect(first_green_hidden(test_config({ workspace }))).toBeNull();
+      archive_hidden(workspace, 1, null);
+      expect(first_green_hidden(test_config({ workspace }))).toBeNull();
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('a full run in summary.json', () => {
+  it('carries the ledger and the first-green hidden count beside the verdict', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const config = test_config({ workspace, verify: 'always' });
+      initialize_run_state(config);
+      archive_hidden(workspace, 1, { passed: 1, total: 2 });
+      const ledger: LedgerEntry[] = [
+        { slug: 'off-by-one', file: 'src/parse.ts', line: 12, text: 'the loop may skip the last line', round: 1, reason: 'not_reproduced' },
+      ];
+      archive_ledger(join(workspace, '.volley'), ledger);
+
+      const extras = full_run_extras(config);
+      expect(extras).toEqual({ ledger, hidden_first_green: { iteration: 1, passed: 1, total: 2 } });
+
+      write_run_summary(config, run_result({ status: 'satisfied', final_verdict: null, ...extras }));
+      const written = JSON.parse(readFileSync(join(workspace, '.volley', 'summary.json'), 'utf8')) as RunResult;
+      expect(written.ledger).toEqual(ledger);
+      expect(written.hidden_first_green).toEqual({ iteration: 1, passed: 1, total: 2 });
     } finally {
       cleanup();
     }

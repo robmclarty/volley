@@ -73,7 +73,10 @@ export type {
   RunVerdictStatus,
   Verdict,
   VerdictStatus,
+  VerifyItem,
   VerifyItemStatus,
   VerifySummary,
+  FirstGreenHidden,
+  RefutedCommand,
   VolleyConfig,
 } from './types.js';

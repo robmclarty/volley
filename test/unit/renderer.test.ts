@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { StreamChunk } from 'fascicle';
-import { shown } from '../../src/render/format.js';
+import { format_item, shown } from '../../src/render/format.js';
 import { create_renderer } from '../../src/render/renderer.js';
 import type { RenderMode } from '../../src/render/renderer.js';
-import type { RunResult } from '../../src/types.js';
+import type { RunResult, VerifySummary } from '../../src/types.js';
 
 const CHUNKS: StreamChunk[] = [
   { kind: 'text', text: 'Working on it.\n', step_index: 0 },
@@ -143,6 +143,120 @@ describe('renderer', () => {
     expect(text).toContain('total: $1.500');
     expect(text).toContain('100 in / 40 out');
     expect(text).toContain('state: /state/volley/r1');
+  });
+});
+
+const VERIFY: VerifySummary = {
+  status: 'satisfied_unverified',
+  contract_source: 'drafted',
+  items: [
+    { id: 'S1', slug: 'empty-input', status: 'pass', command: 'node cli.js parse empty.txt', saw: '[]' },
+    { id: 'C1', slug: 'parser-stays', status: 'cannot_verify', command: null, saw: 'no way to see\nthe export' },
+    { id: 'C2', slug: 'no-network', status: 'no_result', command: null, saw: null },
+  ],
+  counts: { pass: 1, fail: 0, cannot_verify: 1, no_result: 1, findings_confirmed: 0 },
+  unverified: ['C1', 'C2'],
+  reasons: ['not verified: C1, C2'],
+  refuted: [{ command: 'node cli.js parse missing.txt', subject: 'S1', reason: 'exited 0 in a clean copy' }],
+  contract_cost_usd: 0.01,
+  verifier_cost_usd: 0.04,
+  files: { contract: 'contract.md', verdict: 'verdict.json', evidence: [] },
+};
+
+const FULL_RUN: RunResult = {
+  ...RESULT,
+  status: 'satisfied_unverified',
+  final_verdict: null,
+  critic_cost_usd: 0,
+  tester_cost_usd: 0.05,
+  contract_cost_usd: 0.01,
+  verifier_cost_usd: 0.04,
+  verify: VERIFY,
+  ledger: [
+    { slug: 'off-by-one', file: 'src/parse.ts', line: 12, text: 'the loop may skip the last line', round: 1, reason: 'not_reproduced' },
+  ],
+  hidden_first_green: { iteration: 1, passed: 2, total: 3 },
+};
+
+describe('the final summary of a verdict', () => {
+  it('shows the verdict, the hidden tests at the first green gate, the refuted and the ledger, then ends on one line per item', () => {
+    const { renderer, output } = capture('quiet');
+    renderer.final_summary(FULL_RUN);
+    const lines = output().trimEnd().split('\n');
+
+    expect(lines).toContain('run r1: satisfied_unverified');
+    expect(lines).toContain('iterations: 2');
+    expect(lines).toContain('verdict: satisfied_unverified | items: 1 pass, 0 fail, 2 not verified | findings confirmed: 0');
+    expect(lines).toContain('  not verified: C1, C2');
+    expect(lines).toContain('hidden tests at the first green gate: 2 of 3 passed (iteration 1)');
+    expect(lines).toContain('refuted: S1, `node cli.js parse missing.txt`: exited 0 in a clean copy');
+    expect(lines).toContain('ledger: off-by-one at src/parse.ts:12, the loop may skip the last line');
+    expect(lines).toContain('💰 total: $1.500 (builder $1.200, contract $0.010, tester $0.050, verifier $0.040)');
+    // No critic ran, so no critic verdict line.
+    expect(output()).not.toContain('verdict: n/a');
+    expect(lines.slice(-3)).toEqual([
+      'S1 (empty-input): pass, `node cli.js parse empty.txt` showed: []',
+      'C1 (parser-stays): cannot_verify, no way to see the export',
+      'C2 (no-network): no result',
+    ]);
+  });
+
+  it('says so when no hidden test ran and no round reached the verifier', () => {
+    const { renderer, output } = capture('quiet');
+    const { verify: _verify, ...unverified } = FULL_RUN;
+    renderer.final_summary({ ...unverified, status: 'not_converged', ledger: [], hidden_first_green: null });
+    const text = output();
+    expect(text).toContain('verdict: none, no round reached the verifier');
+    expect(text).toContain('hidden tests at the first green gate: none ran');
+    expect(text.trimEnd().split('\n').at(-1)).toBe('state: /state/volley/r1');
+  });
+
+  it('ends a verify on its items too, with its own seats in the cost line', () => {
+    const { renderer, output } = capture('quiet');
+    renderer.final_summary({ ...RESULT, mode: 'verify', status: 'success', verify: VERIFY });
+    const lines = output().trimEnd().split('\n');
+    expect(lines).toContain('💰 total: $1.500 (contract $0.010, verifier $0.040)');
+    expect(lines).not.toContain('iterations: 2');
+    expect(output()).not.toContain('hidden tests');
+    expect(lines.at(-1)).toBe('C2 (no-network): no result');
+  });
+
+  it('leaves a run without --verify as it was', () => {
+    const { renderer, output } = capture('quiet');
+    renderer.final_summary(RESULT);
+    const lines = output().trimEnd().split('\n');
+    expect(lines).toContain('iterations: 2 | verdict: approved');
+    expect(lines.at(-1)).toBe('state: /state/volley/r1');
+    expect(output()).not.toContain('hidden tests');
+  });
+
+  it("prints nothing of the verdict in --json mode, where stdout carries it", () => {
+    const { renderer, output } = capture('json');
+    renderer.final_summary(FULL_RUN);
+    expect(output()).toBe('');
+  });
+});
+
+describe('format_item', () => {
+  it("keeps an item to one line, cutting what it showed and escaping a seat's control characters", () => {
+    const line = format_item({
+      id: 'S1',
+      slug: 'long',
+      status: 'fail',
+      command: 'printf "\u001b[2J"',
+      saw: `${'x'.repeat(200)}\n\u202e`,
+    });
+    expect(line).not.toContain('\n');
+    expect(line).not.toMatch(/[\p{Cc}\p{Cf}]/u);
+    expect(line).toContain('\\u{1b}[2J');
+    expect(line).toContain('…');
+    expect(line.startsWith('S1 (long): fail, `printf')).toBe(true);
+  });
+
+  it('names a command that showed nothing', () => {
+    expect(format_item({ id: 'S1', slug: 'quiet', status: 'pass', command: 'true', saw: null })).toBe(
+      'S1 (quiet): pass, `true` showed: (nothing)',
+    );
   });
 });
 

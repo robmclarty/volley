@@ -141,6 +141,7 @@ function seed_run(f: Fixture, run_id: string, verdict: VerdictStatus | null): vo
               counts: { pass: 0, fail: 0, cannot_verify: 0, no_result: 0, findings_confirmed: 0 },
               unverified: [],
               reasons: [],
+              refuted: [],
               contract_cost_usd: 0,
               verifier_cost_usd: 0,
               files: { contract: 'contract.md', verdict: 'verdict.json', evidence: ['evidence/S1.json'] },

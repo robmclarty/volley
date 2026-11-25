@@ -19,17 +19,19 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { EFFORT_RUNGS } from './config.js';
 import { read_ledger } from './ledger.js';
-import type { LedgerEntry } from './ledger.js';
 import type {
   BuilderProvider,
   CriticProvider,
   DegradeCause,
   EffortRung,
+  FirstGreenHidden,
   HoldoutResult,
   ResolvedConfig,
   RunResult,
   TesterProof,
   Verdict,
+  Verification,
+  VerifySummary,
 } from './types.js';
 import { converged_status } from './types.js';
 import { run_state_dir, state_path } from './workspace.js';
@@ -156,11 +158,10 @@ export type ComparisonSummary = {
   ladder_flat: boolean;
 };
 
-/** `RunResult` plus the comparison block; the run's `summary.json` mirrors this. */
-/** A run's summary: its result, the comparison block, and on a full run
- * the run's ledger, the review leads that never became evidence and so sent
- * no work back. */
-export type RunSummary = RunResult & { comparison: ComparisonSummary; ledger?: LedgerEntry[] };
+/** A run's summary, as `summary.json` holds it: its result and the
+ * comparison block. A full run's result carries its ledger, the review leads
+ * that never became evidence and so sent no work back. */
+export type RunSummary = RunResult & { comparison: ComparisonSummary };
 
 /** The subset of an archived per-iteration summary (written by
  * `archive_iteration`) the comparison block reads. Every field is optional so a
@@ -171,6 +172,7 @@ type IterationArchive = {
   rung_model?: unknown;
   tester_proof?: unknown;
   holdout?: Partial<HoldoutResult> | null;
+  hidden?: { passed?: unknown; total?: unknown } | null;
   effort_ignored?: boolean;
   builder?: { tool_calls?: number; salvaged_tool_calls?: number } | null;
   check?: { ran?: boolean; ok?: boolean; failing_slots?: string[] } | null;
@@ -353,6 +355,74 @@ function salvage_stats(archives: IterationArchive[]): SalvageStats {
   };
 }
 
+/** The hidden tests a full run ran at its first green gate: the first
+ * archived iteration that ran any, since they run only once the gate is
+ * green (D46 (first-green-hidden)). Null when none has: no gate went green
+ * yet, or the run hid no test. A later green gate's count says less, as the
+ * builder has by then been told which items failed. */
+export function first_green_hidden(config: ResolvedConfig): FirstGreenHidden | null {
+  const archives = read_iteration_archives(config);
+  for (const [index, archive] of archives.entries()) {
+    const hidden = archive.hidden;
+    if (hidden === undefined || hidden === null) continue;
+    if (typeof hidden.passed !== 'number' || typeof hidden.total !== 'number') continue;
+    return {
+      iteration: typeof archive.iteration === 'number' ? archive.iteration : index + 1,
+      passed: hidden.passed,
+      total: hidden.total,
+    };
+  }
+  return null;
+}
+
+/** What a verdict's seats cost and where its contract came from, beside the
+ * round's verification, for `verify_summary_of`. */
+export type VerifySummaryInput = {
+  verification: Pick<Verification, 'report' | 'verdict' | 'files'>;
+  contract_source: VerifySummary['contract_source'];
+  contract_cost_usd: number;
+  verifier_cost_usd: number;
+};
+
+/** A round's verdict as `--json` and `summary.json` carry it, for `volley
+ * verify` and a full run alike: each item with its status, the command the
+ * verifier ran for it and what that showed, the reasons and the items not
+ * verified, and every command the harness refuted. An item's command and
+ * what it showed come from its result after the harness; an item the
+ * verifier gave none has neither. */
+export function verify_summary_of(input: VerifySummaryInput): VerifySummary {
+  const { report, verdict, files } = input.verification;
+  const by_item = new Map(report.results.map((result) => [result.item, result]));
+  return {
+    status: verdict.status,
+    contract_source: input.contract_source,
+    items: verdict.items.map((item) => {
+      const result = by_item.get(item.id);
+      return {
+        id: item.id,
+        slug: item.slug,
+        status: item.status,
+        command: result?.command ?? null,
+        saw: result === undefined || result.saw === '' ? null : result.saw,
+      };
+    }),
+    counts: verdict.counts,
+    unverified: verdict.unverified,
+    reasons: verdict.reasons,
+    refuted: report.refuted.map(({ command, subject, reason }) => ({ command, subject, reason })),
+    contract_cost_usd: input.contract_cost_usd,
+    verifier_cost_usd: input.verifier_cost_usd,
+    files,
+  };
+}
+
+/** What a full run's result adds to the verdict: its ledger, read from the
+ * run folder, and the hidden tests at its first green gate, read from the
+ * iteration archive. */
+export function full_run_extras(config: ResolvedConfig): Pick<RunResult, 'ledger' | 'hidden_first_green'> {
+  return { ledger: read_ledger(run_state_dir(config)), hidden_first_green: first_green_hidden(config) };
+}
+
 /** Fold the comparison block onto a `RunResult`, reading the per-iteration
  * archive for the check trajectory and salvage aggregate. Pure over its inputs
  * plus the on-disk archive; `write_run_summary` persists the result. */
@@ -395,10 +465,6 @@ export function build_run_summary(config: ResolvedConfig, result: RunResult): Ru
       holdout_final: holdout_final(archives, holdout_points),
       ladder_flat: config.mode !== 'run' || ladder_flat(archives, config.builder_model),
     },
-    // The full run's ledger: every review lead the verifier didn't turn into
-    // a confirmed finding (`./ledger.ts`). Reported, never a reason the run
-    // went back. Absent on every other run. Additive.
-    ...(config.verify === 'always' ? { ledger: read_ledger(run_state_dir(config)) } : {}),
   };
 }
 

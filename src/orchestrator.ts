@@ -42,7 +42,7 @@ import type { CheckGate } from './phases.js';
 import { run_result_from_state } from './iteration.js';
 import { full_run, initial_state, status_of } from './loop_state.js';
 import { verifier_sandbox_refusal } from './preflight.js';
-import { write_run_summary } from './summary.js';
+import { verify_summary_of, write_run_summary } from './summary.js';
 import { trust_key_path } from './trust.js';
 import { record_use_run } from './use_ledger.js';
 import type { Renderer } from './render/renderer.js';
@@ -471,18 +471,13 @@ export type VerifyDeps = Omit<OrchestratorDeps, 'seats'> & {
 /** The verdict as `--json` and `summary.json` carry it. */
 function verify_summary(state: VerifyState): VerifySummary | undefined {
   const { verdict, files } = state;
-  if (verdict === null || files === null) return undefined;
-  return {
-    status: verdict.status,
+  if (verdict === null || files === null || state.report === null) return undefined;
+  return verify_summary_of({
+    verification: { report: state.report, verdict, files },
     contract_source: state.contract_source,
-    items: verdict.items,
-    counts: verdict.counts,
-    unverified: verdict.unverified,
-    reasons: verdict.reasons,
     contract_cost_usd: state.contract_cost_usd,
     verifier_cost_usd: state.verifier_cost_usd,
-    files,
-  };
+  });
 }
 
 /**

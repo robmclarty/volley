@@ -6,7 +6,7 @@
  * substrate's shapes, not a re-derivation.
  */
 import type { EffortLevel, FinishReason, Throughput, UsageTotals } from 'fascicle';
-import type { LeadOutcome, OpenLead } from './ledger.js';
+import type { LeadOutcome, LedgerEntry, OpenLead } from './ledger.js';
 import type { DroppedLead } from './review/schema.js';
 import type { ArchivedFiles, CheckedReport, VerdictRecord } from './verdict.js';
 import type { RecordedCommand, RegressionRun } from './verifier/index.js';
@@ -217,20 +217,47 @@ export type RunMode = 'run' | 'critique' | 'verify';
  * support, or `no_result` when the verifier gave none. */
 export type VerifyItemStatus = 'pass' | 'fail' | 'cannot_verify' | 'no_result';
 
+/** One item in a verdict as a person reads it: its status, the command
+ * that showed it and what that command showed, both null where the verifier
+ * gave none (a `no_result`, or a `cannot_verify` with no command). The
+ * command and what it showed are the verifier's words, which the harness
+ * re-ran but never rewrote. */
+export type VerifyItem = {
+  id: string;
+  slug: string;
+  status: VerifyItemStatus;
+  command: string | null;
+  saw: string | null;
+};
+
+/** A command the harness refuted: a `fail` it offered didn't reproduce, so
+ * it never runs again (D27 (exit-code-reproduction)). `subject` is the item's
+ * id or the finding's slug it was offered for. */
+export type RefutedCommand = { command: string; subject: string; reason: string };
+
+/** The hidden tests a full run ran at its first green gate: how many passed
+ * of how many ran, and the iteration whose gate it was (D46
+ * (first-green-hidden)). */
+export type FirstGreenHidden = { iteration: number; passed: number; total: number };
+
 /** What `volley verify` came to, as `--json` and `summary.json` carry it
- * beside the run's totals: the tally's status and reasons, each item's
- * status, where the contract came from, what each seat cost, and the archive's
- * files, as paths from the run's state directory. The whole tally, the
- * failure record included, is `verdict.json` there. */
+ * beside the run's totals: the tally's status and reasons, each item with its
+ * status, command and what it showed, where the contract came from, the
+ * commands refuted, what each seat cost, and the archive's files, as paths
+ * from the run's state directory. The whole tally, the failure record
+ * included, is `verdict.json` there. */
 export type VerifySummary = {
   status: VerdictStatus;
   /** `given`: `--contract` named the file and no contract seat ran.
    * `drafted`: the contract seat read a checkout of the baseline. */
   contract_source: 'given' | 'drafted';
-  items: { id: string; slug: string; status: VerifyItemStatus }[];
+  items: VerifyItem[];
   counts: { pass: number; fail: number; cannot_verify: number; no_result: number; findings_confirmed: number };
   unverified: string[];
   reasons: string[];
+  /** Every command refuted so far, oldest first: a full run's across its
+   * rounds. Additive. */
+  refuted: RefutedCommand[];
   contract_cost_usd: number;
   verifier_cost_usd: number;
   files: { contract: string; verdict: string; evidence: string[] };
@@ -959,6 +986,14 @@ export type RunResult = {
    * run's rounds; absent on every other run, as the seats are. Additive. */
   contract_cost_usd?: number;
   verifier_cost_usd?: number;
+  /** The full run's ledger: every review lead the verifier didn't turn into
+   * a confirmed failure, reported and never a reason the run went back.
+   * Absent on every other run. Additive. */
+  ledger?: LedgerEntry[];
+  /** The full run's hidden tests at its first green gate, or null when none
+   * ran: no gate went green, or too few tests to hide one (D46
+   * (first-green-hidden)). Absent on every other run. Additive. */
+  hidden_first_green?: FirstGreenHidden | null;
   /** Where this run keeps its config, summary, trajectory, feedback, verdict,
    * and iterations: `<state_dir>/<run_id>/` under a state root, else the
    * workspace's `.volley/`. Inside the sandbox container it is the container's
