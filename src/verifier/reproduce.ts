@@ -21,6 +21,14 @@
  *   rounds re-run the same commands as a regression check.
  * - A `cannot_verify` the seat gave stays as it is, and nothing runs.
  *
+ * From round 2 the run also holds a record of the commands that stood at the
+ * last verified round (`RecordedCommand`), and `rerun_recorded` runs every
+ * one of them again before any model call, as a regression check: a `pass`
+ * that now fails twice opens its item as a confirmed failure, and a failure
+ * that now exits 0 is `fixed`. `merge_narrow` puts that beside the
+ * verifier's narrow pass over the open items, and `record_commands` writes
+ * the record the next round re-runs.
+ *
  * Each run gets its own copy (`../build_copy.ts`), so nothing one run writes
  * is seen by the next, and nothing reaches the build. A copy that can't be
  * made leaves a `fail` unchecked, neither confirmed nor refuted and not
@@ -64,7 +72,9 @@ type Refuted = { command: string; subject: string; reason: string };
 
 /** What the harness made of one result or finding. `reproduced` and
  * `not_reproduced` are a `pass`'s; `confirmed`, `refuted`, `dropped` and
- * `unchecked` are a `fail`'s; `not_run` is the seat's own `cannot_verify`. */
+ * `unchecked` are a `fail`'s; `not_run` is the seat's own `cannot_verify`.
+ * `fixed` is the regression re-run's alone: a failure on the record whose
+ * command now exits 0 in a clean copy. */
 type Check =
   | { outcome: 'reproduced'; attempts: Attempt[] }
   | { outcome: 'not_reproduced'; attempts: Attempt[]; reason: string }
@@ -72,12 +82,16 @@ type Check =
   | { outcome: 'refuted'; attempts: Attempt[]; reason: string }
   | { outcome: 'dropped'; reason: string }
   | { outcome: 'unchecked'; attempts: Attempt[]; reason: string }
+  | { outcome: 'fixed'; attempts: Attempt[] }
   | { outcome: 'not_run' };
 
 /** An item's result after the harness: `status` is what the harness's own
  * runs support, `claimed` is what the seat said. A `pass` stands only when it
  * reproduced and a `fail` only when it was confirmed; any other stands as
- * `cannot_verify`, its check saying why. */
+ * `cannot_verify`, its check saying why. `regression` marks a result the
+ * regression re-run gave, with the round its command was recorded in; the
+ * seat said nothing of it this round, and `claimed` is what the record
+ * held. */
 type CheckedResult = {
   item: string;
   status: ItemStatus;
@@ -85,10 +99,12 @@ type CheckedResult = {
   command?: string;
   saw: string;
   check: Check;
+  regression?: { recorded_in: number };
 };
 
-/** A finding beyond the contract after the harness. */
-type CheckedFinding = Finding & { check: Check };
+/** A finding beyond the contract after the harness; `regression` as on a
+ * result. */
+type CheckedFinding = Finding & { check: Check; regression?: { recorded_in: number } };
 
 /** The report after the harness, and the refuted log to carry into the next
  * round: the one it was handed, with this report's refutations after it. */
@@ -258,4 +274,212 @@ export async function reproduce_report(report: VerifierReport, options: Reproduc
     findings.push({ ...finding, check });
   }
   return { results, findings, refuted };
+}
+
+/**
+ * A command on the run's record: one that stood at the end of a verified
+ * round, as the harness's own runs left it. An item's `pass` that reproduced
+ * and an item's `fail` or a finding the harness confirmed each leave one; a
+ * `cannot_verify` leaves none, since no command of it stands. Rounds after
+ * the first re-run every one before any model call (the spec's narrow
+ * rounds). `lead` marks a finding the verifier made from a review lead, so a
+ * failure it shows again keeps that source (D47 (failure-source)).
+ */
+export type RecordedCommand = {
+  kind: 'item' | 'finding';
+  /** The item's id or the finding's slug. */
+  subject: string;
+  /** A finding's text; an item's is the contract's. */
+  text: string;
+  status: 'pass' | 'fail';
+  command: string;
+  saw: string;
+  /** The round whose verification left it on the record. */
+  round: number;
+  lead?: true;
+};
+
+/** What the regression re-run made of the record: each item's result and
+ * each finding, in the record's order, marked as the re-run's. */
+export type RegressionRun = {
+  results: CheckedResult[];
+  findings: CheckedFinding[];
+};
+
+/** A recorded `pass` after its re-run: it still holds on exit 0, opens the
+ * item as a confirmed failure when it now fails twice, and stands as
+ * `cannot_verify` on anything else, as a `pass` that doesn't reproduce does
+ * (D33 (pass-reproduced)). */
+function rerun_pass(entry: RecordedCommand, check: Check, timeout_ms: number): CheckedResult {
+  const base = { item: entry.subject, claimed: 'pass' as const, command: entry.command, regression: { recorded_in: entry.round } };
+  if (check.outcome === 'refuted' && check.attempts.length === 1 && exited_zero(check.attempts[0])) {
+    return { ...base, status: 'pass', saw: entry.saw, check: { outcome: 'reproduced', attempts: check.attempts } };
+  }
+  if (check.outcome === 'confirmed') {
+    const [first] = check.attempts;
+    const now = first === undefined ? 'fails' : ended(first, timeout_ms);
+    return {
+      ...base,
+      status: 'fail',
+      saw: `a pass in round ${String(entry.round)} (${entry.saw}); in a clean copy it now ${now}, twice`,
+      check,
+    };
+  }
+  const reason = 'reason' in check ? check.reason : 'it did not run';
+  return {
+    ...base,
+    status: 'cannot_verify',
+    saw: entry.saw,
+    check: { outcome: 'not_reproduced', attempts: 'attempts' in check ? check.attempts : [], reason: `the recorded pass was not reproduced: ${reason}` },
+  };
+}
+
+/** A recorded failure after its re-run: still a confirmed `fail` when it
+ * fails twice again, `fixed` on exit 0, and unchecked on anything else, so
+ * it no longer stands as confirmed. */
+function rerun_failure(check: Check): { status: ItemStatus; check: Check } {
+  if (check.outcome === 'confirmed') return { status: 'fail', check };
+  if (check.outcome === 'refuted' && check.attempts.length === 1 && exited_zero(check.attempts[0])) {
+    return { status: 'pass', check: { outcome: 'fixed', attempts: check.attempts } };
+  }
+  const reason = 'reason' in check ? check.reason : 'it did not run';
+  return {
+    status: 'cannot_verify',
+    check: { outcome: 'unchecked', attempts: 'attempts' in check ? check.attempts : [], reason: `the recorded failure was not shown again: ${reason}` },
+  };
+}
+
+function exited_zero(run: Attempt | undefined): boolean {
+  return run?.kind === 'exited' && run.exit_code === 0;
+}
+
+/**
+ * The regression re-run: every command on the record run again in clean
+ * copies of the build, in the record's order, with no model call. A recorded
+ * `pass` that now fails twice opens its item as a confirmed failure; a
+ * recorded failure that now exits 0 is `fixed`, which the verifier's narrow
+ * pass then looks at, since the builder was shown that very command.
+ */
+export async function rerun_recorded(recorded: readonly RecordedCommand[], options: ReproduceOptions): Promise<RegressionRun> {
+  const timeout_ms = options.timeout_ms ?? REPRODUCE_TIMEOUT_MS;
+  const results: CheckedResult[] = [];
+  const findings: CheckedFinding[] = [];
+  for (const entry of recorded) {
+    // Judged as a `fail` is (D27 (exit-code-reproduction)), but never against
+    // the refuted log and never written to it: a recorded `pass` exiting 0 is
+    // the item holding, and a recorded failure exiting 0 is the fix, neither
+    // of them a seat's claim refuted.
+    const check = await check_fail(entry.command, options, []);
+    const regression = { recorded_in: entry.round };
+    if (entry.kind === 'finding') {
+      const after = rerun_failure(check);
+      findings.push({ slug: entry.subject, text: entry.text, command: entry.command, saw: entry.saw, check: after.check, regression });
+      continue;
+    }
+    if (entry.status === 'pass') {
+      results.push(rerun_pass(entry, check, timeout_ms));
+      continue;
+    }
+    const after = rerun_failure(check);
+    results.push({ item: entry.subject, claimed: 'fail', command: entry.command, saw: entry.saw, regression, ...after });
+  }
+  return { results, findings };
+}
+
+/** The items the regression re-run left standing: each whose recorded `pass`
+ * reproduced. Every other item is open, for the verifier's narrow pass:
+ * one that failed on the record (fixed now or not), one whose pass now
+ * fails, and one no command of which stands yet. */
+export function standing_items(regression: RegressionRun): Set<string> {
+  return new Set(
+    regression.results
+      .filter((result) => result.claimed === 'pass' && result.status === 'pass')
+      .map((result) => result.item),
+  );
+}
+
+/** One item's result from the two runs of a narrow round: a confirmed `fail`
+ * from either stands, the re-run's first, since a reproduced failure is
+ * evidence no `pass` of another command undoes (D8 (harness-tallies)); then
+ * a `pass` from either, the verifier's first, since it tried the item anew
+ * where the re-run tried the command the builder was shown; then whatever
+ * either has. */
+function merge_result(rerun: CheckedResult | undefined, fresh: CheckedResult | undefined): CheckedResult | undefined {
+  if (rerun?.status === 'fail') return rerun;
+  if (fresh?.status === 'fail') return fresh;
+  if (fresh?.status === 'pass') return fresh;
+  if (rerun?.status === 'pass') return rerun;
+  return fresh ?? rerun;
+}
+
+/**
+ * A narrow round's report: the regression re-run's results and the
+ * verifier's checked report on the open items, as one report the tally reads.
+ * An item gets one result by `merge_result`, in the contract's order; one
+ * neither touched gets none. The findings are the re-run's, then the
+ * verifier's, less a verifier finding whose slug the re-run confirmed
+ * already. The refuted log is the verifier's, or the one handed in when no
+ * verifier ran.
+ */
+export function merge_narrow(
+  item_ids: readonly string[],
+  regression: RegressionRun,
+  fresh: CheckedReport | null,
+  refuted: readonly Refuted[],
+): CheckedReport {
+  const rerun = new Map(regression.results.map((result) => [result.item, result]));
+  const tried = new Map((fresh?.results ?? []).map((result) => [result.item, result]));
+  const results: CheckedResult[] = [];
+  for (const id of item_ids) {
+    const merged = merge_result(rerun.get(id), tried.get(id));
+    if (merged !== undefined) results.push(merged);
+  }
+  const confirmed = new Set(
+    regression.findings.filter((finding) => finding.check.outcome === 'confirmed').map((finding) => finding.slug),
+  );
+  const findings = [...regression.findings, ...(fresh?.findings ?? []).filter((finding) => !confirmed.has(finding.slug))];
+  return { results, findings, refuted: fresh?.refuted ?? [...refuted] };
+}
+
+/**
+ * The record a verified round leaves: each item's `pass` or `fail` that
+ * stands with a command, then each confirmed finding, as `round`'s. A
+ * finding whose slug is in `lead_slugs` is marked as a lead's. A `fixed`
+ * failure stands as a `pass` of its command, so the next round re-runs it as
+ * the regression check it now is.
+ */
+export function record_commands(
+  report: CheckedReport,
+  round: number,
+  lead_slugs: ReadonlySet<string> = new Set(),
+): RecordedCommand[] {
+  const recorded: RecordedCommand[] = [];
+  for (const result of report.results) {
+    if (result.command === undefined || (result.status !== 'pass' && result.status !== 'fail')) continue;
+    // A command the re-run found as it was recorded keeps its round.
+    const kept = result.status === result.claimed ? result.regression?.recorded_in : undefined;
+    recorded.push({
+      kind: 'item',
+      subject: result.item,
+      text: '',
+      status: result.status,
+      command: result.command,
+      saw: result.saw,
+      round: kept ?? round,
+    });
+  }
+  for (const finding of report.findings) {
+    if (finding.check.outcome !== 'confirmed') continue;
+    recorded.push({
+      kind: 'finding',
+      subject: finding.slug,
+      text: finding.text,
+      status: 'fail',
+      command: finding.command,
+      saw: finding.saw,
+      round: finding.regression?.recorded_in ?? round,
+      ...(lead_slugs.has(finding.slug) ? { lead: true as const } : {}),
+    });
+  }
+  return recorded;
 }

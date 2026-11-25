@@ -85,6 +85,31 @@ export type VerifierPromptInput = {
    * finding for it takes; none, or absent, when no review ran or it raised
    * none. */
   leads?: readonly OpenLead[];
+  /** Set on a round after the first: the pass is narrow, and its prompt
+   * holds only the open items, the open findings and the fix's diff, never
+   * the contract's standing items or the copy's inventory. `items` is then
+   * the open items alone. */
+  narrow?: NarrowInput;
+};
+
+/** One open item or finding as a narrow pass is handed it: what it is
+ * about, the command on the record for it, if any, and what the harness's
+ * regression re-run of that command showed this round. */
+export type NarrowOpen = { subject: string; text: string; command: string | null; rerun: string };
+
+/** What a narrow pass is handed beside the open items. */
+export type NarrowInput = {
+  /** The round, from 2. */
+  round: number;
+  /** The open items, each by id, in the order `items` gives them. */
+  items: readonly NarrowOpen[];
+  /** The open findings beyond the contract, by slug. */
+  findings: readonly NarrowOpen[];
+  /** The diff of each file the fix changed since the last verified round,
+   * from the baseline; empty when it changed none or the build has no git. */
+  diff: string;
+  /** Files the fix put back as the baseline had them. */
+  reverted: readonly string[];
 };
 
 /** The links the copy lacks, so the seat doesn't take a missing one for the
@@ -121,7 +146,71 @@ function leads_section(leads: readonly OpenLead[]): string[] {
   ];
 }
 
+function open_lines(open: NarrowOpen): string[] {
+  return [
+    `- ${open.subject}: ${open.text}`,
+    ...(open.command !== null ? [`  recorded command: ${open.command}`] : []),
+    `  this round: ${open.rerun}`,
+  ];
+}
+
+/** A narrow pass's prompt: the goal, the open items and findings with what
+ * the harness's re-run of each recorded command showed, the fix's diff, and
+ * the copy's left-out links and the round's leads as a wide pass has them.
+ * Every item standing at a reproduced `pass` is left out; the harness re-ran
+ * its command already. */
+function compose_narrow_prompt(input: VerifierPromptInput, narrow: NarrowInput): string {
+  const count =
+    narrow.items.length === 0
+      ? null
+      : narrow.items.length === 1
+        ? 'the 1 open item'
+        : `each of the ${String(narrow.items.length)} open items`;
+  const diff = narrow.diff.trim() === '' ? ['(the fix changed no file since the last verified round)'] : [narrow.diff.trimEnd()];
+  return [
+    'GOAL',
+    '----',
+    input.goal,
+    '',
+    `ROUND ${String(narrow.round)}: A NARROW PASS`,
+    '-'.repeat(`ROUND ${String(narrow.round)}: A NARROW PASS`.length),
+    'An earlier round was verified and sent back. The builder has made a fix, and the harness',
+    'has re-run every command on the record in a clean copy. The items whose recorded pass still',
+    'holds are left out. Look only at what is open below and at the fix. A recorded command that',
+    'now exits 0 was shown to the builder, so try that item another way as well before you report',
+    'a pass.',
+    '',
+    'OPEN ITEMS',
+    '----------',
+    ...(narrow.items.length === 0 ? ['(none: every item stands)'] : narrow.items.flatMap(open_lines)),
+    ...(narrow.findings.length === 0
+      ? []
+      : [
+          '',
+          'OPEN FINDINGS',
+          '-------------',
+          'Findings beyond the contract from an earlier round. For one that still holds, report a',
+          "finding whose slug is the finding's slug exactly, on the same terms as any finding.",
+          ...narrow.findings.flatMap(open_lines),
+        ]),
+    '',
+    'THE FIX',
+    '-------',
+    'Each file the builder changed since the last verified round, as its whole diff from the',
+    'baseline. Report a finding beyond the contract only for a problem this fix introduced.',
+    ...(narrow.reverted.length > 0 ? [`Put back as the baseline had them: ${narrow.reverted.join(', ')}`] : []),
+    ...diff,
+    ...left_out_section(input.left_out),
+    ...leads_section(input.leads ?? []),
+    '',
+    count === null
+      ? 'Report no result: no item is open. Look at each open finding now, and report a finding for each that still holds.'
+      : `Try ${count} now, and report one result for each.`,
+  ].join('\n');
+}
+
 export function compose_verifier_prompt(input: VerifierPromptInput): string {
+  if (input.narrow !== undefined) return compose_narrow_prompt(input, input.narrow);
   const count = input.items.length === 1 ? 'the 1 item' : `each of the ${String(input.items.length)} items`;
   return [
     'GOAL',

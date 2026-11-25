@@ -55,6 +55,9 @@ export function initial_state(): LoopState {
     review: null,
     verification: null,
     refuted: [],
+    recorded: [],
+    verified_hashes: {},
+    regression: null,
   };
 }
 

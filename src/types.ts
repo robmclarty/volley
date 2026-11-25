@@ -9,6 +9,7 @@ import type { EffortLevel, FinishReason, Throughput, UsageTotals } from 'fascicl
 import type { LeadOutcome, OpenLead } from './ledger.js';
 import type { DroppedLead } from './review/schema.js';
 import type { ArchivedFiles, CheckedReport, VerdictRecord } from './verdict.js';
+import type { RecordedCommand, RegressionRun } from './verifier/index.js';
 
 export type Verdict = 'approved' | 'changes_requested';
 
@@ -743,6 +744,18 @@ export type LoopState = {
    * runs again (D27 (exit-code-reproduction)). Kept for the whole run, and
    * read back on resume. */
   refuted: CheckedReport['refuted'];
+  /** The commands that stood at the full run's last verified round, which
+   * every later round re-runs before any model call; empty before the first
+   * verification and on every other run. Kept for the whole run, and read
+   * back on resume. */
+  recorded: RecordedCommand[];
+  /** The content hash of each file the build had changed from the baseline
+   * at the last verified round, so a narrow pass is shown only the fix.
+   * Empty before the first verification. Kept for the whole run. */
+  verified_hashes: Record<string, string | null>;
+  /** This iteration's regression re-run of the record, or null: no record
+   * yet, or no verifier due this iteration. */
+  regression: RegressionRun | null;
 };
 
 /** One round's verification, as the full run holds it: the report after the

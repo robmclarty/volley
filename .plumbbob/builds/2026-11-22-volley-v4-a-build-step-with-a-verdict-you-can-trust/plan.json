@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "7cd27b6bcb9795c880d60938c1d43e75deee136c67ab4a6ce493914e6a37e73f"
+    "sha256": "a305500423e3cc085f6348f73ffc0d3414b78445cf87ff673ea564f7e99c0b06"
   },
   "contract_paths": [],
   "decisions": [
@@ -626,7 +626,7 @@
         "text": "`pnpm exec vitest run test/integration/leads.test.ts` passes; the verifier's next pass is handed the open leads, a lead it turns into a reproduced `fail` blocks like any other and is marked as raised by a review lead (D47 (failure-source)), every other lead is written to the run's ledger and the summary, and a run whose only findings are ledger entries ends satisfied"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-30",

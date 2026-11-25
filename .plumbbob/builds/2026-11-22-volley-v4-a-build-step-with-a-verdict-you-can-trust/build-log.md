@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 29 — feat(verifier): leads go to the verifier, the rest to a ledger
+**Current step:** 30 — feat(loop): narrow rounds, a regression re-run with no model call
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -43,7 +43,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 26. feat(builder): flag a test that conflicts with the goal
 - ☑ 27. feat(loop): the full run under `--verify always`
 - ☑ 28. feat(review): the read-only review seat, findings as leads
-- ☐ 29. feat(verifier): leads go to the verifier, the rest to a ledger
+- ☑ 29. feat(verifier): leads go to the verifier, the rest to a ledger
 - ☐ 30. feat(loop): narrow rounds, a regression re-run with no model call
 - ☐ 31. feat(loop): three rounds, one restart with a fresh builder, then stop
 - ☐ 32. feat(verdict): the four statuses and their exit codes
@@ -1103,3 +1103,62 @@ folder, so it rides the branch into the PR.)*
   **5.** Outside the seam, and one packaging gap
 
   All of these are in the computed reach: `src/iteration.ts` and `src/workspace.ts` (the model recorded and read back), and `src/matrix.ts` (the setting's kind). In neither the seam nor the reach: `test/unit/lean_seats.test.ts`, whose exact map of lean tools gains `review`, and `test/integration/cli.test.ts`, whose help-order list gains `--review-model`. `package.json`'s `files` doesn't list `src/review/presets` yet, so a published build would miss `review.md`. It is in step 34's reach, and I'll add it there.
+
+- 2026-11-25 — step 29 checkpointed · 78dd8ac1e — feat(verifier): leads go to the verifier, the rest to a ledger (1 drift, 303m)
+
+  **Summary**: Under `--verify always`, every round that reaches the verifier now runs the review seat first. Its kept leads go into that verifier pass's prompt. A lead the verifier turns into a confirmed finding blocks and is recorded as a `review_lead` failure (D47 (failure-source)). Every other lead goes to `lead_ledger.json` in the run folder and to `summary.json`'s `ledger`, and never sends work back (D8 (harness-tallies)). The proof passes 5 of 5 and the gate is green. I stopped here instead of going on to step 30 because the Map line for the new `src/ledger.ts` needs an edit to `keyframes.md`, which the permission check refused.
+
+  1. The review runs just before the verifier in the same round, not one round later
+  2. How a lead is matched to a finding
+  3. Paths outside the seam
+  4. src/ledger.ts joins M8, at Rob's word
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/integration/leads…` · exit 0 · 3.2s
+  decisions    3 of 3 honored
+  constraints  8 of 8 honored
+  plumb        seam 7 · reach 2 · out 7
+               - keyframes.md
+               - src/loop_state.ts
+               - src/render/format.ts
+               - src/verdict.ts
+               - src/verifier/run.ts
+               - test/integration/full_run.test.ts
+               - test/integration/use_ledger.test.ts
+  diff         +706 -67 across 16 files
+               - keyframes.md +1 -1
+               - src/acp_progress.ts +1 -0
+               - src/flow.ts +69 -39
+               - src/iteration.ts +15 -6
+               - src/ledger.ts +146 -0
+               - src/loop_state.ts +1 -0
+               - src/phases.ts +89 -11
+               - and 9 more
+  spent        5h 3m · 1 turn · 43s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Approve step 29, and say whether to add `src/ledger.ts` to the end of M8's `paths:` line in keyframes.md before it lands. One line, sanctioned by D3 (map-follows-code). Then run `/plumbbob:build 30` to land step 30, since this range's grant ends with this turn.
+
+  **1.** The review runs just before the verifier in the same round, not one round later
+
+  The spec says leads go to "the verifier's next pass". If that meant next round's verifier, a lead raised in a round that ends satisfied would never get checked. So `prove` now runs a sequence, `review` then `verifier`, and the verifier pass right after the review is the "next pass". That costs one review call per verified round and no extra verifier call. If the change has no diff, or the build root isn't in git, the review step is skipped with no model call. This was my call; the plan doesn't fix the order.
+
+  **2.** How a lead is matched to a finding
+
+  `open_leads` turns each lead's slug into the finding-slug form (lower case, hyphens, made unique within the round). The verifier is told to report a lead it can show as a finding under exactly that slug. `settle_leads` reads the report after the harness's re-runs. A confirmed finding under a lead's slug means the lead stands. Otherwise the lead goes to the ledger as `not_reproduced` (no finding) or `not_confirmed` (the finding was refuted, dropped or unchecked, with the harness's reason). A lead raised again at the same file and slug keeps its first entry. The tally already took `lead_slugs`. Its reason line now says "a review lead" instead of "a finding beyond the contract".
+
+  **3.** Paths outside the seam
+
+  - `src/types.ts` and `src/acp_progress.ts` are in the reach: a `review` phase, a `review` field on LoopState, `leads` on Verification.
+  - Outside both: `src/verifier/run.ts` (VerifierInput takes `leads`), `src/loop_state.ts` (`review: null`), `src/exit_codes.ts` (a review phase error exits as a critic seat's does), `src/render/format.ts` (the `review` role), `src/verdict.ts` (the reason wording).
+  - Tests: `test/integration/full_run.test.ts` and `test/integration/use_ledger.test.ts` now answer the review seat and expect it in the call order.
+  - The review's spend joins the run's and the round's totals, but it has no counter of its own. I parked that, and also that the review's diff includes the visible tests the harness placed.
+
+  **4.** src/ledger.ts joins M8, at Rob's word
+
+  D3 says a new file's Map path goes into keyframes.md in the step that creates it. My first try was refused, and Rob then asked for it at the pause, so `src/ledger.ts` now ends M8's `paths:` line.

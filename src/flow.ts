@@ -60,7 +60,11 @@
  * the build, handed the review's leads, whose every command the harness
  * re-runs before it tallies the round. A lead the verifier turned into a
  * confirmed finding blocks as any finding does; every other lead goes to the
- * run's ledger and sends no work back. No critic runs and no seat's word ends the
+ * run's ledger and sends no work back. A round after a verified one is
+ * narrow: `regress` re-runs every command the last verified round left on
+ * the record before any model call, a recorded `pass` that now fails opening
+ * its item as a confirmed failure, and the verifier is handed only the items
+ * left open and the fix's diff. No critic runs and no seat's word ends the
  * run: the guard reads the tally (D8 (harness-tallies)). A confirmed `fail`
  * goes to the next builder with its command and what it showed. A resumed
  * full run keeps its contract and its tests, so neither seat runs again.
@@ -83,8 +87,9 @@
  *      │  │  └─ else  no_hidden     no hidden test due this iteration
  *      │  ├─ prove                  branch: did this iteration build to a green gate whose hidden tests passed?
  *      │  │  ├─ then  verify_round  sequence
+ *      │  │  │  ├─ regress          from the second verified round, re-run every command on the record in clean copies of the build root, before any model call
  *      │  │  │  ├─ review           model call reading the change read-only in a throwaway copy, for leads on the lines it adds
- *      │  │  │  └─ verifier         model call with a shell in a throwaway copy of the build root, handed the review's leads, then the harness's re-runs, its tally and the ledger
+ *      │  │  │  └─ verifier         model call with a shell in a throwaway copy of the build root, handed the review's leads (a later round: only the open items and the fix's diff), then the harness's re-runs, its tally and the ledger
  *      │  │  └─ else  no_verifier   nothing to verify this iteration
  *      │  ├─ score                  branch: did this iteration build, with --holdout set?
  *      │  │  ├─ then  holdout       run the hidden holdout in a copy of the build root and archive its output; no seat sees either
@@ -194,6 +199,7 @@ import {
   skip_red_phase,
   skip_verify_phase,
   test_phase,
+  regress_phase,
   review_round_phase,
   verifier_round_phase,
 } from './phases.js';
@@ -440,25 +446,29 @@ function hidden_step(deps: PhaseDeps): Step<LoopState, LoopState> {
 function prove_step(deps: PhaseDeps, seat: VerifierRoundSeat, review: ReviewRoundSeat | undefined): Step<LoopState, LoopState> {
   const verifier = step('verifier', (s: LoopState, ctx) => verifier_round_phase(deps, seat, s, ctx), {
     description:
-      "model call with a shell in a throwaway copy of the build root, handed the review's leads, then the harness's re-runs, its tally and the ledger",
+      "model call with a shell in a throwaway copy of the build root, handed the review's leads (a later round: only the open items and the fix's diff), then the harness's re-runs, its tally and the ledger",
   });
   return branch({
     name: 'prove',
     description: 'did this iteration build to a green gate whose hidden tests passed?',
     when: (s: LoopState) => verify_due(s),
     // oxlint-disable-next-line unicorn/no-thenable
-    then:
-      review === undefined
-        ? verifier
-        : sequence(
-            [
+    then: sequence(
+      [
+        step('regress', (s: LoopState, ctx) => regress_phase(deps, s, ctx), {
+          description: 'from the second verified round, re-run every command on the record in clean copies of the build root, before any model call',
+        }),
+        ...(review === undefined
+          ? []
+          : [
               step('review', (s: LoopState, ctx) => review_round_phase(deps, review, s, ctx), {
                 description: 'model call reading the change read-only in a throwaway copy, for leads on the lines it adds',
               }),
-              verifier,
-            ],
-            { name: 'verify_round' },
-          ),
+            ]),
+        verifier,
+      ],
+      { name: 'verify_round' },
+    ),
     otherwise: step('no_verifier', (s: LoopState) => s, { description: 'nothing to verify this iteration' }),
   });
 }

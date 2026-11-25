@@ -51,6 +51,7 @@ import { prewarm_ollama_model } from '../prewarm.js';
 import type { ContractItem, ResolvedConfig } from '../types.js';
 import { workspace_inventory } from '../workspace_tools.js';
 import { compose_verifier_prompt, resolve_verifier_prompt } from './prompt.js';
+import type { NarrowInput } from './prompt.js';
 import { parse_report } from './schema.js';
 import type { Finding, ItemResult, VerifierReport, VerifierResult } from './schema.js';
 import { verifier_tools } from './tools.js';
@@ -371,6 +372,9 @@ export type VerifierInput = {
   /** The review seat's open leads, for this pass to reproduce or leave;
    * absent on a pass no review preceded. */
   leads?: readonly OpenLead[];
+  /** Set on a round after the first, whose pass is narrow: `items` is then
+   * the open items alone (`compose_verifier_prompt`). */
+  narrow?: NarrowInput;
 };
 
 /** What the seat's session came to: its report as the harness holds it, what
@@ -395,7 +399,8 @@ export async function run_verifier(
   const { config } = deps;
   const env = deps.env ?? process.env;
   const provider = config.critic_provider;
-  if (input.items.length === 0) {
+  // A narrow pass may hold open findings and no item; a wide one needs one.
+  if (input.items.length === 0 && (input.narrow?.findings.length ?? 0) === 0) {
     return { ok: false, reason: 'the contract holds no item, so there is nothing to verify' };
   }
   refuse_uncontained_verifier(
@@ -440,6 +445,7 @@ export async function run_verifier(
           inventory: workspace_inventory(copy.root),
           left_out: copy.left_out,
           ...(input.leads !== undefined ? { leads: input.leads } : {}),
+          ...(input.narrow !== undefined ? { narrow: input.narrow } : {}),
         });
         return await ctx.call(seat, prompt);
       } finally {

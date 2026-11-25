@@ -279,7 +279,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - like: `src/critic/run.ts`
     - proof: `pnpm exec vitest run test/unit/review_prompt.test.ts test/integration/review_seat.test.ts test/unit/claude_cli_permissions.test.ts` passes; the seat has no write tool and no shell, each lead carries a file and a line the change introduced, a lead on an untouched line is dropped, and no lead reaches the builder
     - model: opus (a prompt that has to stay quiet)
-29. [ ] feat(verifier): leads go to the verifier, the rest to a ledger
+29. [x] feat(verifier): leads go to the verifier, the rest to a ledger
     - seam: `src/ledger.ts`, `src/verifier/prompt.ts`, `src/phases.ts`, `src/flow.ts`, `src/iteration.ts`, `src/summary.ts`, `test/integration/leads.test.ts`
     - proof: `pnpm exec vitest run test/integration/leads.test.ts` passes; the verifier's next pass is handed the open leads, a lead it turns into a reproduced `fail` blocks like any other and is marked as raised by a review lead (D47 (failure-source)), every other lead is written to the run's ledger and the summary, and a run whose only findings are ledger entries ends satisfied
     - model: opus (the policy that keeps review from sending work back)

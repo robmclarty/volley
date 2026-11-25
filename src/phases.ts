@@ -64,7 +64,9 @@ import { check_on_seed, place_tests } from './tester/seed_check.js';
 import { error_kind, phase_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
 import type { CheckedReport } from './verdict.js';
-import { reproduce_report } from './verifier/index.js';
+import { merge_narrow, record_commands, reproduce_report, rerun_recorded, standing_items } from './verifier/index.js';
+import type { RegressionRun } from './verifier/index.js';
+import type { NarrowInput, NarrowOpen } from './verifier/prompt.js';
 import { run_verifier, verifier_model } from './verifier/run.js';
 import type { VerifierDeps } from './verifier/run.js';
 import type {
@@ -286,6 +288,7 @@ function next_iteration(s: LoopState): LoopState {
     verifier: null,
     review: null,
     verification: null,
+    regression: null,
   };
 }
 
@@ -711,6 +714,9 @@ export async function review_round_phase(
   const n = s.iteration;
   const contract = s.contract;
   if (contract === null) throw phase_error('review', n, new Error('there is no contract to review against'));
+  // A narrow round with nothing open has no verifier pass for a lead to go
+  // to, so the review isn't called either.
+  if (s.regression !== null && !narrow_open(contract, s.regression)) return { ...s, review: null };
   const root = build_root(config.workspace, config.worktree);
   const patch = collect_patch(change_options(deps, root))?.text.toString('utf8') ?? '';
   if (patch.trim() === '') return { ...s, review: null };
@@ -758,7 +764,13 @@ export type VerifierRoundSeat = Pick<VerifierDeps, 'engine' | 'env' | 'sandbox_e
 /** `verifier`: under `--verify always`, after a green gate whose hidden
  * tests all passed, one fresh verifier session in a throwaway copy of the
  * build root tries each contract item (part 4), and is handed the round's
- * review leads to reproduce. The harness then re-runs every command it
+ * review leads to reproduce. A round after a verified one is narrow: the
+ * regression re-run (`regress_phase`) has already run every recorded
+ * command, the session is handed only the items it left open and the
+ * findings on the record with what each showed, and the fix's diff, and its
+ * report joins the re-run's (`merge_narrow`); with nothing open no session
+ * runs and the re-run alone is tallied. The round leaves the record the next
+ * one re-runs, and the hashes its fix is read against. The harness then re-runs every command it
  * recorded in clean copies, with no model call, skipping any it refuted in
  * an earlier round (D27 (exit-code-reproduction), D33 (pass-reproduced)),
  * and tallies the round (D8 (harness-tallies)): a confirmed `fail` sends the
@@ -779,33 +791,63 @@ export async function verifier_round_phase(
   const n = s.iteration;
   const contract = s.contract;
   if (contract === null) throw phase_error('verifier', n, new Error('there is no contract to verify against'));
-  renderer.phase_start(n, 'verifier');
   const run_dir = run_state_dir(config);
+  const root = build_root(config.workspace, config.worktree);
   const copy = {
-    build_root: resolve(build_root(config.workspace, config.worktree)),
+    build_root: resolve(root),
     linked_modules: linked_modules(config.workspace, config.worktree),
     keep_out: [config.workspace, run_dir],
   };
   const leads = s.review?.leads ?? [];
-  let ran: Awaited<ReturnType<typeof run_verifier>>;
-  try {
-    ran = await run_verifier(
-      { ...copy, ...seat, config, on_chunk: renderer.critic_chunk },
-      { goal: config.prompt, items: contract.items, ...(leads.length > 0 ? { leads } : {}) },
-      ctx,
-    );
-  } catch (err) {
-    throw phase_error('verifier', n, err);
+  const regression = s.regression;
+  const items = regression === null ? contract.items : open_items(contract, regression);
+  let folded = s;
+  let fresh: CheckedReport | null = null;
+  // A wide pass always calls the seat, which refuses a contract with no
+  // item; a narrow one only when an item or a finding is open.
+  if (regression === null || narrow_open(contract, regression)) {
+    renderer.phase_start(n, 'verifier');
+    const narrow = regression === null ? null : narrow_input(deps, root, regression, items, s);
+    let ran: Awaited<ReturnType<typeof run_verifier>>;
+    try {
+      ran = await run_verifier(
+        { ...copy, ...seat, config, on_chunk: renderer.critic_chunk },
+        {
+          goal: config.prompt,
+          items,
+          ...(leads.length > 0 ? { leads } : {}),
+          ...(narrow !== null ? { narrow } : {}),
+        },
+        ctx,
+      );
+    } catch (err) {
+      throw phase_error('verifier', n, err);
+    }
+    if (!ran.ok) throw phase_error('verifier', n, new Error(ran.reason));
+    ran.value.notes.forEach((note) => renderer.warn(`verifier: ${note.subject} ${note.reason}`));
+    folded = accumulate(s, 'verifier', ran.value.result, verifier_model(config));
+    fresh = await reproduce_report(ran.value.report, {
+      ...copy,
+      env: check_env(deps),
+      abort: ctx.abort,
+      refuted: s.refuted,
+    });
+  } else {
+    renderer.info('verifier: nothing is open after the regression re-run, so the re-run alone tallies the round, with no model call');
   }
-  if (!ran.ok) throw phase_error('verifier', n, new Error(ran.reason));
-  ran.value.notes.forEach((note) => renderer.warn(`verifier: ${note.subject} ${note.reason}`));
-  const folded = accumulate(s, 'verifier', ran.value.result, verifier_model(config));
-  const report = await reproduce_report(ran.value.report, {
-    ...copy,
-    env: check_env(deps),
-    abort: ctx.abort,
-    refuted: s.refuted,
-  });
+  const report =
+    regression === null
+      ? (fresh ?? merge_narrow([], { results: [], findings: [] }, null, s.refuted))
+      : merge_narrow(
+          contract.items.map((item) => item.id),
+          regression,
+          fresh,
+          s.refuted,
+        );
+  const slugs = new Set([
+    ...lead_slugs(leads),
+    ...s.recorded.filter((entry) => entry.lead === true).map((entry) => entry.subject),
+  ]);
   const verdict = tally_verdict({
     contract,
     report,
@@ -813,7 +855,7 @@ export async function verifier_round_phase(
     hidden: s.hidden === null ? null : { passed: s.hidden.passed, total: s.hidden.total, failed_items: s.hidden.failed_items },
     round: n,
     history: s.failures,
-    lead_slugs: lead_slugs(leads),
+    lead_slugs: slugs,
   });
   const files = archive_verdict(run_dir, contract, report, verdict);
   archive_refuted(config, report.refuted);
@@ -824,15 +866,139 @@ export async function verifier_round_phase(
       renderer.info(`ledger: ${entry.slug} at ${entry.file}:${String(entry.line)}, a lead the verifier did not reproduce`),
     );
   }
-  renderer.phase_end(n, 'verifier', verdict.status !== 'failed', verdict.status);
-  renderer.cost_line(n, 'verifier', folded.verifier?.cost_usd ?? null, folded.total_cost_usd);
+  if (fresh !== null) {
+    renderer.phase_end(n, 'verifier', verdict.status !== 'failed', verdict.status);
+    renderer.cost_line(n, 'verifier', folded.verifier?.cost_usd ?? null, folded.total_cost_usd);
+  }
   renderer.info(`verdict: ${verdict.status}${verdict.reasons.length > 0 ? ` (${verdict.reasons.join('; ')})` : ''}`);
   return {
     ...folded,
     verification: { report, verdict, files, ...(settled !== null ? { leads: settled } : {}) },
     refuted: report.refuted,
     failures: verdict.failures,
+    recorded: record_commands(report, n, slugs),
+    verified_hashes: Object.fromEntries(snapshot_changes(change_options(deps, root))),
   };
+}
+
+/** The contract's items a narrow round's verifier is handed: every one the
+ * regression re-run left open, in the contract's order. An item stands only
+ * when its recorded `pass` reproduced (`standing_items`). */
+function open_items(contract: Contract, regression: RegressionRun): ContractItem[] {
+  const standing = standing_items(regression);
+  return contract.items.filter((item) => !standing.has(item.id));
+}
+
+/** Whether a narrow round has anything for the verifier: an open item, or a
+ * finding on the record, fixed or not, since the builder was shown its
+ * command. */
+function narrow_open(contract: Contract, regression: RegressionRun): boolean {
+  return open_items(contract, regression).length > 0 || regression.findings.length > 0;
+}
+
+type RerunResult = RegressionRun['results'][number] | RegressionRun['findings'][number];
+
+/** What the regression re-run showed of one recorded command, in words a
+ * narrow pass is handed. */
+function rerun_line(rerun: RerunResult, claimed: 'pass' | 'fail'): string {
+  const check = rerun.check;
+  if (check.outcome === 'fixed') return 'the recorded command now exits 0 in a clean copy';
+  if (check.outcome === 'confirmed') {
+    return claimed === 'pass'
+      ? 'a recorded pass that now fails in a clean copy, twice: a regression'
+      : 'the recorded command still fails in a clean copy, twice';
+  }
+  if (check.outcome === 'reproduced') return 'the recorded pass still holds in a clean copy';
+  return 'reason' in check ? check.reason : 'the recorded command was not run';
+}
+
+/** A narrow pass's input: the open items and findings, each with what the
+ * re-run showed of its recorded command, and the fix's diff. */
+function narrow_input(
+  deps: PhaseDeps,
+  root: string,
+  regression: RegressionRun,
+  items: readonly ContractItem[],
+  s: LoopState,
+): NarrowInput {
+  const rerun = new Map(regression.results.map((result) => [result.item, result]));
+  const open_item = (item: ContractItem): NarrowOpen => {
+    const result = rerun.get(item.id);
+    if (result === undefined) {
+      return { subject: item.id, text: item.text, command: null, rerun: 'no command of it stands on the record yet' };
+    }
+    return {
+      subject: item.id,
+      text: item.text,
+      command: result.command ?? null,
+      rerun: rerun_line(result, result.claimed === 'pass' ? 'pass' : 'fail'),
+    };
+  };
+  const findings = regression.findings.map((finding): NarrowOpen => ({
+    subject: finding.slug,
+    text: finding.text,
+    command: finding.command,
+    rerun: rerun_line(finding, 'fail'),
+  }));
+  const fix = fix_diff(deps, root, s.verified_hashes);
+  return { round: s.iteration, items: items.map(open_item), findings, diff: fix.diff, reverted: fix.reverted };
+}
+
+/** The fix: each file whose content differs from what it held at the last
+ * verified round (`before`), as its section of the build's diff from the
+ * baseline, and each file that went back to the baseline's content. Empty
+ * outside git, where no diff is taken. */
+function fix_diff(
+  deps: PhaseDeps,
+  root: string,
+  before: Readonly<Record<string, string | null>>,
+): { diff: string; reverted: string[] } {
+  const options = change_options(deps, root);
+  const now = snapshot_changes(options);
+  const touched = new Set([...now].filter(([path, hash]) => before[path] !== hash).map(([path]) => path));
+  const reverted = Object.keys(before).filter((path) => !now.has(path)).toSorted();
+  if (touched.size === 0) return { diff: '', reverted };
+  const patch = collect_patch(options)?.text.toString('utf8') ?? '';
+  const sections = patch.split(/^(?=diff --git )/m).filter((section) => section.startsWith('diff --git '));
+  const kept = sections.filter((section) => {
+    const header = section.slice(0, section.indexOf('\n'));
+    return [...touched].some((path) => header === `diff --git a/${path} b/${path}`);
+  });
+  return { diff: kept.join(''), reverted };
+}
+
+/** How a harness command runs over the build with no model call: each in a
+ * throwaway copy of the build root, the workspace and the run's state kept
+ * out of it, with the check's environment and the run's signal. */
+function copy_run_options(deps: PhaseDeps, ctx: RunContext) {
+  const { config } = deps;
+  return {
+    build_root: resolve(build_root(config.workspace, config.worktree)),
+    linked_modules: linked_modules(config.workspace, config.worktree),
+    keep_out: [config.workspace, run_state_dir(config)],
+    env: check_env(deps),
+    abort: ctx.abort,
+  };
+}
+
+/** `regress`: from the full run's second verified round, before any model
+ * call in it, every command on the record runs again in clean copies of the
+ * build root with the check's environment (D27 (exit-code-reproduction), D33
+ * (pass-reproduced)). A recorded `pass` that now fails opens its item as a
+ * confirmed failure; the rest go to the verifier's narrow pass as what each
+ * command showed. A run with no record yet passes straight through. */
+export async function regress_phase(deps: PhaseDeps, s: LoopState, ctx: RunContext): Promise<LoopState> {
+  const { renderer } = deps;
+  if (s.recorded.length === 0) return { ...s, regression: null };
+  const regression = await rerun_recorded(s.recorded, copy_run_options(deps, ctx));
+  const regressed = regression.results.filter((result) => result.claimed === 'pass' && result.status === 'fail');
+  const fixed = [...regression.results, ...regression.findings].filter((entry) => entry.check.outcome === 'fixed');
+  renderer.info(
+    `regression: re-ran ${String(s.recorded.length)} recorded command(s) with no model call; ` +
+      `${String(standing_items(regression).size)} pass(es) hold, ${String(fixed.length)} failure(s) now exit 0` +
+      (regressed.length > 0 ? `, now failing: ${regressed.map((result) => result.item).join(', ')}` : ''),
+  );
+  return { ...s, regression };
 }
 
 /** `build`: one builder session at the build's rung edits the build root, then
@@ -1157,11 +1323,7 @@ export async function holdout_phase(deps: PhaseDeps, s: LoopState, ctx: RunConte
   if (config.holdout === null) return s;
   const run = await score_build({
     command: config.holdout,
-    build_root: resolve(build_root(config.workspace, config.worktree)),
-    linked_modules: linked_modules(config.workspace, config.worktree),
-    keep_out: [config.workspace, run_state_dir(config)],
-    env: check_env(deps),
-    abort: ctx.abort,
+    ...copy_run_options(deps, ctx),
   });
   const log = archive_holdout_log(config, s.iteration, run.log);
   renderer.info(`${run.line}; output in ${log}`);

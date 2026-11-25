@@ -353,12 +353,17 @@ export function archive_refuted(config: ResolvedConfig, refuted: LoopState['refu
 /** What a resumed full run reads back from its state directory: the
  * contract, the red-first tests, the refuted commands, and from the last
  * completed iteration its failure record, its hidden run and its
- * verification, which the next builder hears of. Each is what the run had
+ * verification, which the next builder hears of, and the record of commands
+ * the next round re-runs, with the hashes its narrow pass's diff is read
+ * against. Each is what the run had
  * before it stopped, or none when it hadn't got that far. */
 function archived_full_run(
   run: StateLocation,
   completed: number,
-): Pick<LoopState, 'contract' | 'red_first' | 'refuted' | 'failures' | 'hidden' | 'verification'> {
+): Pick<
+  LoopState,
+  'contract' | 'red_first' | 'refuted' | 'failures' | 'hidden' | 'verification' | 'recorded' | 'verified_hashes'
+> {
   const contract = read_json(state_path(run, CONTRACT_FILE)) as Contract | null;
   const red_first = read_json(state_path(run, RED_FIRST_FILE)) as RedFirstRecord | null;
   const refuted = (read_json(state_path(run, REFUTED_FILE)) as { refuted?: unknown } | null)?.refuted;
@@ -373,6 +378,8 @@ function archived_full_run(
     failures: Array.isArray(recorded?.['failures']) ? (recorded['failures'] as LoopState['failures']) : [],
     hidden: (recorded?.['hidden'] ?? null) as LoopState['hidden'],
     verification: (recorded?.['verification'] ?? null) as Verification | null,
+    recorded: Array.isArray(recorded?.['recorded']) ? (recorded['recorded'] as LoopState['recorded']) : [],
+    verified_hashes: (recorded?.['verified_hashes'] ?? {}) as LoopState['verified_hashes'],
   };
 }
 
@@ -514,6 +521,14 @@ export function archive_iteration(
               : { ...phase_summary(state.review.record), leads: state.review.leads, dropped: state.review.dropped },
           verifier: phase_summary(state.verifier),
           verification: state.verification,
+          // The regression re-run of the record before this iteration's
+          // verifier, or null in a round with no record or no verifier due;
+          // the record it leaves, which the next round re-runs, and the
+          // hashes the next narrow pass's diff is read against. A resumed run
+          // reads the last two back.
+          regression: state.regression,
+          recorded: state.recorded,
+          verified_hashes: state.verified_hashes,
         }
       : {}),
     iteration_cost_usd: state.iteration_cost_usd,
@@ -1072,7 +1087,17 @@ export function load_resume_state(
     // never runs again. Every other run has none of them.
     ...(full
       ? archived_full_run(run, completed)
-      : { contract: null, red_first: null, refuted: [], failures: [], hidden: null, verification: null }),
+      : {
+          contract: null,
+          red_first: null,
+          refuted: [],
+          failures: [],
+          hidden: null,
+          verification: null,
+          recorded: [],
+          verified_hashes: {},
+        }),
+    regression: null,
   };
 
   return {
