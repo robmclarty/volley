@@ -56,6 +56,12 @@ RUN pnpm build \
 # (src/config.ts `detect_containment`).
 ENV VOLLEY_CONTAINED=1
 
+# The state root sits at a top-level path of its own, `/state/volley`, so a
+# full run's Landlock launcher (src/landlock_launch.py) can leave it out of the
+# builder shell's rules. The run's directory is bind-mounted under it, over a
+# tmpfs at /state (src/sandbox.ts `sandbox_run_args`).
+ENV XDG_STATE_HOME=/state
+
 # The bind-mounted worktree lands here; volley's file tools + in-container `bash`
 # resolve workspace-relative paths against it. The pnpm store is mounted at run
 # time (a named volume under the read-only rootfs), so it is not created here.

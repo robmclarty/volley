@@ -422,7 +422,7 @@ describe('--verify always and --hidden-share in the config', () => {
     throw new Error('expected a refusal');
   }
 
-  it('refuses the full run inside the container, and with a builder off claude_cli on the host, by name with exit 5', () => {
+  it('refuses the full run with a builder off claude_cli on the host, by name with exit 5, and takes it in the container (test/integration/landlock.test.ts)', () => {
     const p = places();
     try {
       const local = {
@@ -433,12 +433,10 @@ describe('--verify always and --hidden-share in the config', () => {
         critic_provider: 'ollama' as const,
         critic_model: 'qwen3:8b',
       };
-      expect(refusal(() => resolve_config(local, { env: { VOLLEY_CONTAINED: '1' } }))).toEqual({
-        message: expect.stringContaining("--verify always isn't available inside the container yet"),
-        exit: 5,
-      });
+      const landlock_probe = () => ({ ok: true as const, abi: 6 });
+      expect(resolve_config(local, { env: { VOLLEY_CONTAINED: '1' }, landlock_probe }).verify).toBe('always');
       expect(refusal(() => resolve_config({ ...local, allow_unsandboxed_builder: true }, { env: {} }))).toEqual({
-        message: expect.stringContaining("--verify always isn't available with a ollama builder on the host yet"),
+        message: expect.stringContaining('--verify always with a ollama builder runs inside volley\'s container'),
         exit: 5,
       });
       // Without the full run, the same builder is today's.

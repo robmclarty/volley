@@ -129,11 +129,13 @@ describe('sandbox_run_args (the invocation spec; hardening flag set)', () => {
     const run_state = { root: '/home/me/.local/state/volley', run_id: 'night-42' };
     const args = run_args({ run_state });
     const mounts = args.filter((_, index) => args[index - 1] === '-v');
-    const mount = '/home/me/.local/state/volley/night-42:/home/node/.local/state/volley/night-42';
+    const mount = '/home/me/.local/state/volley/night-42:/state/volley/night-42';
     expect(mounts).toContain(mount);
     // No mount reaches the root itself, where every other run's state sits.
     expect(mounts.some((m) => m.endsWith(`:${SANDBOX_STATE_ROOT}`))).toBe(false);
     expect(args.indexOf(mount)).toBeLessThan(args.lastIndexOf('volley-sandbox:latest'));
+    // The rest of the state root is a private tmpfs, where hidden-test copies sit.
+    expect(args).toContain('/state/volley:exec,uid=501,gid=20,mode=0700');
     // A relative root is resolved on the host, as the worktree's is.
     expect(run_args({ run_state: { root: 'runs', run_id: 'r1' } })).toContain(
       `${process.cwd()}/runs/r1:${SANDBOX_STATE_ROOT}/r1`,
@@ -152,9 +154,9 @@ describe('sandbox_run_args (the invocation spec; hardening flag set)', () => {
     }
   });
 
-  it("names the in-container root after the container's pinned HOME", () => {
-    expect(SANDBOX_STATE_ROOT).toBe('/home/node/.local/state/volley');
-    expect(SANDBOX_STATE_ROOT).toBe(default_state_root({}, '/home/node'));
+  it("names the in-container root at a top-level path of its own, the image's XDG_STATE_HOME", () => {
+    expect(SANDBOX_STATE_ROOT).toBe('/state/volley');
+    expect(SANDBOX_STATE_ROOT).toBe(default_state_root({ XDG_STATE_HOME: '/state' }, '/home/node'));
     expect(run_args().join(' ')).toContain('-e HOME=/home/node');
   });
 

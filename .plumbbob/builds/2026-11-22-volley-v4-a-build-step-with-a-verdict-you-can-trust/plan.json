@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "60755c7a4a34447e95fe0a8e81207ea5161e3e139d4d632239102980b7990a4c"
+    "sha256": "924405d1d09857feab6ff0787d7b43e07d08deafd637cef2e5cbff02be4f8f27"
   },
   "contract_paths": [],
   "decisions": [
@@ -762,7 +762,7 @@
         "text": "`pnpm check` passes; per D22 (retire-tester-prefilter), both flags are refused naming what replaced them, the ladders and `--lean-seats` behave as before, and the keyframes held-by lines that named the removed tests point at tests that exist, shown as a diff for approval"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-38",

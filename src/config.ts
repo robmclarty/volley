@@ -10,6 +10,8 @@ import { randomUUID } from 'node:crypto';
 import { DEFAULT_GATE_PATTERNS } from './changes.js';
 import { resolve_check_runner } from './check/detect.js';
 import { detect_containment } from './containment.js';
+import { probe_landlock, refuse_without_landlock } from './landlock.js';
+import type { LandlockProbe } from './landlock.js';
 import { allowlist_host, is_lan_host, openrouter_api_key, SEAT_URL_PROVIDERS, takes_seat_url } from './engine.js';
 import { resolve_holdout } from './holdout.js';
 import { writable_gate_patterns } from './tester/tools.js';
@@ -204,6 +206,10 @@ export type ResolveOptions = {
   /** A run (the default), or a critique or a verify, which have no builder
    * or loop. */
   mode?: RunMode;
+  /** Read the kernel's Landlock, and the workspace from under it, which a
+   * contained full run needs; the launcher's own probe unless a test says
+   * otherwise. */
+  landlock_probe?: (reach: { deny: readonly string[]; workspace: string }) => LandlockProbe;
 };
 
 /** What only a builder, or the loop around it, uses, with the flag that sets
@@ -586,12 +592,13 @@ function resolve_hidden_share(value: unknown, full_run: boolean): number | undef
 
 /**
  * Refuse a full run whose hidden tests would have no place its builder can't
- * read, before any spend (D55 (landlock-in-container)). Until the builder's
- * shell runs under Landlock in the container (step 48), only a `claude_cli`
- * builder on the host is held away from them, by Claude Code's own sandbox
- * with the state root denied (D42 (host-builder-sandboxed)); a builder in the
- * container, or off `claude_cli` on the host, shares a user and a filesystem
- * with them. And the state root must be its own place, outside the
+ * read, before any spend. On the host only a `claude_cli` builder is held away
+ * from them, by Claude Code's own sandbox with the state root denied (D42
+ * (host-builder-sandboxed)). Inside the container the builder's shell starts
+ * under Landlock with the state root out of reach (D55
+ * (landlock-in-container)), so the kernel must have Landlock, and the builder
+ * must be one whose shell volley starts: a `claude_cli` builder's Bash is
+ * Claude Code's own. And the state root must be its own place, outside the
  * workspace, where the builder works.
  */
 function refuse_unheld_hidden_tests(
@@ -599,19 +606,20 @@ function refuse_unheld_hidden_tests(
   contained: boolean,
   state_dir: string | null,
   workspace: string,
+  landlock: (reach: { deny: readonly string[]; workspace: string }) => LandlockProbe,
 ): void {
-  if (contained) {
+  if (contained && builder_provider === 'claude_cli') {
     throw config_error(
-      "--verify always isn't available inside the container yet: its hidden tests need a place the " +
-        "builder's shell can't read, and the container's shell can read the state root. Run it on the " +
-        'host with a claude_cli builder, or without --verify always',
+      "--verify always inside the container needs a builder whose shell volley starts under Landlock, and " +
+        "a claude_cli builder's shell is Claude Code's own. Use a local or openrouter builder in the " +
+        'container, or run the claude_cli builder on the host',
     );
   }
-  if (builder_provider !== 'claude_cli') {
+  if (!contained && builder_provider !== 'claude_cli') {
     throw config_error(
-      `--verify always isn't available with a ${builder_provider} builder on the host yet: only a ` +
-        "claude_cli builder's shell is held away from its hidden tests (in Claude Code's sandbox). " +
-        'Pass --builder-provider claude_cli, or run without --verify always',
+      `--verify always with a ${builder_provider} builder runs inside volley's container, where its shell ` +
+        "is held away from the hidden tests by Landlock; on the host only a claude_cli builder's shell is " +
+        "(in Claude Code's sandbox). Launch volley in its container, or pass --builder-provider claude_cli",
     );
   }
   if (state_dir === null || path_inside(workspace, state_dir)) {
@@ -620,6 +628,7 @@ function refuse_unheld_hidden_tests(
         'pass --state-dir a directory elsewhere, or leave it unset for the XDG state root',
     );
   }
+  if (contained) refuse_without_landlock(landlock({ deny: [state_dir], workspace }));
 }
 
 /** The full run's red-first tester's model: `--tester-model` (`tester_model`), else
@@ -1191,7 +1200,11 @@ export function resolve_config(
   const run_id = resolve_run_id(options.run_id);
   // A legacy `.volley/` lives in the workspace, already checked writable.
   if (state_dir !== null) validate_run_state_dir(join(state_dir, run_id), contained);
-  if (full_run) refuse_unheld_hidden_tests(builder_provider, contained, state_dir, workspace);
+  if (full_run) {
+    refuse_unheld_hidden_tests(builder_provider, contained, state_dir, workspace, (reach) =>
+      (options.landlock_probe ?? probe_landlock)(reach),
+    );
+  }
   const hidden_share = resolve_hidden_share(raw.hidden_share, full_run);
   // A critique refused it above, with the builder's settings.
   // The holdout runs with volley's own environment, as the check does.

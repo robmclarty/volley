@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 34 — refactor(cli): retire `--tester` and `--critic-prefilter`
+**Current step:** 48 — feat(sandbox): the builder's shell under Landlock, the state root out of reach
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -48,7 +48,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 31. feat(loop): three rounds, one restart with a fresh builder, then stop
 - ☑ 32. feat(verdict): the four statuses and their exit codes
 - ☑ 33. feat(render): the verdict in the summary, `--json` and on stderr
-- ☐ 34. refactor(cli): retire `--tester` and `--critic-prefilter`
+- ☑ 34. refactor(cli): retire `--tester` and `--critic-prefilter`
 - ☐ 38. feat(protocol): runciter criteria in as items, the verdict out
 - ☐ 39. feat(cli): `--items`, a caller's items from a file
 - ☐ 40. feat(acp): the full run from Zed, the verdict as the turn's summary
@@ -76,6 +76,11 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] a resumed --worktree run starts from a fresh checkout of HEAD: the interrupted run's teardown discards its worktree, so the builds before the stop are lost while their feedback is still handed to the next builder (seen at step 31; older than v4)
 - [x] a full run's builder prompt says ITERATION: n by the run's count, so the fresh builder after a restart is told it is on iteration 4 over a seed; src/builder.ts could number it from the restart (seen at step 31)
 - [x] a repeat after the full run's restart could stop the run at once as needs_person, instead of running its second half to the cap first (the spec says the run stops; step 31 runs to the cap)
+- [ ] The gate check, the hidden run and the verifier run builder-written code outside the launcher: a test that cats the state root sends a hidden test back through the check's output (the host D42 path has the same route)
+- [ ] The builder's file tools contain paths by name only: a symlink its shell makes in the workspace to a hidden test is read by volley's own unconfined read_file
+- [ ] Docker Desktop's macOS file share refuses every path under Landlock, so a contained full run on a Mac needs its workspace on a native mount (a named volume) or the D55 fallback
+- [ ] src/landlock_launch.py isn't in package.json files, so an npm-installed volley in a hand-built container can't find its launcher (refused, exit 5)
+- [ ] The red-first tester's seed-check copies sit in /tmp, which a background process the builder left running can read
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -1360,3 +1365,151 @@ folder, so it rides the branch into the PR.)*
   Rob took the lean at the pause. The builder's conflict section now tells it to put both ids on the first line when two items can't both hold. `lift_test_conflict` in `src/phases.ts` reads the first line against the run's items (each tested item, plus each contract item) and sets `TestConflict.contradicts` when it finds two. `run_verdict_of` passes the pair on as the contradiction, so the run ends `needs_person` with `items_contradict` and both ids, and the operator's warning names them. A file whose first line names one item is still a test conflict, even if other ids show up further down. `contradicts` is optional, so a conflict recorded before this change reads the same way it did. `src/builder.ts` and `src/phases.ts` are outside the seam (both are in the reach). Two new tests in `test/integration/test_conflict.test.ts` cover the two-item and one-item cases.
 
 - 2026-11-25 — step 33 checkpointed · 96fdf0dfd — feat(render): the verdict in the summary, `--json` and on stderr (1 drift, 9m)
+- 2026-11-25 — step 34 checkpointed · caeca4f20 — refactor(cli): retire `--tester` and `--critic-prefilter` (1 drift, 30m)
+
+  **Summary**: Both flags are retired, and every other part of the step is done and green. `--tester` and `--critic-prefilter` are refused at exit 5 whatever value they get, and the refusal names the full run as their replacement. The old tester's flow branch, the prefilter's branch, their phases, state, canaries, prompt, preset and acp seat are gone. The ladders and `--lean-seats` behave as before for the critic. The full suite passes (1,231 tests), and so do types, lint, dead code, dupes and links. Three keyframes held-by lines that named deleted tests now point at tests that exist, by the diff in section 1, which Rob approved before it was applied (C6 (keyframes-stand)).
+
+  1. The keyframes diff, approved: three held-by lines repointed, one sentence dropped
+  2. Old configs resume, and a run that recorded either seat on is refused
+  3. The ripple went past the seam, inside the computed reach plus some tests
+  4. Unreleased prefilter entries came out of the CHANGELOG rather than into Removed
+
+  **Readout**:
+
+  ```text
+  check        green: 8 of 10 checks · without docs, spell
+  proof        met: `pnpm check` · exit 0 · 39.3s
+  decisions    3 of 3 honored
+  constraints  8 of 8 honored
+  plumb        seam 12 · reach 16 · out 25
+               - src/cost.ts
+               - src/exit_codes.ts
+               - src/tester/presets/tester.md
+               - src/tester/prompt.ts
+               - src/tester/tools.ts
+               - test/helpers/harness.ts
+               - test/integration/acp_cli.test.ts
+               - test/integration/acp_turn.test.ts
+               - test/integration/baseline_arm.test.ts
+               - test/integration/checkride_gate.test.ts
+               - test/integration/claude_cli_seat.test.ts
+               - test/integration/cli.test.ts
+               - test/integration/full_run.test.ts
+               - test/integration/holdout.test.ts
+               - test/integration/red_first.test.ts
+               - test/integration/run_archive.test.ts
+               - test/integration/verify_cli.test.ts
+               - test/unit/acp_progress.test.ts
+               - test/unit/acp_tools.test.ts
+               - test/unit/critic_tools.test.ts
+               - test/unit/exit_codes.test.ts
+               - test/unit/guard.test.ts
+               - test/unit/lean_seats.test.ts
+               - test/unit/tester_prompt.test.ts
+               - test/unit/tester_tools.test.ts
+  diff         +496 -3961 across 53 files
+               - CHANGELOG.md +5 -5
+               - README.md +87 -227
+               - keyframes.md +4 -6
+               - src/acp.ts +6 -30
+               - src/acp_progress.ts +6 -15
+               - src/acp_tools.ts +2 -47
+               - src/builder.ts +4 -4
+               - and 46 more
+  spent        30 min · 1 turn · 39s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Land step 34; it ends range 8 on its stop card. The check is green with the approved keyframes diff applied.
+
+  **1.** The keyframes diff, approved: three held-by lines repointed, one sentence dropped
+
+  C1 loses its "Until it is retired" sentence about `--tester`. Its two prefilter held-by lines go, and a red-first test that holds the tester to new files in its copy takes their place. C2's tester pointer moves to the red-first containment test, which already existed. Its "because" line now says the harness runs what a tester writes, since the check no longer does.
+
+  ```diff
+  @@ C1 (only-the-builder-changes-the-build)
+  -  critic only reads, and the harness writes its `feedback.md` and `verdict`. Until it is
+  -  retired, `--tester` is the exception: it writes a failing test under the gate paths.
+  +  critic only reads, and the harness writes its `feedback.md` and `verdict`.
+     - because: a seat that changes what it judges is judging its own work.
+     - held-by: file:test/unit/claude_cli_permissions.test.ts#"disallows every write and Bash",
+       file:test/unit/critic_tools.test.ts#"exposes exactly the three read-only tools",
+  -    file:test/unit/claude_cli_permissions.test.ts#"holds the prefilter to the critic",
+  -    file:test/unit/claude_cli_permissions.test.ts#"holds a lean prefilter to the critic's list too",
+  +    file:test/integration/red_first.test.ts#"holds a tool-loop seat's writes to new test and fixture files in the copy",
+       file:test/unit/lean_seats.test.ts#"holds no write tool and no Bash, and keeps its deny list"
+  @@ C2 (contained-builder)
+  -  - because: a local builder runs a real shell, the check runs what a tester writes, and a
+  +  - because: a local builder runs a real shell, the harness runs what a tester writes, and a
+       verifier runs what the builder wrote.
+     - held-by: file:test/unit/config.test.ts#"refuses a local builder with no opt-out",
+  -    file:test/unit/config.test.ts#"refuses a local tester uncontained and not opted out",
+  +    file:test/integration/red_first.test.ts#"refuses a local red-first tester uncontained and not opted out",
+  ```
+
+  **2.** Old configs resume, and a run that recorded either seat on is refused
+
+  `tester: off` or `false`, `VOLLEY_TESTER=off` or empty, and `critic_prefilter: off` read as nothing, because every older run's `config.json` records `tester: false`. A resume of a run that recorded the tester on or a prefilter is refused with the same message, so the run never quietly continues without its seat. At the CLI, the flags are refused even when set to `off`. For JSON shape, `prefilter_cost_usd` (always 0), the `tester_passed_early` status with its exit 2, and `comparison.tester_proof` and `tester_passed_early` all stay. The critic's schema and prompt are byte-for-byte as before, including the `test_findings` field, so a baseline run's critic call is unchanged (C2 (baseline-holds); `baseline_arm` and `local_builder` are green).
+
+  **3.** The ripple went past the seam, inside the computed reach plus some tests
+
+  The 12-path seam was far smaller than the code. Outside it but inside reach: `acp.ts`, `acp_tools.ts`, `acp_progress.ts`, `builder.ts`, `iteration.ts`, `orchestrator.ts`, `preflight.ts`, `workspace.ts`, `summary.ts`, `types.ts`, `render/format.ts` and `tester/run.ts`. Outside both: `cost.ts`, `exit_codes.ts`, `tester/prompt.ts`, `tester/tools.ts`, the deleted `tester/presets/tester.md`, and about 20 test files where retired-seat cases were dropped or adapted. The gate-rule cases in `tester_tools.test.ts` now run against `red_first_tools`, which shares those rules. The flow diagrams in the `flow.ts` header and the README were regenerated. A Sonnet subagent rewrote the README's tester and prefilter prose; I checked it for decision ids and the links slot passed.
+
+  **4.** Unreleased prefilter entries came out of the CHANGELOG rather than into Removed
+
+  `--critic-prefilter` and the tester's baseline check were never released, so their Unreleased entries are gone. `--tester` shipped in v0.12.0, so it gets a Removed entry. The lean-seats and archive entries no longer mention either seat.
+
+- 2026-11-25 — range 8 of 8's stop recorded — run `volley run --verify always` on a real task of Rob's, read the verdict and its evidence, and mark the run in the ledger before the three callers are built on it
+
+  **Summary**: Range 8 built the whole full run, and `volley run --verify always` now works from start to finish. The rounds go contract, red-first tests, build, check, hidden tests, review, then verifier. The harness re-runs what the verifier claims, and later rounds are narrow. A run gets three rounds and, under `--worktree`, one restart with a fresh builder, then ends on one of four statuses. Each status has its own exit code, and every full run is written to the real-use ledger. Step 33 put the verdict where you read it: each item with its result, command and output, plus the refuted commands, the ledger and the first-green hidden count, in `summary.json`, in `--json` and as the last lines of stderr. Step 34 retired `--tester` and `--critic-prefilter`. Two caveats before you reply. First, steps 33 and 34 both strayed outside their planned files: step 34 by 25 paths, mostly tests and `src/tester/`. Second, no live run has been made yet. The stop's real-task run is still yours to do.
+
+  1. Step 34 landed a hair off: the retirement reached 25 paths outside its seam and reach
+  2. Step 33 landed a hair off: two tests outside its seam assert the `--json` shape
+  3. The full run's parts landed as planned in steps 27 to 32
+
+  **Readout**:
+
+  ```text
+  steps        9 of 9 landed
+               - 27 1a72e99 · 41 0a4bef7 · 28 ccb84a6 · 29 78dd8ac · 30 3f99cd1
+               - 31 66f34ff · 32 df0c308 · 33 96fdf0d · 34 caeca4f
+  check        green: 8 of 10 checks, 9 landings · without docs, spell
+  proof        met
+  decisions    9 of 9 honored
+  constraints  8 of 8 honored
+  seam         strayed: 45 paths outside 7 steps' seams
+               - step 27: test/integration/cli.test.ts
+               - step 28: test/integration/cli.test.ts and 1 other
+               - step 29: keyframes.md and 6 others
+               - step 30: src/verifier/index.ts, src/verifier/run.ts
+               - step 32: test/integration/leads.test.ts and 5 others
+               - step 33: test/integration/full_run.test.ts and 1 other
+               - step 34: src/cost.ts and 24 others
+  diff         +6653 -4378 across 81 files
+               - CHANGELOG.md +5 -5
+               - README.md +163 -237
+               - keyframes.md +7 -9
+               - src/acp.ts +6 -30
+               - src/acp_progress.ts +12 -17
+               - src/acp_tools.ts +2 -47
+               - src/builder.ts +69 -9
+               - and 74 more
+  spent        8h 56m · green first run at every landing · 7 drift warnings
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Do the stop's real run next, before range 12. Run `volley run --verify always --worktree` on a small real task in one of your repos, read the stderr lines for each item and `evidence/` under the run's state directory, then mark the run with `volley ledger mark`. All parks are harvested, so nothing else needs a ruling. The run is the first time the whole topology meets real code, and the three callers in range 9 are built on what it shows.
+
+  **1.** Step 34 landed a hair off: the retirement reached 25 paths outside its seam and reach
+
+  Taking out the old tester and the prefilter touched `cost.ts`, `exit_codes.ts`, the `src/tester/` prompt, tools and preset, and about 20 test files, besides the 12 planned paths. Everything is green, and a baseline run's calls are unchanged (C2 (baseline-holds)): the critic's schema and prompt were left exactly as they were. You approved the keyframes diff that repointed C1's and C2's held-by lines at tests that exist, and it was applied before the step landed (C6 (keyframes-stand)).
+
+  **2.** Step 33 landed a hair off: two tests outside its seam assert the `--json` shape
+
+  `full_run.test.ts` now checks the `--json` shape end to end, and the `use_ledger` fixture gained `refuted: []`. The verdict builder lives in `src/summary.ts`, and `iteration.ts` and `orchestrator.ts` call it. The ledger moved onto the run result, so `--json` carries it as `summary.json` already did. A full run's cost line now names the builder, contract, tester and verifier. The review seat's spend is still counted only in the total, as harvested park 8 left it.
+
+  **3.** The full run's parts landed as planned in steps 27 to 32
+
+  The full run topology came in step 27, the ledger and `volley ledger mark` in step 41, and the review seat with its leads in steps 28 and 29. Step 30 added narrow rounds with a regression re-run that makes no model call. Step 31 added the round cap and the one restart. Step 32 added the four statuses and their exit codes, each under the decision its checkpoint cites.

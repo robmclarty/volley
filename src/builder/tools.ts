@@ -42,6 +42,7 @@ import { Agent, buildConnector, interceptors, request } from 'undici';
 import { z } from 'zod';
 import type { Tool, ToolExecContext } from 'fascicle';
 import { command_env } from '../engine.js';
+import { landlock_argv } from '../landlock.js';
 import { read_only_tools, write_tools } from '../workspace_tools.js';
 
 export { WRITE_FILE_MAX_BYTES } from '../workspace_tools.js';
@@ -107,6 +108,9 @@ export type BashExecutor = (
   options: { timeout_ms: number; max_capture_bytes: number },
 ) => BashOutcome;
 
+/** The Landlock launcher and the paths a confined command can't reach. */
+export type BashConfinement = { launcher: string; deny: readonly string[] };
+
 export type BuilderToolOptions = {
   /** Override `BASH_TIMEOUT_MS` (ms). */
   bash_timeout_ms?: number;
@@ -123,6 +127,11 @@ export type BuilderToolOptions = {
    * the seats' keys are taken out. A `--worktree` run sets pnpm's
    * dependency verification off here when the install is linked in. */
   bash_env?: Readonly<Record<string, string>>;
+  /** Start every command the default executor runs through the Landlock
+   * launcher, with each `deny` path's subtree out of reach (`../landlock.ts`).
+   * Set inside the container under `--verify always`; unset, a command starts
+   * in a shell as it always has. */
+  bash_confine?: BashConfinement;
   /** Override `FETCH_MAX_BYTES` (bytes read from the HTTP stream before the cap). */
   fetch_max_bytes?: number;
   /**
@@ -435,17 +444,27 @@ async function run_fetch(raw: unknown, ctx: ToolExecContext, config: FetchConfig
  * read the key its seat spends. `status` is null when a signal (the timeout
  * SIGKILL) killed the process.
  */
-function host_bash_executor(cwd: string, env: Readonly<Record<string, string>>): BashExecutor {
+function host_bash_executor(
+  cwd: string,
+  env: Readonly<Record<string, string>>,
+  confine: BashConfinement | null,
+): BashExecutor {
   return (command, options) => {
-    const result = spawnSync(command, {
-      shell: true,
+    // Confined, the launcher execs `/bin/sh -c <command>` once its ruleset is
+    // applied, the same shell `shell: true` starts.
+    const launch =
+      confine === null ? null : landlock_argv(confine.launcher, confine.deny, command);
+    const spawn_options = {
       cwd,
-      env: command_env(process.env, env),
       encoding: 'utf8',
       timeout: options.timeout_ms,
       killSignal: 'SIGKILL',
       maxBuffer: options.max_capture_bytes,
-    });
+    } as const;
+    const result =
+      launch === null
+        ? spawnSync(command, { ...spawn_options, env: command_env(process.env, env), shell: true })
+        : spawnSync(launch.file, launch.args, { ...spawn_options, env: command_env(process.env, env) });
     return {
       status: result.status,
       stdout: result.stdout ?? '',
@@ -461,7 +480,9 @@ function host_bash_executor(cwd: string, env: Readonly<Record<string, string>>):
 export function builder_tools(workspace: string, options: BuilderToolOptions = {}): Tool[] {
   const bash_timeout_ms = options.bash_timeout_ms ?? BASH_TIMEOUT_MS;
   const bash_max_output_bytes = options.bash_max_output_bytes ?? BASH_MAX_OUTPUT_BYTES;
-  const bash_executor = options.bash_executor ?? host_bash_executor(workspace, options.bash_env ?? {});
+  const bash_executor =
+    options.bash_executor ??
+    host_bash_executor(workspace, options.bash_env ?? {}, options.bash_confine ?? null);
 
   const bash: Tool = {
     name: 'bash',

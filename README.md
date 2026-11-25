@@ -369,10 +369,24 @@ holdout, they gate the run.
   read the hidden tests. Its call passes no `--settings` of its own, since the
   sandbox's carries the same blocks. A `pnpm install` from a registry, or a
   toolchain under `$HOME`, won't run in that shell.
-- **Refused for now (exit 5).** Inside the container, and with a builder off
-  `claude_cli` on the host, the full run is refused: neither shell is held away
-  from the state root yet. So is a run whose state root is inside the
-  workspace, or `--hidden-share` without `--verify always`.
+- **Inside the container**, a local or `openrouter` builder's every shell
+  command starts through a small launcher
+  ([`src/landlock_launch.py`](./src/landlock_launch.py)) that puts it under
+  [Landlock](https://docs.kernel.org/userspace-api/landlock.html) with the
+  state root out of reach: it can't read, list or write anything beneath
+  `/state/volley`, by any path, a symlink or `/proc` included, and the
+  hidden tests' copies sit there too. The cost is that the shell can't list
+  `/` or `/state`. The run checks at startup that the kernel has Landlock and
+  that a confined shell can still read the workspace, and refuses (exit 5),
+  naming why, before anything runs unconfined. Docker Desktop's file share
+  on macOS fails that second check: Landlock refuses every path on a
+  bind-mounted macOS folder, so there the workspace must sit on a native
+  Linux mount. A `claude_cli` builder in the container is refused, since its
+  shell is Claude Code's own. A run without `--verify always` starts its
+  shell as it always has.
+- **Refused (exit 5).** A builder off `claude_cli` on the host, whose shell
+  nothing holds away from the state root; a run whose state root is inside
+  the workspace; and `--hidden-share` without `--verify always`.
 - **Limits.** The hidden tests run the builder's code with the reach the check
   has, outside any sandbox, as the holdout does. Code written to copy what it
   finds there to a place the next session reads would carry a hidden test to
@@ -1144,9 +1158,12 @@ until you mount the run's own host directory where it looks:
 
 1. Create `<root>/<run id>/` on the host first, empty. On Linux, Docker creates
    a missing one owned by root, and the container's user can't write it.
-2. Mount it at `/home/node/.local/state/volley/<run id>`. That's
-   `SANDBOX_STATE_ROOT`, and `run_state` on `sandbox_run_args` renders the
-   flag.
+2. Mount it at `/state/volley/<run id>`, over a tmpfs at `/state/volley`.
+   That's `SANDBOX_STATE_ROOT` (the image sets `XDG_STATE_HOME=/state`, a
+   top-level path of its own, so the full run's Landlock rules can leave it
+   out), and `run_state` on `sandbox_run_args` renders both flags. The tmpfs
+   is where the full run's hidden tests are copied to run, and it leaves with
+   the container.
 3. Pass volley the same `--run-id`.
 
 Without the mount, the run stops before any spend (exit 5) and says what to

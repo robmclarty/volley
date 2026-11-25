@@ -299,7 +299,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/summary.ts`, `src/render/format.ts`, `src/render/renderer.ts`, `src/types.ts`, `test/unit/summary.test.ts`, `test/unit/renderer.test.ts`
     - proof: `pnpm exec vitest run test/unit/summary.test.ts test/unit/renderer.test.ts` passes; the summary lists every item with its result, the command and what it showed, the items that could not be checked, the refuted findings, the ledger and the hidden tests passed of those run at the first green gate (D46 (first-green-hidden)), `--json` carries the same, and stderr ends on one line per item
     - model: sonnet (formatting from a settled shape)
-34. [ ] refactor(cli): retire `--tester` and `--critic-prefilter`
+34. [x] refactor(cli): retire `--tester` and `--critic-prefilter`
     - seam: `src/cli.ts`, `src/config.ts`, `src/flow.ts`, `src/phases.ts`, `src/loop_state.ts`, `src/critic/run.ts`, `src/claude_cli_permissions.ts`, `keyframes.md`, `README.md`, `CHANGELOG.md`, `test/integration/tester_seat.test.ts`, `test/integration/critic_prefilter.test.ts`
     - proof: `pnpm check` passes; per D22 (retire-tester-prefilter), both flags are refused naming what replaced them, the ladders and `--lean-seats` behave as before, and the keyframes held-by lines that named the removed tests point at tests that exist, shown as a diff for approval
     - model: opus (removal across the flow and keyframes held-by lines)

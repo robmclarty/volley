@@ -36,7 +36,8 @@
  * With `--lean-seats`, the dry run says the critic will run in the lean
  * Claude Code session.
  *
- * Under `--verify always`, the full run's tester seat is named.
+ * Under `--verify always`, the full run's tester seat is named, and inside the
+ * container the builder shell's Landlock ABI.
  *
  * The probes are injectable so the exit-code contract is unit-testable without
  * a daemon, a git repo, or a live model endpoint.
@@ -57,6 +58,8 @@ import {
 } from './claude_cli_permissions.js';
 import { builder_rungs, ignores_effort, ladder_rung_text } from './config.js';
 import { detect_containment } from './containment.js';
+import { probe_landlock } from './landlock.js';
+import type { LandlockProbe } from './landlock.js';
 import { critic_off, full_run } from './loop_state.js';
 import { contract_model } from './contract/run.js';
 import { critic_canary } from './critic/run.js';
@@ -326,6 +329,8 @@ export type PreflightProbes = {
   ) => Engine;
   /** What a verify's `claude_cli` verifier's sandbox is judged by. */
   sandbox?: SandboxProbes;
+  /** The kernel's Landlock, read for a contained full run's builder shell. */
+  landlock?: (reach: { deny: readonly string[]; workspace: string } | null) => LandlockProbe;
 };
 
 /** The canary drives the same engine construction the run itself uses, with the
@@ -526,6 +531,18 @@ export async function preflight(
         : 'containment: uncontained on the host (--allow-unsandboxed-builder)',
     );
     renderer.info(`sandbox image: ${config.sandbox_image}`);
+    if (contained && full_run(config)) {
+      // Resolving the config already refused a kernel without Landlock.
+      const landlock = (probes.landlock ?? probe_landlock)(
+        config.state_dir === null ? null : { deny: [config.state_dir], workspace: config.workspace },
+      );
+      renderer.info(
+        landlock.ok
+          ? `builder shell: under Landlock (ABI ${String(landlock.abi)}), the state root ${String(config.state_dir)} out of reach`
+          : `builder shell: no Landlock (${landlock.reason})`,
+      );
+      if (!landlock.ok) return EXIT_CONFIG_ERROR;
+    }
   }
   if (config.mode === 'verify' || full_run(config)) {
     renderer.info(

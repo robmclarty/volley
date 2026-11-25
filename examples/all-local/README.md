@@ -57,7 +57,7 @@ the **same task, criteria, checkride gate, and caps**, so diffing the
   `node_modules` into the fresh worktree at creation (`src/worktree.ts`), so the
   check gate and the builder's `bash` find the toolchain without a re-install.
 - **A state directory for each run**: volley inside keeps the run's state at
-  `/home/node/.local/state/volley/<run id>/`, which sits on the read-only rootfs
+  `/state/volley/<run id>/`, which sits on the read-only rootfs
   until you mount the run's own host directory there. Pick a fresh run id each
   time and create its directory first, empty (on Linux, Docker would create a
   missing one owned by root, which the container's user can't write):
@@ -95,7 +95,8 @@ docker run --rm \
   --read-only --tmpfs /tmp --tmpfs /run --tmpfs /home/node/.cache \
   -e HOME=/home/node -e VOLLEY_MODEL_HOST=host.docker.internal \
   -v "$PWD/examples/all-local:/workspace" \
-  -v "$STATE/$RUN_ID:/home/node/.local/state/volley/$RUN_ID" \
+  --tmpfs /state/volley:exec,uid="$(id -u)",gid="$(id -g)",mode=0700 \
+  -v "$STATE/$RUN_ID:/state/volley/$RUN_ID" \
   -v volley-pnpm-store:/home/node/.local/share/pnpm/store \
   -w /workspace \
   volley-sandbox:latest \

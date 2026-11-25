@@ -57,7 +57,8 @@ docker run --rm \
   --read-only --tmpfs /tmp --tmpfs /run --tmpfs /home/node/.cache \
   -e HOME=/home/node -e VOLLEY_MODEL_HOST=host.docker.internal \
   -v "$PWD/examples/essayist:/workspace" \
-  -v "$STATE/$RUN_ID:/home/node/.local/state/volley/$RUN_ID" \
+  --tmpfs /state/volley:exec,uid="$(id -u)",gid="$(id -g)",mode=0700 \
+  -v "$STATE/$RUN_ID:/state/volley/$RUN_ID" \
   -w /workspace \
   volley-sandbox:latest \
   --config /workspace/volley.config.ts \

@@ -30,6 +30,7 @@ import { builder_rungs, ignores_effort } from './config.js';
 import { accumulate } from './cost.js';
 import { builder_sandboxed, seat_base_url } from './engine.js';
 import type { BuilderSandboxOptions } from './engine.js';
+import { builder_confinement } from './landlock.js';
 import { prewarm_ollama_model } from './prewarm.js';
 import { config_error, phase_error } from './types.js';
 import type { CheckResult, ContractItem, LadderRung, LoopState, ResolvedConfig } from './types.js';
@@ -221,6 +222,9 @@ function builder_tool_options(
     };
   }
   const linked = linked_modules_env(config.workspace, config.worktree);
+  // Inside the container under `--verify always`, each command starts under
+  // Landlock with the state root out of reach (D55 (landlock-in-container)).
+  const confine = deps.tools === undefined ? builder_confinement(config, process.env) : null;
   return {
     // Containment root re-points to the worktree under `--worktree`, so
     // the model's writes, edits, and `bash` cwd land there and leave the
@@ -234,6 +238,7 @@ function builder_tool_options(
             {
               ...(bash_executor !== null ? { bash_executor } : {}),
               ...(Object.keys(linked).length > 0 ? { bash_env: linked } : {}),
+              ...(confine !== null ? { bash_confine: confine } : {}),
             },
           )
         : [...deps.tools],

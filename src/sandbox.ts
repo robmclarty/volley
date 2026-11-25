@@ -37,13 +37,20 @@ const SANDBOX_WORKDIR = '/workspace';
  * brick tools that scribble there. */
 const SANDBOX_HOME = '/home/node';
 
+/** The image's `XDG_STATE_HOME` (`Dockerfile` `ENV`): a top-level path of its
+ * own, so the Landlock ruleset a confined builder shell runs under can leave
+ * the state root out and cost nothing but `ls /` (D55
+ * (landlock-in-container)). */
+const SANDBOX_STATE_HOME = '/state';
+
 /** Where volley inside the container keeps each run's state when no
- * `--state-dir` names a root: the default root under the pinned `HOME`, since
- * the image sets no `XDG_STATE_HOME`. `sandbox_run_args`'s `run_state` binds one
- * run's host directory at that run's directory under it, so the state outlives
- * the `--rm` container. Exported so a harness can map a contained run's
- * `run_state_dir` back to the directory it mounted. */
-export const SANDBOX_STATE_ROOT = default_state_root({}, SANDBOX_HOME);
+ * `--state-dir` names a root: the default root under the image's
+ * `XDG_STATE_HOME`. `sandbox_run_args`'s `run_state` binds one run's host
+ * directory at that run's directory under it, so the state outlives the `--rm`
+ * container, over a private tmpfs at the root itself, where a full run's
+ * hidden-test copies are made. Exported so a harness can map a contained
+ * run's `run_state_dir` back to the directory it mounted. */
+export const SANDBOX_STATE_ROOT = default_state_root({ XDG_STATE_HOME: SANDBOX_STATE_HOME }, SANDBOX_HOME);
 
 /** Named volume for the pnpm store: survives the read-only rootfs and
  * persists the content-addressed store across runs. (Making a `--user`-mapped,
@@ -137,7 +144,7 @@ export function network_run_args(network: SandboxNetwork, network_name: string):
  * source owned by root, which the container's user can't write), and pass the
  * same id to volley as `--run-id`. Keep it outside `build_root`, so the check
  * never reads it, and pass no `XDG_STATE_HOME` in `env`, which would move the
- * root off the mount. Omit it and no state is mounted: a contained run keeping
+ * root off the mount (the image sets it to `SANDBOX_STATE_HOME`). Omit it and no state is mounted: a contained run keeping
  * its state under the default root then stops before spending (exit 5),
  * since the read-only root filesystem leaves it nowhere to write.
  *
@@ -182,9 +189,12 @@ export function sandbox_run_args(options: {
       : [];
   const env = (options.env ?? []).flatMap(([key, value]) => ['-e', `${key}=${value}`]);
   const labels = (options.labels ?? []).flatMap(([key, value]) => ['--label', `${key}=${value}`]);
+  // The run's own directory, over a private tmpfs for the rest of the state
+  // root: the full run's hidden-test copies sit there, and leave with the
+  // container.
   const state =
     options.run_state !== undefined && options.run_state !== null
-      ? ['-v', run_state_mount(options.run_state)]
+      ? ['--tmpfs', state_root_tmpfs(options.uid, options.gid), '-v', run_state_mount(options.run_state)]
       : [];
   const store =
     options.store_volume !== undefined && options.store_volume !== null
@@ -245,6 +255,15 @@ export function sandbox_run_args(options: {
     options.image,
     ...(options.command ?? []),
   ];
+}
+
+/** The `--tmpfs` value for the state root: executable, since a hidden test
+ * runs in a copy there, and private to the container's user when one is
+ * named. Docker makes the directories above a nested mount as root, so the
+ * tmpfs is the root itself, which the user can write. */
+function state_root_tmpfs(uid: number | null, gid: number | null): string {
+  const owner = uid !== null && gid !== null ? `,uid=${String(uid)},gid=${String(gid)},mode=0700` : '';
+  return `${SANDBOX_STATE_ROOT}:exec${owner}`;
 }
 
 /** The `-v` value for one run's state directory. The run id becomes a path on

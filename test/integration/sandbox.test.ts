@@ -13,7 +13,7 @@
  * overrides the image's `volley` entrypoint so a raw shell script can run.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -109,14 +109,17 @@ describe.runIf(RUN)('builder sandbox (real docker run)', () => {
           `ls -A "${SANDBOX_STATE_ROOT}" | tr '\\n' ' ' | sed 's/^/ROOT:/'`,
           'echo',
           `[ -e "${SANDBOX_STATE_ROOT}/other-run" ] && echo "OTHER:visible" || echo "OTHER:invisible"`,
-          `mkdir "${SANDBOX_STATE_ROOT}/planted" 2>/dev/null && echo "PLANT:written" || echo "PLANT:refused"`,
+          // The rest of the root is the container's own tmpfs: a write there
+          // never reaches the host's root.
+          `mkdir "${SANDBOX_STATE_ROOT}/planted" && echo "PLANT:in-container"`,
         ].join('\n');
         const out = run_in_sandbox(workspace, script, 'none', { root: state_root, run_id: 'run-1' });
         expect(out.status, out.stderr).toBe(0);
         expect(readFileSync(join(state_root, 'run-1', 'summary.json'), 'utf8')).toBe('probe\n');
         expect(out.stdout).toContain('ROOT:run-1 ');
         expect(out.stdout).toContain('OTHER:invisible');
-        expect(out.stdout).toContain('PLANT:refused');
+        expect(out.stdout).toContain('PLANT:in-container');
+        expect(existsSync(join(state_root, 'planted'))).toBe(false);
         // The host's other run is untouched.
         expect(readFileSync(join(state_root, 'other-run', 'config.json'), 'utf8')).toBe(
           '{"check":"true"}\n',
