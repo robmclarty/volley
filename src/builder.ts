@@ -54,6 +54,9 @@ function test_conflict_section(): string {
     `${TEST_CONFLICT_FILE} at the top of the workspace: the item's id on its first`,
     'line, then why its test conflicts with the task. Then finish. The run stops',
     'there for a person to rule on the item.',
+    '',
+    'If two items contradict, so that no work can meet both, write the same file',
+    "with both items' ids on its first line, then why they contradict. Then finish.",
   ].join('\n');
 }
 

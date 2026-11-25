@@ -8,6 +8,8 @@ import {
   archive_verdict,
   type CheckedReport,
   fold_failures,
+  run_verdict,
+  type RunVerdictInput,
   tally_verdict,
 } from '../../src/verdict.js';
 import { write_atomic } from '../../src/workspace.js';
@@ -172,6 +174,85 @@ describe('fold_failures', () => {
     });
     expect(round_two.status).toBe('satisfied');
     expect(round_two.failures).toEqual([expect.objectContaining({ subject: 'S1', source: 'contract_item', gone_at_end: true })]);
+  });
+});
+
+describe('run_verdict', () => {
+  function record(subject: string, first_round: number, last_round: number, gone_at_end = false): FailureRecord {
+    const key = `contract_item:${subject}`;
+    return { key, source: 'contract_item', subject, command: `check ${subject}`, first_round, last_round, gone_at_end };
+  }
+
+  const ran_out: RunVerdictInput = {
+    converged: false,
+    last: 'failed',
+    conflict: null,
+    contradiction: null,
+    failures: [],
+    repeats: [],
+    restart_after: null,
+  };
+
+  it("ends satisfied, or satisfied with items unverified, on the last round's tally when the guard accepted it", () => {
+    expect(run_verdict({ ...ran_out, converged: true, last: 'satisfied' })).toEqual({
+      status: 'satisfied',
+      needs_person: null,
+      reasons: [],
+    });
+    expect(run_verdict({ ...ran_out, converged: true, last: 'satisfied_unverified' }).status).toBe('satisfied_unverified');
+  });
+
+  it('is not converged when the rounds ran out on failures that kept changing, and names the ones open', () => {
+    const failures = [record('S1', 4, 4, true), record('S2', 5, 5), record('S1', 1, 6)];
+    expect(run_verdict({ ...ran_out, failures, restart_after: 3 })).toEqual({
+      status: 'not_converged',
+      needs_person: null,
+      reasons: ['the rounds ran out with failures open: S2, S1'],
+    });
+    // A failure seen before the restart and again after it, but never twice
+    // running, is one that kept changing (D41 (repeat-restarts)).
+    expect(run_verdict({ ...ran_out, failures: [record('S1', 2, 6)], restart_after: 3 }).status).toBe('not_converged');
+  });
+
+  it('needs a person for the same failure again, after the restart or with no restart to take', () => {
+    const failures = [record('S1', 2, 6), record('S2', 6, 6)];
+    expect(run_verdict({ ...ran_out, failures, repeats: ['contract_item:S1'], restart_after: 3 })).toEqual({
+      status: 'needs_person',
+      needs_person: { reason: 'same_failure_again', subjects: ['S1'] },
+      reasons: ['the same failure again after the restart: S1'],
+    });
+    expect(run_verdict({ ...ran_out, failures, repeats: ['contract_item:S1'] }).reasons).toEqual([
+      'the same failure again in two rounds running: S1',
+    ]);
+    // A repeat that is gone at the end is no failure to rule on.
+    const gone = [record('S1', 2, 5, true)];
+    expect(run_verdict({ ...ran_out, failures: gone, repeats: ['contract_item:S1'] }).status).toBe('not_converged');
+  });
+
+  it('needs a person for a flagged test, named by its item or else its file, whatever the tally', () => {
+    const conflict = { item: 'S2', file: 'test/s2.test.ts' };
+    expect(run_verdict({ ...ran_out, converged: true, last: 'satisfied', conflict })).toEqual({
+      status: 'needs_person',
+      needs_person: { reason: 'test_conflict', subjects: ['S2'] },
+      reasons: ['a build flagged a test as conflicting with the goal: S2'],
+    });
+    expect(run_verdict({ ...ran_out, conflict: { item: null, file: 'test/s2.test.ts' } }).needs_person).toEqual({
+      reason: 'test_conflict',
+      subjects: ['test/s2.test.ts'],
+    });
+  });
+
+  it('needs a person for two items that contradict, and names both', () => {
+    expect(run_verdict({ ...ran_out, contradiction: ['S1', 'C1'] })).toEqual({
+      status: 'needs_person',
+      needs_person: { reason: 'items_contradict', subjects: ['S1', 'C1'] },
+      reasons: ['two items contradict: S1 and C1'],
+    });
+  });
+
+  it('never ends satisfied on a failed or missing tally, whatever the guard said', () => {
+    expect(run_verdict({ ...ran_out, converged: true, last: 'failed' }).status).toBe('not_converged');
+    expect(run_verdict({ ...ran_out, converged: true, last: null }).status).toBe('not_converged');
   });
 });
 

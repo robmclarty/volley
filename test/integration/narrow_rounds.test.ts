@@ -214,7 +214,7 @@ describe('narrow rounds under --verify always', () => {
       const { engine, seen } = engine_for(f, fix_beta());
       const result = await run(f, engine);
 
-      expect(result.status).toBe('success');
+      expect(result.status).toBe('satisfied');
       expect(result.iterations_completed).toBe(2);
       expect(seen.map((entry) => entry.seat)).toEqual([
         'contract',
@@ -323,7 +323,7 @@ describe('narrow rounds under --verify always', () => {
       });
       const result = await run(f, engine);
 
-      expect(result.status).toBe('success');
+      expect(result.status).toBe('satisfied');
       expect(result.iterations_completed).toBe(3);
       const run_dir = run_state_dir(f.config);
       const second = read(join(run_dir, 'iterations', '002', 'summary.json')) as {

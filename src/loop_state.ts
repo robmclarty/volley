@@ -6,6 +6,8 @@
  */
 import type { CheckrideSummary } from './check/checkride.js';
 import { cost_cap_hit, EMPTY_USAGE } from './cost.js';
+import { run_verdict } from './verdict.js';
+import type { RunVerdict } from './verdict.js';
 import type {
   CheckResult,
   ClimbReason,
@@ -347,10 +349,40 @@ export function gate(
   };
 }
 
-export function status_of(value: LoopState, converged: boolean): RunStatus {
+/** A full run's ending as the harness tallies it from the final state
+ * (`run_verdict`), or null for a run that ended on a halt of its own (a gate
+ * edit, the cost cap), which keeps its status. A conflict file that named two
+ * items is the build's flag that they contradict. */
+export function run_verdict_of(value: LoopState, converged: boolean): RunVerdict | null {
+  if (value.halt !== null && value.halt !== 'test_conflict') return null;
+  const contradicts = value.test_conflict?.contradicts ?? null;
+  return run_verdict({
+    converged,
+    last: value.verification?.verdict.status ?? null,
+    conflict: contradicts === null ? value.test_conflict : null,
+    contradiction: contradicts,
+    failures: value.failures,
+    repeats: value.repeats,
+    restart_after: value.restart?.after_round ?? null,
+  });
+}
+
+/** The status a finished run ends on. A full run (`--verify always`, read
+ * off `config`) ends on one of the four the harness tallies, unless a halt
+ * of its own ended it; every other run keeps `success` and
+ * `budget_exhausted`. */
+export function status_of(
+  value: LoopState,
+  converged: boolean,
+  config?: Pick<ResolvedConfig, 'verify'>,
+): RunStatus {
   if (value.halt === 'test_conflict') return 'needs_person';
   if (value.halt === 'gate_edit') return 'gate_edit_blocked';
   if (value.halt === 'tester_passed_early') return 'tester_passed_early';
   if (value.halt === 'cost_cap') return 'cost_cap_reached';
+  if (config?.verify === 'always') {
+    const ending = run_verdict_of(value, converged);
+    if (ending !== null) return ending.status;
+  }
   return converged ? 'success' : 'budget_exhausted';
 }

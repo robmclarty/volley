@@ -27,7 +27,7 @@ import type { CheckrideSummary } from './check/checkride.js';
 import { CHECK_STEP_ID } from './phases.js';
 import type { PhaseEvent, VerdictEvent } from './phases.js';
 import type { RunSummary } from './summary.js';
-import { error_kind } from './types.js';
+import { converged_status, error_kind } from './types.js';
 import type { CheckResult, PhaseError, RunStatus, Verdict, VolleyPhase } from './types.js';
 
 type SessionUpdate = ReturnType<typeof to_session_updates>[number];
@@ -297,6 +297,9 @@ function verdict_text(event: VerdictEvent): string {
 const ENDINGS: Partial<Record<RunStatus, (count: number) => string>> = {
   success: (count) => `**Converged** in ${rounds(count)}.`,
   budget_exhausted: (count) => `**Not converged** after ${rounds(count)}, the most this run allows.`,
+  satisfied: (count) => `**Satisfied** in ${rounds(count)}.`,
+  satisfied_unverified: (count) => `**Satisfied, with items unverified,** in ${rounds(count)}.`,
+  not_converged: (count) => `**Not converged** after ${rounds(count)}, the most this run allows.`,
   cost_cap_reached: (count) => `**Not converged**: the run reached its cost cap after ${rounds(count)}.`,
   gate_edit_blocked: (count) =>
     `**Stopped** after ${rounds(count)}: the builder edited the gate, and --fail-on-gate-edit ends the run.`,
@@ -307,7 +310,7 @@ const ENDINGS: Partial<Record<RunStatus, (count: number) => string>> = {
 function finished_text(event: FinishedSummary): string {
   const ending =
     ENDINGS[event.status]?.(event.rounds) ?? `**Ended ${event.status}** after ${rounds(event.rounds)}.`;
-  const converged = event.status === 'success';
+  const converged = converged_status(event.status);
   return [
     `${ending} Last verdict: ${verdict_words(event.verdict)}.`,
     !converged && event.unmet_criteria.length > 0

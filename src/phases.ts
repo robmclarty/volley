@@ -1117,6 +1117,23 @@ function tested_items(s: LoopState): Set<string> {
   return new Set([...record.accepted.map((test) => test.item), ...record.hidden.tests.map((test) => test.item)]);
 }
 
+/** The ids of the items the run has: each with a test, and each on the
+ * contract. */
+function known_items(s: LoopState): Set<string> {
+  return new Set([...tested_items(s), ...(s.contract?.items.map((item) => item.id) ?? [])]);
+}
+
+/** The two items a conflict file's first line names, of those in `items`,
+ * when it names two: the build's flag that they contradict. */
+function contradicting_items(text: string, items: ReadonlySet<string>): [string, string] | null {
+  const first = text.split('\n', 1)[0] ?? '';
+  const ids = [...new Set([...first.matchAll(/\b([SC]\d+)\b/g)].map((match) => match[1]))].filter(
+    (id): id is string => id !== undefined && items.has(id),
+  );
+  const [a, b] = ids;
+  return a !== undefined && b !== undefined ? [a, b] : null;
+}
+
 /** The first item id `text` names of those in `items`, or null when it names
  * none of them. */
 function named_item(text: string, items: ReadonlySet<string>): string | null {
@@ -1152,13 +1169,19 @@ function lift_test_conflict(deps: PhaseDeps, root: string, s: LoopState): TestCo
     throw phase_error('builder', s.iteration, err);
   }
   const run_dir = run_state_dir(config);
+  const file = relative(run_dir, join(iteration_dir(config, s.iteration), TEST_CONFLICT_FILE));
+  const contradicts = contradicting_items(text, known_items(s));
   const conflict: TestConflict = {
     item: named_item(text, tested_items(s)),
-    file: relative(run_dir, join(iteration_dir(config, s.iteration), TEST_CONFLICT_FILE)),
+    file,
+    ...(contradicts !== null ? { contradicts } : {}),
   };
+  const flagged =
+    contradicts !== null
+      ? `${contradicts[0]} and ${contradicts[1]} as contradicting each other`
+      : `${conflict.item === null ? 'a test, naming no item the run has a test for,' : `the test for ${conflict.item}`} as conflicting with the goal`;
   renderer.warn(
-    `test conflict: the build flagged ${conflict.item === null ? 'a test, naming no item the run has a test for,' : `the test for ${conflict.item}`} ` +
-      `as conflicting with the goal; the run stops for a person (needs_person). The note is in ${join(run_dir, conflict.file)}`,
+    `test conflict: the build flagged ${flagged}; the run stops for a person (needs_person). The note is in ${join(run_dir, file)}`,
   );
   return conflict;
 }

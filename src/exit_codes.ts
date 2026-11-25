@@ -16,8 +16,9 @@ export const EXIT_COST_CAP = 7;
  * distinct from a failed check (4) and from a budget exhaustion (2), because
  * nothing failed — the run refused to count a pass it could not trust. */
 export const EXIT_GATE_EDIT = 8;
-/** The run stopped for a person to rule: a build flagged a test as
- * conflicting with the goal (D31 (status-exit-codes)). */
+/** A full run stopped for a person to rule: a build flagged a test as
+ * conflicting with the goal, the same failure came back after the restart,
+ * or two items contradict (D31 (status-exit-codes)). */
 export const EXIT_NEEDS_PERSON = 9;
 export const EXIT_INTERRUPTED = 130;
 
@@ -32,9 +33,15 @@ export const PROTOCOL_EXIT_CONTRACT_VIOLATION = 2;
 
 export function exit_code_for_status(status: RunStatus): number {
   switch (status) {
+    // A full run's two satisfied endings exit as a converged run does (D31
+    // (status-exit-codes)).
     case 'success':
+    case 'satisfied':
+    case 'satisfied_unverified':
       return EXIT_SUCCESS;
     case 'budget_exhausted':
+    // A full run whose rounds ran out on failures that kept changing.
+    case 'not_converged':
     // A critique that didn't pass exits as a run that didn't converge does,
     // and so does a verify whose tally failed: a red gate or a confirmed
     // failure.

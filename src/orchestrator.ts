@@ -46,7 +46,7 @@ import { write_run_summary } from './summary.js';
 import { trust_key_path } from './trust.js';
 import { record_use_run } from './use_ledger.js';
 import type { Renderer } from './render/renderer.js';
-import { config_error, error_kind } from './types.js';
+import { config_error, converged_status, error_kind } from './types.js';
 import type { Contract, LoopState, ResolvedConfig, RunResult, RunStatus, VerifySummary } from './types.js';
 import {
   initialize_run_state,
@@ -152,7 +152,7 @@ export async function run_volley(
         log: (message) => renderer.info(message),
         // The one case teardown must keep rather than force-delete: a converged run
         // that integrated nothing, whose only copy of its work is the worktree.
-        salvage: (result) => fate === 'salvage' && result.status === 'success',
+        salvage: (result) => fate === 'salvage' && converged_status(result.status),
       },
       async () => {
         // Whole-process containment: volley runs *inside* its hardened
@@ -176,7 +176,7 @@ export async function run_volley(
         // integrated. Gated on `--git` too (`fate === 'integrate'`), so volley only
         // commits to the workspace branch when the operator opted into checkpoints;
         // without it the same work is salvaged onto its own branch instead.
-        if (fate === 'integrate' && result.status === 'success') {
+        if (fate === 'integrate' && converged_status(result.status)) {
           integrate_worktree(config.workspace, branch, `volley run ${config.run_id}: integrate worktree (squash)`);
           renderer.info(`worktree: squash-merged ${branch} onto the workspace branch`);
         }
@@ -287,7 +287,7 @@ async function run_loop(
 
   try {
     const { value, converged } = await execute_flow(config, deps, flow, { resume_from });
-    const status = status_of(value, converged);
+    const status = status_of(value, converged, config);
     const result = run_result_from_state(config, value, status, new Date().toISOString());
     write_run_summary(config, result);
     return result;

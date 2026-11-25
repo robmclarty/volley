@@ -131,7 +131,7 @@ function seed_run(f: Fixture, run_id: string, verdict: VerdictStatus | null): vo
   record_use_run(
     config,
     {
-      status: verdict === 'failed' || verdict === null ? 'budget_exhausted' : 'success',
+      status: verdict === 'failed' || verdict === null ? 'not_converged' : verdict,
       ...(verdict !== null
         ? {
             verify: {
@@ -161,7 +161,7 @@ describe('the real-use ledger', () => {
     const f = fixture();
     try {
       const result = await run(f, full_run_engine(f), 'cli');
-      expect(result.status).toBe('success');
+      expect(result.status).toBe('satisfied');
       const entries = read_use_ledger(f.root);
       expect(entries).toHaveLength(1);
       const entry = entries[0] as UseRunEntry;
@@ -170,7 +170,7 @@ describe('the real-use ledger', () => {
         kind: 'run',
         run_id: 'ledger-run',
         caller: 'cli',
-        status: 'success',
+        status: 'satisfied',
         verdict: 'satisfied',
         run_state_dir: run_dir,
         contract: join(run_dir, 'contract.md'),

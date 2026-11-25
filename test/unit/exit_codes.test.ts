@@ -14,6 +14,7 @@ import {
   EXIT_GATE_EDIT,
   EXIT_CRITIC_ERROR,
   EXIT_INTERRUPTED,
+  EXIT_NEEDS_PERSON,
   EXIT_SUCCESS,
   exit_code_for_error,
   exit_code_for_status,
@@ -28,6 +29,40 @@ describe('exit_code_for_status', () => {
     expect(exit_code_for_status('gate_edit_blocked')).toBe(EXIT_GATE_EDIT);
     expect(exit_code_for_status('tester_passed_early')).toBe(EXIT_BUDGET_EXHAUSTED);
     expect(exit_code_for_status('interrupted')).toBe(EXIT_INTERRUPTED);
+  });
+
+  it("gives a full run's four statuses the codes D31 (status-exit-codes) sets", () => {
+    expect(exit_code_for_status('satisfied')).toBe(0);
+    expect(exit_code_for_status('satisfied_unverified')).toBe(0);
+    expect(exit_code_for_status('not_converged')).toBe(2);
+    expect(exit_code_for_status('needs_person')).toBe(9);
+    expect(EXIT_NEEDS_PERSON).toBe(9);
+  });
+
+  it('keeps every old status on the code it always had', () => {
+    expect(EXIT_SUCCESS).toBe(0);
+    expect(EXIT_BUDGET_EXHAUSTED).toBe(2);
+    expect(EXIT_BUILDER_ERROR).toBe(3);
+    expect(EXIT_CHECK_ERROR).toBe(4);
+    expect(EXIT_CONFIG_ERROR).toBe(5);
+    expect(EXIT_CRITIC_ERROR).toBe(6);
+    expect(EXIT_COST_CAP).toBe(7);
+    expect(EXIT_GATE_EDIT).toBe(8);
+    expect(EXIT_INTERRUPTED).toBe(130);
+    const old = {
+      success: 0,
+      budget_exhausted: 2,
+      rejected: 2,
+      tester_passed_early: 2,
+      error: 3,
+      running: 3,
+      cost_cap_reached: 7,
+      gate_edit_blocked: 8,
+      interrupted: 130,
+    } as const;
+    for (const [status, code] of Object.entries(old)) {
+      expect(exit_code_for_status(status as keyof typeof old)).toBe(code);
+    }
   });
 
   it("a critique's or a verify's failure exits as an unconverged run does", () => {

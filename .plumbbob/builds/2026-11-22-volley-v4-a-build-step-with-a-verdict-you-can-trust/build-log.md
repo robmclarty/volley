@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 31 — feat(loop): three rounds, one restart with a fresh builder, then stop
+**Current step:** 32 — feat(verdict): the four statuses and their exit codes
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -45,7 +45,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 28. feat(review): the read-only review seat, findings as leads
 - ☑ 29. feat(verifier): leads go to the verifier, the rest to a ledger
 - ☑ 30. feat(loop): narrow rounds, a regression re-run with no model call
-- ☐ 31. feat(loop): three rounds, one restart with a fresh builder, then stop
+- ☑ 31. feat(loop): three rounds, one restart with a fresh builder, then stop
 - ☐ 32. feat(verdict): the four statuses and their exit codes
 - ☐ 33. feat(render): the verdict in the summary, `--json` and on stderr
 - ☐ 34. refactor(cli): retire `--tester` and `--critic-prefilter`
@@ -73,8 +73,9 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] hidden tests run the builder's code unsandboxed on the host (as the holdout and the check do), so build code that copies what it finds at test time into the workspace would carry a hidden test to the next session: decide whether hidden runs go under the claude_code sandbox or a write-restricted sandbox-exec
 - [x] the review seat's spend joins the run total but has no review_cost_usd counter of its own; step 33 (render) is the natural home
 - [x] the review reads the whole diff from the baseline, so the harness-placed visible red-first tests show as added files it could raise leads on; consider filtering them out of the review's patch
-- [ ] a resumed --worktree run starts from a fresh checkout of HEAD: the interrupted run's teardown discards its worktree, so the builds before the stop are lost while their feedback is still handed to the next builder (seen at step 31; older than v4)
-- [ ] a full run's builder prompt says ITERATION: n by the run's count, so the fresh builder after a restart is told it is on iteration 4 over a seed; src/builder.ts could number it from the restart (seen at step 31)
+- [x] a resumed --worktree run starts from a fresh checkout of HEAD: the interrupted run's teardown discards its worktree, so the builds before the stop are lost while their feedback is still handed to the next builder (seen at step 31; older than v4)
+- [x] a full run's builder prompt says ITERATION: n by the run's count, so the fresh builder after a restart is told it is on iteration 4 over a seed; src/builder.ts could number it from the restart (seen at step 31)
+- [ ] a repeat after the full run's restart could stop the run at once as needs_person, instead of running its second half to the cap first (the spec says the run stops; step 31 runs to the cap)
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -106,6 +107,9 @@ Harvest results this boundary:
 - 2026-11-25, at the step 30 boundary: 2 parked ideas, classified.
 - **tangent**: park 8 · the review seat's spend joins the run total but has no review_cost_usd counter of its own; step 33 (render) is the natural home → step 33's render can add the counter when it lays out per-seat spend, and nothing before it reads one
 - **tangent**: park 9 · the review reads the whole diff from the baseline, so the harness-placed visible red-first tests show as added files it could raise leads on; consider filtering them out of the review's patch → a lead on a harness-placed test goes to the verifier or the ledger and never sends work back, so it costs noise, not correctness
+- 2026-11-25, at the step 31 boundary: 2 parked ideas, classified.
+- **tangent**: park 10 · a resumed --worktree run starts from a fresh checkout of HEAD: the interrupted run's teardown discards its worktree, so the builds before the stop are lost while their feedback is still handed to the next builder (seen at step 31; older than v4) → it is older than v4 and no step ahead resumes a worktree run; the restart's own resume cases pass because the locked tests are put back either way
+- **tangent**: park 11 · a full run's builder prompt says ITERATION: n by the run's count, so the fresh builder after a restart is told it is on iteration 4 over a seed; src/builder.ts could number it from the restart (seen at step 31) → the fresh builder's prompt already carries no earlier feedback, and the number alone has not been seen to mislead one
 
 ## Log
 
@@ -1218,3 +1222,83 @@ folder, so it rides the branch into the PR.)*
   **4.** Outside the seam
 
   All of these are in the computed reach except one. `src/types.ts` holds the three new state fields. `src/iteration.ts` writes them to the summary and reads them back on resume. `src/verifier/index.ts` holds the exports. `src/verifier/run.ts` is the one file in neither seam nor reach: it passes `narrow` to the prompt and relaxes the zero-item guard for a narrow pass. Two gate findings are fixed: a `for` in a step body broke `flow-no-loops`, and the holdout's copy options were cloned, now shared as `copy_run_options`. The full-run diagram in the `src/flow.ts` header is regenerated with the `regress` row. The existing leads, full-run, resume and baseline-arm suites pass unchanged.
+
+- 2026-11-25 — step 31 checkpointed · 66f34ffe2 — feat(loop): three rounds, one restart with a fresh builder, then stop (13m)
+
+  **Summary**: A full run now stops its rounds at `--max-iterations`, which defaults to 3 under `--verify always`. Under `--worktree`, rounds that end at the cap with the work not accepted, or that show the same failure twice running, put the worktree back at the seed with the locked tests, and a builder told nothing of those rounds gets as many again before the run stops. With no worktree nothing is reset and the run stops at the cap. A resumed run lands in the half it stopped in. Two files outside the seam changed, `src/types.ts` and `src/iteration.ts`, because the restart is run state that has to be typed, archived and read back; section 2 has the reason. A run that ends this way still reports `budget_exhausted`, since the four statuses are step 32's.
+
+  1. The rounds are two fascicle loops, one inside the other, and both read where the run is off its state
+  2. Two files outside the seam changed, because the restart is state
+  3. Three calls the plan left open, each taken the narrow way
+  4. The worktree reset is guarded, and the fresh builder's prompt is round 1's
+  5. The default cap changed for full runs only, and two things are parked
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/integration/roun…` · exit 0 · 14.3s
+  decisions    3 of 3 honored
+  constraints  8 of 8 honored
+  plumb        seam 7 · reach 2 · out 0
+  diff         +793 -64 across 9 files
+               - src/cli.ts +10 -3
+               - src/config.ts +6 -1
+               - src/flow.ts +99 -36
+               - src/iteration.ts +33 -2
+               - src/loop_state.ts +106 -16
+               - src/phases.ts +62 -6
+               - src/types.ts +18 -0
+               - and 2 more
+  spent        13 min · 1 turn · 49s gate · green first run
+  ```
+
+  **Verdict**: ● Plumb
+
+  **Recommendation**: Approve step 31 and build step 32 next. The proof and the full check are green, the baseline arm is unchanged, and the one thing a run still lacks here, a status that tells a spent run from a budget one, is exactly what step 32 adds on the state this step records.
+
+  **1.** The rounds are two fascicle loops, one inside the other, and both read where the run is off its state
+
+  `build_full_flow` in `src/flow.ts` wraps the existing round loop in an outer loop named `halves`, with at most two rounds. Its body is a branch (`again`), then `hand_over`, then the round loop. The branch runs `restart` when `restart_due` says so and passes through otherwise. The outer guard (`settled`) stops unless a restart is due.
+
+  The inner loop's guard now counts the rounds itself, from the seed the run last started from (`half_spent` in `src/loop_state.ts`), where it used to lean on fascicle's `max_rounds`. That is what makes a resume work: one loop object serves both halves and a resumed run alike, and `max_rounds` is fixed when the flow is built. The loop's `finish` reports `converged: false` when the guard stopped rounds that ran out.
+
+  `gate` was split into `ruling` (accepted, or what halts) and `ran_out` (the half is spent). For a run with no verifier `ran_out` is always false, so every stop is the one it was, and the baseline tests are green, per C2 (baseline-holds).
+
+  I tried two round loops in a row first, on paper. It drew the whole round tree twice in the diagram and needed a third step to skip the first loop on a resume, so I dropped it.
+
+  `rules/flow-no-loops.yml` passes in the check's `struct` slot.
+
+  **2.** Two files outside the seam changed, because the restart is state
+
+  The step's seam has no `src/types.ts` and no `src/iteration.ts`, and it has no stored reach. I touched both:
+
+  - `src/types.ts`: two fields on `LoopState`. `restart` is the round the restart came after and why. `repeats` is the keys of the failures open this round and the one before with the same reproduction.
+  - `src/iteration.ts`: both fields are written into each iteration's `summary.json` and read back by `load_resume_state`, 35 lines in all.
+
+  I looked for a way to stay inside the seam. Keeping the restart in a side file that `src/phases.ts` reads would have worked, but it would have put a second copy of run state beside `LoopState` that the guard could not see. I took the two strays instead. If you would rather the seam be widened in the plan than flagged here, that is a `/plumbbob:refine`.
+
+  The proof names `test/integration/resume.test.ts`, which passes untouched. The resume cases for the halves are in `test/integration/round_cap.test.ts`, which is in the seam.
+
+  **3.** Three calls the plan left open, each taken the narrow way
+
+  - **What restarts at round 3.** The proof says "a failure still confirmed after round 3". I restart on any round 3 whose work is not accepted, a red gate or a failed hidden test included, since a run that stops there for a red gate under `--worktree` has its restart unused. Say so if you want it held to a confirmed failure.
+  - **A repeat with no restart to follow changes nothing.** With no worktree, or after the restart, the same failure twice running does not stop the rounds early; they run to the cap. D41 (repeat-restarts) says the same failure after the restart is needs a person, and that status and any early stop for it are step 32's. `repeats` is recorded every round, so step 32 has it.
+  - **What "the same reproduction" is.** The same failure key open in two consecutive verified rounds with the same command. A hidden test has no command a seat may see, so the same item's hidden test failing twice running counts. A round with a red gate folds no failures, so it breaks the run of two.
+
+  **4.** The worktree reset is guarded, and the fresh builder's prompt is round 1's
+
+  `reset_worktree` in `src/worktree.ts` runs `git reset --hard <seed>` and `git clean -ffdx -e node_modules` in the worktree, so checkpoint commits, untracked files and ignored build output all go, and the linked `node_modules` stays. It first checks that git names the worktree itself as the top of its tree, on the run's own branch, and refuses otherwise: a build can delete the checkout's `.git` file, and git would then act on whatever repository holds the directory. The locked tests come back through `restore_locked`, from the harness's copies.
+
+  The restart keeps the contract, the tests, the refuted list, the failure record and the recorded commands. It clears the hashes the narrow pass reads a fix against, so the first verified round after it re-runs the record and shows the verifier the whole new build's diff.
+
+  The test holds the fresh builder's prompt equal to round 1's but for the `ITERATION:` number.
+
+  **5.** The default cap changed for full runs only, and two things are parked
+
+  `--max-iterations` defaults to 3 under `--verify always` and stays 10 everywhere else. The README's flag table still says 10 with no word on the full run, which step 42 owns. `volley resume` refuses a full run by its halves now, with its own message; every other run gets the message it had.
+
+  Parked, both seen while testing the resume:
+
+  - A resumed `--worktree` run starts from a fresh checkout, because the interrupted run's teardown discards its worktree. The builds before the stop are lost while their feedback still goes to the next builder. This is older than v4. The restart's resume cases pass because the locked tests are put back either way.
+  - The fresh builder is told `ITERATION: 4` over a seed. Numbering it from the restart is a change to `src/builder.ts`.

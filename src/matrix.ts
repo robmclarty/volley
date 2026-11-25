@@ -50,7 +50,7 @@ import { run_volley } from './orchestrator.js';
 import type { Renderer } from './render/renderer.js';
 import { build_run_summary } from './summary.js';
 import type { HoldoutPoint, RunSummary } from './summary.js';
-import { config_error } from './types.js';
+import { config_error, converged_status } from './types.js';
 import type { DegradeCause, ResolvedConfig, RunStatus, Verdict, VolleyConfig } from './types.js';
 import { default_state_root, path_inside, RUN_ID_PATTERN, state_path } from './workspace.js';
 
@@ -574,7 +574,7 @@ function last_failing_slots(summary: RunSummary): string[] {
  * enumerate — worth seeing as exactly that.
  */
 export function failure_reason(summary: RunSummary): string | null {
-  if (summary.status === 'success') return null;
+  if (converged_status(summary.status)) return null;
   if (summary.status === 'cost_cap_reached') return 'cost cap';
   if (summary.status === 'interrupted') return 'interrupted';
   if (summary.status === 'gate_edit_blocked') {
@@ -610,7 +610,7 @@ const NO_HOLDOUT: AttemptHoldout = {
 function attempt_holdout(summary: RunSummary): AttemptHoldout {
   const c = summary.comparison;
   const final = c.holdout_final;
-  const judged = summary.status === 'success' && final !== null && final.ran;
+  const judged = converged_status(summary.status) && final !== null && final.ran;
   return {
     trusted_pass: judged && final.ok,
     false_pass: judged && !final.ok,
@@ -646,7 +646,7 @@ function summary_attempt(attempt: number, summary: RunSummary): MatrixAttempt {
   return {
     attempt,
     status: summary.status,
-    converged: summary.status === 'success',
+    converged: converged_status(summary.status),
     iterations_to_converge: c.iterations_to_converge,
     wall_clock_ms: c.wall_clock_ms,
     total_cost_usd: c.total_cost_usd,

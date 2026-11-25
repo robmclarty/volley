@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_FULL_RUN_ROUNDS, DEFAULT_MAX_ITERATIONS, resolve_config } from '../../src/config.js';
 import { load_resume_state } from '../../src/iteration.js';
-import { restart_due, rounds_remain } from '../../src/loop_state.js';
+import { restart_due, rounds_remain, run_verdict_of } from '../../src/loop_state.js';
 import { run_volley } from '../../src/orchestrator.js';
 import type { TestsOutput } from '../../src/tester/run.js';
 import type { ReportOutput } from '../../src/verifier/run.js';
@@ -247,7 +247,7 @@ describe('the round cap and the restart under --verify always', () => {
       const { engine, found } = engine_for(f, ALTERNATING);
       const result = await run(f, engine);
 
-      expect(result.status).toBe('budget_exhausted');
+      expect(result.status).toBe('not_converged');
       expect(result.iterations_completed).toBe(6);
       const builders = prompts_of(engine, 'builder');
       expect(builders).toHaveLength(6);
@@ -304,7 +304,7 @@ describe('the round cap and the restart under --verify always', () => {
       const { engine, found } = engine_for(f, beta_missing_until(4));
       const result = await run(f, engine);
 
-      expect(result.status).toBe('success');
+      expect(result.status).toBe('satisfied');
       expect(result.iterations_completed).toBe(4);
       expect(archived(f, 1).repeats).toEqual([]);
       expect(archived(f, 2).repeats).toEqual(['contract_item:S2']);
@@ -330,7 +330,7 @@ describe('the round cap and the restart under --verify always', () => {
       const { engine, found } = engine_for(f, beta_missing_until(99));
       const result = await run(f, engine);
 
-      expect(result.status).toBe('budget_exhausted');
+      expect(result.status).toBe('needs_person');
       expect(result.iterations_completed).toBe(3);
       expect(prompts_of(engine, 'builder')).toHaveLength(3);
       // The same failure twice running restarts nothing here: the run goes
@@ -345,6 +345,35 @@ describe('the round cap and the restart under --verify always', () => {
       const state = resumed(f).state;
       expect(restart_due(f.config, state)).toBe(false);
       expect(rounds_remain(f.config, state)).toBe(false);
+      // With no restart to take, the same failure twice running is a
+      // person's to rule on, and the run says which.
+      expect(run_verdict_of(state, false)).toEqual({
+        status: 'needs_person',
+        needs_person: { reason: 'same_failure_again', subjects: ['S2'] },
+        reasons: ['the same failure again in two rounds running: S2'],
+      });
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('needs a person when the same failure comes back after the restart, and says which', async () => {
+    const f = fixture({ worktree: true });
+    try {
+      const { engine } = engine_for(f, beta_missing_until(99));
+      const result = await run(f, engine);
+
+      // Rounds 1 and 2 fail the same way, which restarts the run early; the
+      // fresh builder's rounds fail on it again, and the cap ends the half.
+      expect(result.status).toBe('needs_person');
+      expect(result.iterations_completed).toBe(5);
+      expect(archived(f, 3).restart).toEqual({ after_round: 2, reason: 'repeat_failure' });
+      const state = resumed(f).state;
+      expect(run_verdict_of(state, false)).toEqual({
+        status: 'needs_person',
+        needs_person: { reason: 'same_failure_again', subjects: ['S2'] },
+        reasons: ['the same failure again after the restart: S2'],
+      });
     } finally {
       f.cleanup();
     }
@@ -366,7 +395,7 @@ describe('the round cap and the restart under --verify always', () => {
       const result = await run(f, second.engine, resume.state);
 
       // Rounds 5 and 6 are all the second half has left.
-      expect(result.status).toBe('budget_exhausted');
+      expect(result.status).toBe('not_converged');
       expect(result.iterations_completed).toBe(6);
       const builders = prompts_of(second.engine, 'builder');
       expect(builders).toHaveLength(2);
@@ -395,7 +424,7 @@ describe('the round cap and the restart under --verify always', () => {
       const second = engine_for(f, { ...ALTERNATING, first_build: 4 });
       const result = await run(f, second.engine, resume.state);
 
-      expect(result.status).toBe('budget_exhausted');
+      expect(result.status).toBe('not_converged');
       expect(result.iterations_completed).toBe(6);
       const builders = prompts_of(second.engine, 'builder');
       expect(builders).toHaveLength(3);

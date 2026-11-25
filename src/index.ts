@@ -5,7 +5,10 @@
 export { resolve_config, load_config_file, expand_at_file } from './config.js';
 export { run_critique, run_verify, run_volley } from './orchestrator.js';
 export type { CritiqueDeps, VerifyDeps } from './orchestrator.js';
-export { gate, initial_state, status_of } from './loop_state.js';
+export { gate, initial_state, run_verdict_of, status_of } from './loop_state.js';
+export { run_verdict } from './verdict.js';
+export type { RunVerdict, RunVerdictInput } from './verdict.js';
+export { converged_status } from './types.js';
 export { verdict_schema } from './critic/run.js';
 export type { VerdictOutput } from './critic/run.js';
 export { create_renderer } from './render/renderer.js';
@@ -44,6 +47,8 @@ export {
   EXIT_CONFIG_ERROR,
   EXIT_CRITIC_ERROR,
   EXIT_COST_CAP,
+  EXIT_GATE_EDIT,
+  EXIT_NEEDS_PERSON,
   EXIT_INTERRUPTED,
 } from './exit_codes.js';
 export type {
@@ -58,11 +63,14 @@ export type {
   HaltReason,
   LadderRung,
   LoopState,
+  NeedsPerson,
+  NeedsPersonReason,
   PhaseRecord,
   ResolvedConfig,
   RunMode,
   RunResult,
   RunStatus,
+  RunVerdictStatus,
   Verdict,
   VerdictStatus,
   VerifyItemStatus,

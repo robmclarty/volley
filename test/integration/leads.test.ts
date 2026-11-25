@@ -189,7 +189,7 @@ describe('review leads under --verify always', () => {
       expect(verifier).toContain('REVIEW LEADS');
       expect(verifier).toContain(`- unrequested-debug (src/alpha.txt:2): ${LEAD_TEXT}`);
       expect(verifier).not.toContain('seed-line');
-      expect(result.status).toBe('success');
+      expect(result.status).toBe('satisfied');
     } finally {
       f.cleanup();
     }
@@ -205,7 +205,7 @@ describe('review leads under --verify always', () => {
       });
       const result = await run(f, engine);
 
-      expect(result.status).toBe('success');
+      expect(result.status).toBe('satisfied');
       expect(result.iterations_completed).toBe(2);
       const builders = engine.calls.filter((call) => seat_of(call) === 'builder').map(prompt_text);
       const second = builders[1] ?? '';
@@ -253,7 +253,7 @@ describe('review leads under --verify always', () => {
       });
       const result = await run(f, engine);
 
-      expect(result.status).toBe('success');
+      expect(result.status).toBe('satisfied');
       expect(result.iterations_completed).toBe(1);
       expect(result.verify?.status).toBe('satisfied');
       expect(engine.calls.filter((call) => seat_of(call) === 'builder')).toHaveLength(1);

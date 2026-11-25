@@ -27,7 +27,7 @@ import { parse_items } from '../../src/contract/index.js';
 import { exit_code_for_status, EXIT_NEEDS_PERSON } from '../../src/exit_codes.js';
 import { build_flow, red_first_step } from '../../src/flow.js';
 import type { LoopOutcome } from '../../src/flow.js';
-import { initial_state, status_of } from '../../src/loop_state.js';
+import { initial_state, run_verdict_of, status_of } from '../../src/loop_state.js';
 import type { TestsOutput } from '../../src/tester/run.js';
 import type { ContractItem, LoopState, ResolvedConfig } from '../../src/types.js';
 import { run_state_dir } from '../../src/workspace.js';
@@ -256,6 +256,48 @@ describe('a test the builder flags as conflicting with the goal', () => {
       expect(outcome.value.test_conflict).toEqual({ item: 'S1', file: `iterations/002/${TEST_CONFLICT_FILE}` });
       expect(status_of(outcome.value, outcome.converged)).toBe('needs_person');
       expect(iteration_summary(f, 1)['test_conflict']).toBeNull();
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('reads two items on the first line as the two contradicting, and the run says which', async () => {
+    const f = fixture();
+    try {
+      const start = await red_first(f);
+      const { outcome, systems, warnings } = await build(f, start, (_n, root) => {
+        write(root, TEST_CONFLICT_FILE, 'S1 S2\n\nS1 needs src/feature.mjs and S2 rules out any new file.\n');
+      });
+      expect(systems[0]).toContain("with both items' ids on its first line");
+      expect(outcome.value.halt).toBe('test_conflict');
+      expect(outcome.value.test_conflict).toEqual({
+        item: 'S1',
+        file: `iterations/001/${TEST_CONFLICT_FILE}`,
+        contradicts: ['S1', 'S2'],
+      });
+      const status = status_of(outcome.value, outcome.converged, f.config);
+      expect(status).toBe('needs_person');
+      expect(exit_code_for_status(status)).toBe(EXIT_NEEDS_PERSON);
+      expect(run_verdict_of(outcome.value, outcome.converged)).toEqual({
+        status: 'needs_person',
+        needs_person: { reason: 'items_contradict', subjects: ['S1', 'S2'] },
+        reasons: ['two items contradict: S1 and S2'],
+      });
+      expect(warnings.find((line) => line.startsWith('test conflict:'))).toContain('S1 and S2 as contradicting each other');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('reads one item named on the first line, and others only below it, as a test conflict', async () => {
+    const f = fixture();
+    try {
+      const start = await red_first(f);
+      const { outcome } = await build(f, start, (_n, root) => {
+        write(root, TEST_CONFLICT_FILE, 'S2\n\nS2 tests a file S1 never needs.\n');
+      });
+      expect(outcome.value.test_conflict).toEqual({ item: 'S2', file: `iterations/001/${TEST_CONFLICT_FILE}` });
+      expect(run_verdict_of(outcome.value, outcome.converged)?.needs_person).toEqual({ reason: 'test_conflict', subjects: ['S2'] });
     } finally {
       f.cleanup();
     }

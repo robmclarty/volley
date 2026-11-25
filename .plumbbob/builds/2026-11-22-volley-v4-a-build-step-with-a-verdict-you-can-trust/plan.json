@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "75580aad216c1b6b7e3ce56b47818af02ec8647ad06c097acc42c8e36164cff1"
+    "sha256": "3e94b5aaee39c0aca192c40205ba3c09a963b0b2cbe63c2e4b2a7efcd5598f25"
   },
   "contract_paths": [],
   "decisions": [
@@ -677,7 +677,7 @@
         "text": "`pnpm exec vitest run test/integration/round_cap.test.ts test/integration/resume.test.ts` passes; under `--worktree`, with a failure still confirmed after round 3, or the same failure in two consecutive rounds (D41 (repeat-restarts)), the worktree returns to the seed plus the locked tests, a builder that has seen no earlier feedback gets up to 3 more rounds with the contract and the recorded commands kept, the run then stops, a run with no worktree stops at round 3 with no restart (D37 (no-caller-commits)), `rules/flow-no-loops.yml` still passes, and a resume lands in the right half"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-32",

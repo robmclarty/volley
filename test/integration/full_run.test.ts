@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { aborted_error } from 'fascicle';
 import { resolve_config } from '../../src/config.js';
 import { contract_model } from '../../src/contract/run.js';
+import { exit_code_for_status, EXIT_SUCCESS } from '../../src/exit_codes.js';
 import { load_resume_state } from '../../src/iteration.js';
 import { run_volley } from '../../src/orchestrator.js';
 import { tester_model } from '../../src/tester/run.js';
@@ -208,7 +209,9 @@ describe('the full run under --verify always', () => {
       });
       const result = await run(f, engine);
 
-      expect(result.status).toBe('success');
+      expect(result.status).toBe('satisfied');
+      // A satisfied full run exits as a converged run always has (D31 (status-exit-codes)).
+      expect(exit_code_for_status(result.status)).toBe(EXIT_SUCCESS);
       expect(result.iterations_completed).toBe(1);
       const seats = engine.calls.map(seat_of);
       expect(seats).toEqual(['contract', 'tester', 'builder', 'review', 'verifier']);
@@ -294,7 +297,7 @@ describe('the full run under --verify always', () => {
       });
       const result = await run(f, engine);
 
-      expect(result.status).toBe('success');
+      expect(result.status).toBe('satisfied');
       expect(result.iterations_completed).toBe(2);
       const builder_prompts = engine.calls.filter((call) => seat_of(call) === 'builder').map(prompt_text);
       expect(builder_prompts[0]).not.toContain('CONFIRMED FAILURES');
@@ -385,7 +388,8 @@ describe('the full run under --verify always', () => {
         readFileSync(join(run_state_dir(config), 'evidence', 'S2.json'), 'utf8'),
       ) as { check: { outcome: string } };
       expect(evidence.check.outcome).toBe('dropped');
-      expect(result.status).toBe('success');
+      expect(result.status).toBe('satisfied_unverified');
+      expect(exit_code_for_status(result.status)).toBe(EXIT_SUCCESS);
       expect(result.verify?.status).toBe('satisfied_unverified');
     } finally {
       f.cleanup();

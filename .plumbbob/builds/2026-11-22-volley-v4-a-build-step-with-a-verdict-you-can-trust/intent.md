@@ -287,7 +287,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/phases.ts`, `src/flow.ts`, `src/verifier/prompt.ts`, `src/verifier/reproduce.ts`, `src/loop_state.ts`, `test/integration/narrow_rounds.test.ts`
     - proof: `pnpm exec vitest run test/integration/narrow_rounds.test.ts` passes; from round 2 the harness re-runs every recorded command in a copy before any model call, a `pass` that now fails opens that item as a confirmed failure, and the verifier's prompt holds only the open failures and the fix's diff
     - model: opus (state carried between rounds)
-31. [ ] feat(loop): three rounds, one restart with a fresh builder, then stop
+31. [x] feat(loop): three rounds, one restart with a fresh builder, then stop
     - seam: `src/flow.ts`, `src/loop_state.ts`, `src/phases.ts`, `src/config.ts`, `src/cli.ts`, `src/worktree.ts`, `test/integration/round_cap.test.ts`
     - proof: `pnpm exec vitest run test/integration/round_cap.test.ts test/integration/resume.test.ts` passes; under `--worktree`, with a failure still confirmed after round 3, or the same failure in two consecutive rounds (D41 (repeat-restarts)), the worktree returns to the seed plus the locked tests, a builder that has seen no earlier feedback gets up to 3 more rounds with the contract and the recorded commands kept, the run then stops, a run with no worktree stops at round 3 with no restart (D37 (no-caller-commits)), `rules/flow-no-loops.yml` still passes, and a resume lands in the right half
     - model: fable (two loops composed in fascicle without a hand-written one)

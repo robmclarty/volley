@@ -87,6 +87,23 @@ export type Contract = {
  * past this one round come later. */
 export type VerdictStatus = 'satisfied' | 'satisfied_unverified' | 'failed';
 
+/** What a full run (`--verify always`) ends on, past its last round's tally
+ * (`run_verdict` in `src/verdict.ts`): `satisfied` and `satisfied_unverified`
+ * as the last round's tally had them, `not_converged` when the rounds ran out
+ * on failures that kept changing, and `needs_person` when a person must rule
+ * (D41 (repeat-restarts), D31 (status-exit-codes)). */
+export type RunVerdictStatus = 'satisfied' | 'satisfied_unverified' | 'not_converged' | 'needs_person';
+
+/** Why a full run stopped for a person: a build flagged a test as conflicting
+ * with the goal, the same failure came back (after the restart, or in two
+ * rounds running where there was no restart to take), or two items
+ * contradict. */
+export type NeedsPersonReason = 'test_conflict' | 'same_failure_again' | 'items_contradict';
+
+/** A `needs_person` ending, and what it names: the item or file a conflict
+ * flagged, the failures' subjects that came back, or the two items. */
+export type NeedsPerson = { reason: NeedsPersonReason; subjects: string[] };
+
 /** The part that raised a confirmed failure: a hidden test, the verifier on
  * a contract item, a verifier finding beyond the contract, or a review lead
  * the verifier turned into a reproduced `fail`. */
@@ -161,6 +178,13 @@ export type RunStatus =
   | 'running'
   | 'success'
   | 'budget_exhausted'
+  /** A full run's endings (`RunVerdictStatus`, D31 (status-exit-codes)):
+   * `success` and `budget_exhausted` are every other run's, and a full run
+   * ends on these instead. `satisfied` and `satisfied_unverified` exit 0, as
+   * `success` does, and `not_converged` exits 2, as `budget_exhausted` does. */
+  | 'satisfied'
+  | 'satisfied_unverified'
+  | 'not_converged'
   | 'cost_cap_reached'
   /** The builder edited the gate that judges it, under `--fail-on-gate-edit`:
    * the run halts on the spot rather than iterating, because a check the builder
@@ -174,10 +198,11 @@ export type RunStatus =
    * failed, on the one change it reviewed. A verify's too: its tally came to
    * `failed`, a red gate or a confirmed failure. A run never ends this way. */
   | 'rejected'
-  /** The builder flagged a test as conflicting with the goal, under
-   * `--verify always`: the run stops for a person to rule on the item rather
-   * than have the builder bend the work to the test or the test to the work
-   * (D13 (conflict-by-file)). */
+  /** A full run stopped for a person to rule (`NeedsPerson`): the builder
+   * flagged a test as conflicting with the goal, rather than bend the work to
+   * the test or the test to the work (D13 (conflict-by-file)), the same
+   * failure came back after the restart (D41 (repeat-restarts)), or two items
+   * contradict. */
   | 'needs_person'
   | 'interrupted'
   | 'error';
@@ -624,8 +649,10 @@ export type HaltReason = 'cost_cap' | 'gate_edit' | 'tester_passed_early' | 'tes
 /** A build's flag that a test conflicts with the goal: the contract item it
  * named, or null when it named none the run has a test for, and where the
  * harness put the file it wrote, as a path from the run's state directory
- * (D13 (conflict-by-file)). */
-export type TestConflict = { item: string | null; file: string };
+ * (D13 (conflict-by-file)). `contradicts` is there when the file's first
+ * line names two of the run's items: no build can hold both, so the flag is
+ * that the two contradict, and the run says which. */
+export type TestConflict = { item: string | null; file: string; contradicts?: [string, string] };
 
 /** Why a build ran one rung up the ladder from the build before it: that
  * build's check failed, or its check passed and the critic, or the prefilter
@@ -982,4 +1009,10 @@ export function error_kind(err: unknown): string | null {
     return typeof kind === 'string' ? kind : null;
   }
   return null;
+}
+
+/** Whether a run's status is one it converged on: `success`, or a full
+ * run's `satisfied` or `satisfied_unverified`. */
+export function converged_status(status: RunStatus): boolean {
+  return status === 'success' || status === 'satisfied' || status === 'satisfied_unverified';
 }

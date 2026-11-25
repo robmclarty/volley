@@ -410,9 +410,17 @@ opt-in: `--verify never`, the default, is the run described above, and
   runs again.
 - **When it stops.** On a green gate, passed hidden tests and a tally that
   isn't `failed`; or on the iteration cap, the cost cap, a gate edit refused
-  by `--fail-on-gate-edit`, or a test conflict. The four statuses and their
-  exit codes aren't built yet: a run that ends satisfied exits 0, and one
-  that runs out of iterations exits 2 as `budget_exhausted`.
+  by `--fail-on-gate-edit`, or a test conflict.
+- **How it ends.** The harness tallies the run, with no model call, into one
+  of four statuses: `satisfied` (exit 0), every item's `pass` reproduced;
+  `satisfied_unverified` (exit 0), the same with some items at
+  `cannot_verify`, which the run reports and doesn't refuse the build for;
+  `not_converged` (exit 2), the rounds ran out on failures that kept
+  changing; and `needs_person` (exit 9), when a build flagged a test as
+  conflicting with the goal, or two items as contradicting each other (both
+  ids on the first line of `VOLLEY_TEST_CONFLICT.md`), or the same failure
+  came back in the last two rounds after the restart (or with no restart to
+  take, without `--worktree`). A gate edit and the cost cap end it as they end any run.
 - **The seats.** `--verify-provider`, `--verify-url` and `--verify-model`
   set the contract, tester and verifier seats, each defaulting to the
   critic's value; `--contract-model`, `--tester-model` and `--verifier-model`
@@ -696,15 +704,15 @@ checkride.
 
 | Code | Meaning |
 |---|---|
-| 0 | Check passed and verdict approved. |
-| 2 | Max iterations reached without success; for `volley critique`, the critic asked for changes or the check failed; for `volley verify`, the harness confirmed a failure or the check failed; with `--tester on`, the check passed on the tester's test before any build (`tester_passed_early`). |
+| 0 | Check passed and verdict approved; under `--verify always`, `satisfied` or `satisfied_unverified`. |
+| 2 | Max iterations reached without success (under `--verify always`, `not_converged`); for `volley critique`, the critic asked for changes or the check failed; for `volley verify`, the harness confirmed a failure or the check failed; with `--tester on`, the check passed on the tester's test before any build (`tester_passed_early`). |
 | 3 | Builder, tester or provider error. |
 | 4 | Check pipeline error (broken pipeline, not failing checks). |
 | 5 | Configuration error. |
 | 6 | Critic, prefilter, contract seat or verifier error (schema validation failed after repair attempts, or the seat's report was refused). |
 | 7 | Cost cap reached. |
 | 8 | The builder edited the gate and `--fail-on-gate-edit` was set. |
-| 9 | Under `--verify always`, the builder flagged a test as conflicting with the goal (`needs_person`): the run stops for a person to rule on the item it named. |
+| 9 | Under `--verify always`, `needs_person`: the builder flagged a test as conflicting with the goal or two items as contradicting each other, or the same failure came back in the last two rounds with no restart left to take. The run stops for a person to rule on what it names. |
 | 130 | Interrupted (SIGINT); resumable. |
 
 Under `--protocol runciter.run/1` volley exits by the protocol's own table

@@ -31,6 +31,7 @@ import type {
   TesterProof,
   Verdict,
 } from './types.js';
+import { converged_status } from './types.js';
 import { run_state_dir, state_path } from './workspace.js';
 
 /** How a role reached the model. volley stays on the `ai_sdk` transport for the
@@ -368,7 +369,7 @@ export function build_run_summary(config: ResolvedConfig, result: RunResult): Ru
       builder_transport: config.mode !== 'run' ? null : transport_of(config.builder_provider),
       critic_transport: transport_of(config.critic_provider),
       iterations_to_converge:
-        result.status === 'success' ? result.iterations_completed : null,
+        converged_status(result.status) ? result.iterations_completed : null,
       wall_clock_ms,
       total_cost_usd: result.total_cost_usd,
       builder_cost_usd: result.builder_cost_usd,

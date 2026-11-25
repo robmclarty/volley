@@ -307,6 +307,10 @@ describe('fail_reason_of', () => {
     const table: Array<[RunStatus, string | null]> = [
       ['success', null],
       ['budget_exhausted', 'iterations_exhausted'],
+      ['satisfied', null],
+      ['satisfied_unverified', null],
+      ['not_converged', 'iterations_exhausted'],
+      ['needs_person', 'not_passed'],
       ['cost_cap_reached', 'cost_cap'],
       ['gate_edit_blocked', 'gate_edit_blocked'],
       ['interrupted', 'interrupted'],

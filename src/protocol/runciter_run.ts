@@ -316,8 +316,11 @@ function error_detail(error: unknown): string | null {
 export function fail_reason_of(status: RunStatus, error?: unknown): RunnerFailReason | null {
   switch (status) {
     case 'success':
+    case 'satisfied':
+    case 'satisfied_unverified':
       return null;
     case 'budget_exhausted':
+    case 'not_converged':
       return 'iterations_exhausted';
     case 'cost_cap_reached':
       return 'cost_cap';

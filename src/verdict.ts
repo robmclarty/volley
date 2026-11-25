@@ -28,7 +28,16 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { print_items } from './contract/index.js';
 import type { reproduce_report } from './verifier/index.js';
-import type { Contract, ContractItem, FailureRecord, FailureSource, VerdictStatus } from './types.js';
+import type {
+  Contract,
+  ContractItem,
+  FailureRecord,
+  FailureSource,
+  NeedsPerson,
+  RunVerdictStatus,
+  TestConflict,
+  VerdictStatus,
+} from './types.js';
 import { write_atomic } from './workspace.js';
 
 /** The verifier's report after the harness re-ran it. */
@@ -179,6 +188,80 @@ export function tally_verdict(input: TallyInput): VerdictRecord {
     unverified,
     reasons,
     failures,
+  };
+}
+
+/** What a full run's ending is read from, once its rounds stop on no halt
+ * of their own (a gate edit, the cost cap, an interrupt keep theirs). */
+export type RunVerdictInput = {
+  /** Whether the guard accepted the last round's work. */
+  converged: boolean;
+  /** The last round's tally, or null when no round reached the verifier. */
+  last: VerdictStatus | null;
+  /** The test a build flagged as conflicting with the goal, if one did. */
+  conflict: TestConflict | null;
+  /** Two items that contradict, if any part said so. */
+  contradiction: readonly [string, string] | null;
+  /** The failure record as the last folded round left it. */
+  failures: readonly FailureRecord[];
+  /** The keys open in the last folded round that were open, with the same
+   * reproduction, in the round before it. A repeat in the first half of a
+   * run that can restart starts the restart instead, so one here is one
+   * after the restart, or in a run with no restart to take. */
+  repeats: readonly string[];
+  /** The round the one restart came after, or null with no restart. */
+  restart_after: number | null;
+};
+
+/** A full run's ending: its status, what a `needs_person` names, and why,
+ * one line a reason. */
+export type RunVerdict = { status: RunVerdictStatus; needs_person: NeedsPerson | null; reasons: string[] };
+
+/** The failures still open at the end that are the same failure again: open
+ * in the last two rounds with the same reproduction (`repeats`). With the
+ * restart taken, or none to take, nothing is left to try on it (D41
+ * (repeat-restarts)). A failure that went and came back is one that kept
+ * changing, which the cap ends as `not_converged`. */
+function same_failure_again(input: RunVerdictInput): FailureRecord[] {
+  const repeats = new Set(input.repeats);
+  return input.failures.filter((record) => !record.gone_at_end && repeats.has(record.key));
+}
+
+function person(reason: NeedsPerson['reason'], subjects: string[], line: string): RunVerdict {
+  return { status: 'needs_person', needs_person: { reason, subjects }, reasons: [line] };
+}
+
+/**
+ * The tally of a whole full run, with no model call: `needs_person` on a
+ * flagged test, two items that contradict, or the same failure again (in two
+ * last two rounds, with the restart taken or none to take);
+ * else the last round's `satisfied` or `satisfied_unverified` when the guard
+ * accepted it; else `not_converged`, the rounds spent on failures that kept
+ * changing (D41 (repeat-restarts), D31 (status-exit-codes)).
+ */
+export function run_verdict(input: RunVerdictInput): RunVerdict {
+  if (input.conflict !== null) {
+    const named = input.conflict.item ?? input.conflict.file;
+    return person('test_conflict', [named], `a build flagged a test as conflicting with the goal: ${named}`);
+  }
+  if (input.contradiction !== null) {
+    const [a, b] = input.contradiction;
+    return person('items_contradict', [a, b], `two items contradict: ${a} and ${b}`);
+  }
+  if (input.converged && input.last !== null && input.last !== 'failed') {
+    return { status: input.last, needs_person: null, reasons: [] };
+  }
+  const again = same_failure_again(input);
+  if (again.length > 0) {
+    const subjects = again.map((record) => record.subject);
+    const when = input.restart_after === null ? 'in two rounds running' : 'after the restart';
+    return person('same_failure_again', subjects, `the same failure again ${when}: ${subjects.join(', ')}`);
+  }
+  const open = input.failures.filter((record) => !record.gone_at_end).map((record) => record.subject);
+  return {
+    status: 'not_converged',
+    needs_person: null,
+    reasons: [open.length > 0 ? `the rounds ran out with failures open: ${open.join(', ')}` : 'the rounds ran out'],
   };
 }
 
