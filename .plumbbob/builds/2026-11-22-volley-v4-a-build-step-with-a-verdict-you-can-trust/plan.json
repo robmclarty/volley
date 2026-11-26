@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "e2b7b5a1af689c5429e4f189c0e418f58af1c830911278ad3f0d3d2dc2fccbbe"
+    "sha256": "406031a07976aefd172abeab261e07e3a0c84b2ac0e7453be2feb09cf64eb400"
   },
   "contract_paths": [],
   "decisions": [
@@ -68,7 +68,19 @@
     "**D56 (check-holds-no-hidden)**: under `--verify always` the gate check runs with the state root out of reach: under step 48's Landlock launcher on Linux, under a Seatbelt profile (`sandbox-exec`) that denies the state root on macOS, and the full run is refused at startup by name with exit 5 where neither holds; a run without the flag runs its check as today (step 49), *because* the check runs builder-written code and feeds its output back to the next builder, so a test that prints the state root carries a hidden test to the builder on the host's D42 path and in the container alike; Rob, 2026-11-25, at the harvest of P13",
     "**D57 (fallback-on-a-mac)**: on a Mac a contained full run takes D55 (landlock-in-container)'s fallback: the hidden tests stay with a host half and each runs in a second hardened container over a copy of the build, so no hidden test, its path or its output ever sits in the builder's container, and step 48's Landlock path stays for a workspace on a native Linux mount (step 50), *because* step 48's probe showed Docker Desktop's macOS file share refuses every path under Landlock, even one a rule names, and the mac mini runs the same Docker Desktop as the laptop; Rob, 2026-11-25, at step 48's pause and the harvest of P15",
     "**D58 (pass-touches-build)**: a verifier's `pass` counts as evidence only when its command fails on a throwaway copy of the seed, as a red-first test must (D38 (constraint-guards) keeps a C item's guard), and a `pass` whose command passes on the seed too is tallied as not verified, by name, in the summary and the evidence (step 51), *because* the live run step50-live-3 ended satisfied on twelve `node -e` commands that re-implemented each function inline and never imported the build, which is the false pass the verdict exists to stop; Rob, 2026-11-25, at the harvest of P20; the mechanism is the lean step 51's pause shows",
-    "**D59 (acp-full-run-held)**: under `volley acp --verify always`, every command the builder, the tester or the verifier runs asks first through the session, as D11 (acp-asks) has the builder's ask, and once approved runs under the confinement the full run's gate check already uses: the `sandbox-exec` profile denying the state root on macOS (D56 (check-holds-no-hidden)) and the Landlock launcher on Linux, wrapped around the command's execution only so the editor's card shows the command as written; on the host the person asking stands in for the container, as it does for an acp builder today, so a tool-loop builder, tester and verifier are accepted there under acp alone; a host or kernel where neither sandbox holds is refused at startup by name with exit 5, as the gate check is (step 40), *because* the host full run accepts only a `claude_cli` builder (D55 (landlock-in-container), D57 (fallback-on-a-mac)), acp refuses one (D11 (acp-asks)), and acp's builder shell is fascicle's `run_command`, which never passes through the Landlock launcher, so without this rule no acp run can reach the full run without the state root in reach; Rob, 2026-11-25, at step 40's pause"
+    "**D59 (acp-full-run-held)**: under `volley acp --verify always`, every command the builder, the tester or the verifier runs asks first through the session, as D11 (acp-asks) has the builder's ask, and once approved runs under the confinement the full run's gate check already uses: the `sandbox-exec` profile denying the state root on macOS (D56 (check-holds-no-hidden)) and the Landlock launcher on Linux, wrapped around the command's execution only so the editor's card shows the command as written; on the host the person asking stands in for the container, as it does for an acp builder today, so a tool-loop builder, tester and verifier are accepted there under acp alone; a host or kernel where neither sandbox holds is refused at startup by name with exit 5, as the gate check is (step 40), *because* the host full run accepts only a `claude_cli` builder (D55 (landlock-in-container), D57 (fallback-on-a-mac)), acp refuses one (D11 (acp-asks)), and acp's builder shell is fascicle's `run_command`, which never passes through the Landlock launcher, so without this rule no acp run can reach the full run without the state root in reach; Rob, 2026-11-25, at step 40's pause",
+    "**D60 (acp-tester-held)**: under `volley acp --verify always` the tester's tests are held as the builder's commands are: the seed check's commands ask in the editor by the check's rule and run under `check_confinement`, and each hidden test runs under it too without asking, since a prompt would show its command (step 52), *because* D59 (acp-full-run-held) accepts a tool-loop tester on the host while nothing of its own asks, and the harness ran its tests, and the hidden ones over the builder's code, unasked with the state root in reach, which keyframes C2 (contained-builder) forbids; Rob, 2026-11-26, at range 9's stop and the harvest of P23; its hidden-test half is amended by D61 (hidden-copies-own-root) and D62 (hidden-test-asks-by-id)",
+    "**D61 (hidden-copies-own-root)**: under `volley acp --verify always` a hidden test's copy of the build lives in a root of its own outside the state root, which the confinement of every other command the run starts (the builder's, the verifier's, the check's and the seed check's) denies beside the state root, and the hidden test itself runs with the state root denied and its own copy in reach; where that can't be held the full run is refused under acp at startup by name with exit 5 (step 52), *because* the copies sit under the state root today (`hidden_runs_root`) and `check_confinement` denies everything under it, so a hidden test held as D60 (acp-tester-held) worded it couldn't read its own working directory; Rob, 2026-11-26, settling Q39 (hidden-copies-confined)",
+    "**D63 (standing-tests-in-seed-form)**: under `--verify always` a builder's edit to a test that was on the seed is checked by running the seed's form of it against the build, and the verdict names it when that fails, as a report and not a refusal (keyframes P2 (report-not-refuse), D5 (gate-edits-reported)) (step 53), *because* an audit of the tests ported in Anthropic's Messages API migration found more than 100 weakened assertions (`https://anthropic.com/research/migrating-api-to-rust`, read as a summary), volley locks the tester's tests but only reports an edit to a standing one by path, and the seed's own tests are the cheapest oracle a run has; Rob, 2026-11-26",
+    "**D64 (attention-reasons)**: under `--verify always` the verdict carries a list of attention reasons from a small fixed set, each a fact the harness saw or a lead with a file and line: a standing test that fails in its seed form (step 53), an unreproduced review lead about scope or structure, an item at `cannot_verify`, a contract changed mid-run, and a changed dependency manifest; volley sets no threshold, and a reason never changes a run's status or exit code or stops it; the caller (runciter, plumbbob or the person) owns the rule and the screen, and chooses per task whether to stop for a reason or run on, so a task that wants volume over accuracy runs through and one that wants a person in the mix stops where it matters; `volley ledger mark` records whether a person looked and whether it was worth it, so the set is tuned on real runs (step 54), *because* Rob's aim is as autonomous as is reasonable, with a person's attention spent only where a change crosses a threshold, a review lead no command reproduces ends `satisfied` today with nothing raised, and a signal that fires on most runs is ignored; Rob, 2026-11-26, settling Q41 (review-signal)",
+    "**D65 (seed-oracle-by-hand-first)**: the seed serves as an oracle first through step 53, and a 'same as the seed' item kind (a command the harness runs on a copy of the seed and of the build, passing only when what each printed matches) is tried by hand on one real behaviour-keeping task before any step is cut for it, *because* it fits only a goal that keeps behaviour, and D38 (constraint-guards) and D58 (pass-touches-build) already compare the seed and the build by exit code; Rob, 2026-11-26, settling Q42 (seed-oracle)",
+    "**D66 (lessons-to-the-project)**: a lesson from a run belongs to the project and not to volley: `volley ledger mark <run> wrong --lesson <text>` keeps it with the run, `volley ledger lessons` prints the unfiled ones as proposed items in keyframes form, and a person files each, a checkable one as a C or S item in the project's `keyframes.md` (back in through `--items` and `keyframes context`) and a habit as a line in its `AGENTS.md`; volley writes neither file (step 55), *because* every seat starts fresh (keyframes D2 (fresh-context)), so a mistake a person corrects once is made again at a cost in tokens, time and attention, and a rule no person approved is a seat steering later seats; Rob, 2026-11-26, settling Q43 (lessons-loop)",
+    "**D67 (seed-gate-first)**: under `--verify always` the harness runs the gate check once on the seed before any seat is called, started as a round's check is (its environment, its confinement, its ask under acp), and a red one stops the run there by name with exit 5, saying which checks failed and where their output is kept; `--seed-gate red-ok` lets the run go on for a goal that is to make the gate green; a run with no gate (`--check none`), a resumed run and a run without the flag skip it (step 56), *because* two real runs on 2026-11-26 met a gate no builder could fix (real-items-1: volley's own test setup under the Seatbelt profile, six rounds and a restart for $2.72; storium under `--worktree`: its examples with no `node_modules`), and a run that can't succeed stops before it spends (keyframes P1 (fail-before-spend)); Rob, 2026-11-26, at the harvest of P26; the default (stop, with a flag to go on) is the lean step 56's pause shows",
+    "**D68 (red-seed-unchanged-stops)**: under `--seed-gate red-ok`, a half whose first two rounds each end on a failed check with exactly the checks that failed on the seed stops as `needs_person`, saying the gate was red before the build and the same checks are still red (step 57), *because* real-items-1 failed the same check six rounds running and the same-failure rule reads verifier items only; Rob, 2026-11-26, at the harvest of P27",
+    "**D69 (caller-constraint-lines)**: a plain `--items` line or a runciter criteria line that opens with `C:` is kept as a constraint item, held as D38 (constraint-guards) holds one (it must pass on the seed and still pass on the build), and any other line is a scenario as today (step 58), *because* real-items-2's three 'still does X' lines were held to fail on the seed and ended not verified by rule, which turned a clean run into `satisfied_unverified`; Rob, 2026-11-26, at the harvest of P32",
+    "**D70 (verifier-runs-pnpm)**: a `claude_cli` verifier's sandbox can read the corepack cache, so a command that starts with the `pnpm` shim runs there (step 59), *because* in real-items-2 the item '`pnpm check` passes' ended `cannot_verify` on `EPERM` opening `~/.cache/node/corepack` while the gate itself was green; Rob, 2026-11-26, at the harvest of P31",
+    "**D71 (worktree-links-workspace-modules)**: under `--worktree` each workspace package's own `node_modules` in the workspace is linked into the worktree beside the root's, and one that can't be is named in a warning before the seed gate runs (step 60), *because* storium's `examples/*` packages had none in a volley-made worktree, so its gate was red on the seed; Rob, 2026-11-26, at the harvest of P30",
+    "**D62 (hidden-test-asks-by-id)**: under `volley acp --verify always` each hidden test asks before it runs, on a card that names its item id and nothing of its command, path or files, a rejected one counts as a test that couldn't run, and nothing shown on a card reaches a seat, which step 52's test shows (step 52), *because* the prompt goes to the person in Zed, keyframes C12 (hidden-holdout) hides a test from seats and not from the person, and unasked it ran builder-written code on the host, which D11 (acp-asks) exists to stop; Rob, 2026-11-26, settling Q40 (hidden-test-ask); amends D60 (acp-tester-held)"
   ],
   "constraints": [
     "**C1 (keyframes-first)**: no step after 3 is built until step 1's diff is approved",
@@ -76,7 +88,7 @@
     "**C3 (gauntlet-house-rules)**: gauntlet code is plain Node ESM with no dependency and no package.json, and no path into the gauntlet appears in a seat's prompt, seed or environment",
     "**C4 (nothing-hidden-leaks)**: keyframes C12 (hidden-holdout) holds as written, holdout and a run's hidden tests alike, and of the hidden tests only the failed item's id reaches a seat",
     "**C5 (spend-rules)**: live runs use the subscription login or a local model; nothing calls OpenRouter until Rob names a dollar cap, and then only under it",
-    "**C6 (keyframes-stand)**: keyframes C3 and C5 to C11 hold in every step; keyframes.md changes only in steps 1, 25 and 34 and by D3 (map-follows-code), each shown as a diff",
+    "**C6 (keyframes-stand)**: keyframes C3 and C5 to C11 hold in every step; keyframes.md changes only in steps 1, 25 and 34 and by D3 (map-follows-code), each shown as a diff; Rob approved one more on 2026-11-26, shown as a diff at his review of the plan: the Intent's attention sentences, P5 (attention-is-scarce), D13 (caller-sets-the-threshold) and D14 (lessons-to-the-project), ahead of steps 54 and 55 that build them",
     "**C7 (questions-are-rob's)**: a step that meets an open question stops and asks; it does not build the lean",
     "**C8 (proofs-are-commands)**: every step's proof opens on a command, and the text after it says what the command shows"
   ],
@@ -773,7 +785,7 @@
       "title": "feat(protocol): runciter criteria in as items, the verdict out",
       "range": "9",
       "depends_on": [
-        "step-51"
+        "step-34"
       ],
       "seam": [
         "src/protocol/runciter_run.ts",
@@ -851,7 +863,7 @@
       "title": "feat(ledger): the real-use ledger and `volley ledger mark`",
       "range": "8",
       "depends_on": [
-        "step-34"
+        "step-40"
       ],
       "seam": [
         "src/use_ledger.ts",
@@ -878,7 +890,7 @@
       "title": "docs(readme): v4 in the README and the CHANGELOG",
       "range": "9",
       "depends_on": [
-        "step-40"
+        "step-41"
       ],
       "seam": [
         "README.md",
@@ -893,14 +905,14 @@
         "text": "`pnpm check` passes; the README's opening says what volley is after keyframes' new Intent, How it works covers the six parts, the four statuses and `volley verify`, each of the three callers has its section, the limits are stated, and the CHANGELOG says what changed and why; the version is left for D24 (version-at-last-stop)"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-46",
       "title": "feat(driver): stage 0 pairs held by a ruling",
       "range": "10",
       "depends_on": [
-        "step-41"
+        "step-42"
       ],
       "seam": [
         ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/gauntlet-commits.md"
@@ -1063,6 +1075,239 @@
       },
       "context": [],
       "landed": true
+    },
+    {
+      "id": "step-52",
+      "title": "fix(acp): the tester's tests asked for and held under acp",
+      "range": "16",
+      "depends_on": [
+        "step-60"
+      ],
+      "seam": [
+        "src/tester/seed_check.ts",
+        "src/hidden_tests.ts",
+        "src/build_copy.ts",
+        "src/phases.ts",
+        "src/flow.ts",
+        "src/orchestrator.ts",
+        "src/acp.ts",
+        "src/acp_tools.ts",
+        "README.md",
+        "test/integration/acp_turn.test.ts"
+      ],
+      "like": [],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/acp_turn.test.ts test/integration/red_first.test.ts test/integration/hidden_tests.test.ts",
+        "text": "`pnpm exec vitest run test/integration/acp_turn.test.ts test/integration/red_first.test.ts test/integration/hidden_tests.test.ts` passes; under `volley acp --verify always` each seed-check command asks in the editor when the builder's `run_command` would ask before it, a rejected one counts as a test that can't run, each approved one and each hidden test runs with the state root out of reach (shown by a test that lists the state root and is denied), a hidden test runs in a copy outside the state root that a builder's approved command is denied, it asks on a card naming its item id alone, no hidden test's command, path or files reach a card or a seat, and a run off acp starts both as today (C2 (baseline-holds)); the rules are D60 (acp-tester-held), D61 (hidden-copies-own-root) and D62 (hidden-test-asks-by-id)"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-53",
+      "title": "feat(verdict): a standing test the builder changed, re-run in its seed form",
+      "range": "17",
+      "depends_on": [
+        "step-52"
+      ],
+      "seam": [
+        "src/standing_tests.ts",
+        "src/phases.ts",
+        "src/verdict.ts",
+        "src/summary.ts",
+        "src/render/",
+        "README.md",
+        "test/integration/standing_tests.test.ts"
+      ],
+      "like": [],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/standing_tests.test.ts",
+        "text": "`pnpm exec vitest run test/integration/standing_tests.test.ts` passes; the step opens at its pause with the mechanism shown on a build that weakens one assertion, then: under `--verify always`, when the builder changed a file that decides the gate and was on the seed, the harness re-runs the gate check with no model call on a throwaway copy of the build with those files put back as the seed had them, a check that is red there while the build's own is green is named in the summary, `--json` and the evidence with the files and the tail of the output, a green one records the edit as changing nothing the seed's tests saw, the status and exit code stay as they were (D64 (attention-reasons)), and a run without the flag is as today (C2 (baseline-holds)); the rule is D63 (standing-tests-in-seed-form)"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-54",
+      "title": "feat(verdict): attention reasons in the verdict, the threshold left to the caller",
+      "range": "18",
+      "depends_on": [
+        "step-53"
+      ],
+      "seam": [
+        "src/attention.ts",
+        "src/verdict.ts",
+        "src/summary.ts",
+        "src/render/",
+        "src/protocol/runciter_run.ts",
+        "src/use_ledger.ts",
+        "src/cli.ts",
+        "README.md",
+        "test/integration/attention.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/attention.test.ts",
+        "text": "`pnpm exec vitest run test/integration/attention.test.ts` passes; under `--verify always` the summary, `--json`, the runciter `RunOutput` and stderr carry one entry per attention reason of D64 (attention-reasons)'s five kinds, each with its kind and its evidence (a file and line, an item id or a path), a run with none carries an empty list, no reason changes the status or the exit code (keyframes C6 (stable-exit-codes)), `volley ledger mark` takes whether a person looked and whether it was worth it, `volley ledger` prints for each kind how often a look was worth it, and a run without the flag is as today (C2 (baseline-holds))"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-55",
+      "title": "feat(ledger): a lesson kept with a marked run, printed as a proposed item",
+      "range": "18",
+      "depends_on": [
+        "step-54"
+      ],
+      "seam": [
+        "src/use_ledger.ts",
+        "src/cli.ts",
+        "README.md",
+        "test/integration/use_ledger.test.ts"
+      ],
+      "like": [],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/use_ledger.test.ts",
+        "text": "`pnpm exec vitest run test/integration/use_ledger.test.ts` passes; `volley ledger mark <run> wrong --lesson <text>` keeps the lesson with the run's mark, `volley ledger lessons` prints each unfiled lesson with its run, workspace and a proposed C or S item in keyframes form, `volley ledger lessons --filed <run>` drops one from that list, and nothing under the workspace is written; the rule is D66 (lessons-to-the-project)"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-56",
+      "title": "feat(loop): the gate checked on the seed before any seat is called",
+      "range": "19",
+      "depends_on": [
+        "step-51"
+      ],
+      "seam": [
+        "src/seed_gate.ts",
+        "src/orchestrator.ts",
+        "src/phases.ts",
+        "src/config.ts",
+        "src/types.ts",
+        "src/cli.ts",
+        "src/acp.ts",
+        "README.md",
+        "CHANGELOG.md",
+        "test/integration/seed_gate.test.ts",
+        "test/integration/cli.test.ts",
+        "test/unit/config.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/seed_gate.test.ts",
+        "text": "`pnpm exec vitest run test/integration/seed_gate.test.ts` passes; the step opens at its pause with the mechanism shown on real-items-1's workspace, then: under `--verify always` a gate that is red on the seed stops the run before any model call with exit 5, naming the failed checks and the archive of their output under the run's state directory, a green one goes on to the contract seat, `--seed-gate red-ok` goes on from a red one and says so on stderr, a run with `--check none`, a resumed run and a run without `--verify always` run no seed gate (C2 (baseline-holds)), and under acp the seed gate asks as the check does; the rule is D67 (seed-gate-first)"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-57",
+      "title": "feat(loop): a red seed whose failure hasn't changed stops for a person",
+      "range": "19",
+      "depends_on": [
+        "step-56"
+      ],
+      "seam": [
+        "src/seed_gate.ts",
+        "src/loop_state.ts",
+        "src/phases.ts",
+        "src/flow.ts",
+        "src/summary.ts",
+        "README.md",
+        "test/integration/seed_gate.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/seed_gate.test.ts",
+        "text": "`pnpm exec vitest run test/integration/seed_gate.test.ts` passes; under `--seed-gate red-ok`, two rounds from the seed that each end on a failed check with exactly the seed's failed checks end the run `needs_person` with exit 9 and a line that says the gate was red before the build, a round that changes which checks fail keeps the run going, and a run whose seed gate was green is as today; the rule is D68 (red-seed-unchanged-stops)"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-58",
+      "title": "feat(cli): a caller's line kept as a constraint",
+      "range": "19",
+      "depends_on": [
+        "step-57"
+      ],
+      "seam": [
+        "src/contract/index.ts",
+        "src/contract/schema.ts",
+        "src/protocol/runciter_run.ts",
+        "README.md",
+        "test/integration/caller_items.test.ts",
+        "test/unit/protocol.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/caller_items.test.ts test/unit/protocol.test.ts",
+        "text": "`pnpm exec vitest run test/integration/caller_items.test.ts test/unit/protocol.test.ts` passes; a plain `--items` line and a runciter criteria line that open with `C:` come back as C items with the rest of the line as their text, word for word, in the caller's order beside the S items, a C item's pass that also passes on the seed counts as a guard and not as 'not verified', and a file with no such line reads as today; the rule is D69 (caller-constraint-lines)"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-59",
+      "title": "fix(verifier): pnpm through corepack in the verifier's sandbox",
+      "range": "19",
+      "depends_on": [
+        "step-58"
+      ],
+      "seam": [
+        "src/claude_cli_permissions.ts",
+        "src/verifier/run.ts",
+        "README.md",
+        "test/unit/claude_cli_permissions.test.ts"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/unit/claude_cli_permissions.test.ts",
+        "text": "`pnpm exec vitest run test/unit/claude_cli_permissions.test.ts` passes; the step opens at its pause with `pnpm --version` run in a live verifier session before and after, then: a `claude_cli` verifier's sandbox lists the corepack cache among the paths it may read, the state root stays denied, and no other seat's permissions change; the rule is D70 (verifier-runs-pnpm)"
+      },
+      "context": [],
+      "landed": false
+    },
+    {
+      "id": "step-60",
+      "title": "fix(worktree): a workspace package's node_modules linked too",
+      "range": "19",
+      "depends_on": [
+        "step-59"
+      ],
+      "seam": [
+        "src/worktree.ts",
+        "README.md",
+        "test/integration/worktree.test.ts"
+      ],
+      "like": [],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/worktree.test.ts",
+        "text": "`pnpm exec vitest run test/integration/worktree.test.ts` passes; under `--worktree` a workspace whose packages hold a `node_modules` of their own gets each one linked at the same path in the worktree, a package with none is left alone, a path that can't be linked is named in a warning, teardown removes the links and nothing they point at, and a workspace with only a root `node_modules` is linked as today; the rule is D71 (worktree-links-workspace-modules)"
+      },
+      "context": [],
+      "landed": false
     }
   ]
 }

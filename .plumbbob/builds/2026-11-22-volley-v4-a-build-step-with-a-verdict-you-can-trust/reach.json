@@ -9324,6 +9324,4092 @@
       "muted": [
         "import: atis reads no imports from .md files, so README.md has no import reach"
       ]
+    },
+    "52": {
+      "schema_version": 1,
+      "kind": "atis.reach",
+      "head": "bf787f1797e229608d14bbb8f0421794ff53d0df",
+      "paths": [
+        "src/tester/seed_check.ts",
+        "src/hidden_tests.ts",
+        "src/build_copy.ts",
+        "src/phases.ts",
+        "src/flow.ts",
+        "src/orchestrator.ts",
+        "src/acp.ts",
+        "src/acp_tools.ts",
+        "README.md",
+        "test/integration/acp_turn.test.ts"
+      ],
+      "new": [],
+      "reach": [
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/build-log.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 3,
+          "with": "src/build_copy.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/checkpoints",
+          "by": "cochange",
+          "rate": 1,
+          "support": 3,
+          "with": "src/build_copy.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 3,
+          "with": "src/build_copy.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/stats.json",
+          "by": "cochange",
+          "rate": 1,
+          "support": 3,
+          "with": "src/build_copy.ts"
+        },
+        {
+          "path": "src/acp_progress.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/builder.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/builder/context_check.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/builder/tools.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/hidden_host.ts",
+            "src/landlock.ts"
+          ]
+        },
+        {
+          "path": "src/changes.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/checkride.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/command.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/detect.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/claude_cli_permissions.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/cli.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 18,
+          "with": "src/orchestrator.ts"
+        },
+        {
+          "path": "src/cli.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/acp.ts"
+          ]
+        },
+        {
+          "path": "src/config.ts",
+          "by": "cochange",
+          "rate": 0.64,
+          "support": 7,
+          "with": "src/acp.ts"
+        },
+        {
+          "path": "src/config.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/build_copy.ts",
+            "src/hidden_host.ts"
+          ]
+        },
+        {
+          "path": "src/contract/index.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/prompt.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/contract/schema.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/cost.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/critic/prompt.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/critic/run.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/diagram.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/flow.ts"
+          ]
+        },
+        {
+          "path": "src/engine.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/exit_codes.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/hidden_host.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/holdout.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "cochange",
+          "rate": 0.54,
+          "support": 15,
+          "with": "src/flow.ts"
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/landlock.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/build_copy.ts",
+            "src/hidden_host.ts"
+          ]
+        },
+        {
+          "path": "src/ledger.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/loop_state.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 14,
+          "with": "src/flow.ts"
+        },
+        {
+          "path": "src/loop_state.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/build_copy.ts",
+            "src/contract/run.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/runciter_run.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/serve.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/render/format.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/index.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/renderer.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/review/prompt.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/review/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/sandbox.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/seatbelt.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/summary.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/tester/prompt.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/tester/tools.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts",
+            "src/changes.ts"
+          ]
+        },
+        {
+          "path": "src/types.ts",
+          "by": "cochange",
+          "rate": 0.57,
+          "support": 16,
+          "with": "src/flow.ts"
+        },
+        {
+          "path": "src/types.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts"
+          ]
+        },
+        {
+          "path": "src/use_ledger.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/verdict.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/reproduce.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/tools.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/workspace.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/worktree.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/build_copy.ts",
+            "src/verifier/index.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "test/integration/acp_cli.test.ts",
+          "by": "cochange",
+          "rate": 0.91,
+          "support": 10,
+          "with": "src/acp.ts"
+        },
+        {
+          "path": "test/unit/acp_tools.test.ts",
+          "by": "cochange",
+          "rate": 0.86,
+          "support": 6,
+          "with": "src/acp_tools.ts"
+        }
+      ],
+      "muted": [
+        "import: atis reads no imports from .md files, so README.md has no import reach"
+      ]
+    },
+    "53": {
+      "schema_version": 1,
+      "kind": "atis.reach",
+      "head": "bf787f1797e229608d14bbb8f0421794ff53d0df",
+      "paths": [
+        "src/standing_tests.ts",
+        "src/phases.ts",
+        "src/verdict.ts",
+        "src/summary.ts",
+        "src/render/",
+        "README.md",
+        "test/integration/standing_tests.test.ts"
+      ],
+      "new": [
+        "src/standing_tests.ts",
+        "test/integration/standing_tests.test.ts"
+      ],
+      "reach": [
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/build-log.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/checkpoints",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/plan.json",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/stats.json",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": "src/acp.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/acp_progress.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/acp_tools.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/build_copy.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/check/checkride.ts"
+          ]
+        },
+        {
+          "path": "src/builder.ts",
+          "by": "cochange",
+          "rate": 0.54,
+          "support": 7,
+          "with": "src/render/format.ts"
+        },
+        {
+          "path": "src/builder.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/builder/context_check.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/builder/tools.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/render/renderer.ts",
+            "src/hidden_host.ts",
+            "src/landlock.ts"
+          ]
+        },
+        {
+          "path": "src/changes.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/checkride.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/command.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/detect.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/claude_cli_permissions.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/cli.ts",
+          "by": "cochange",
+          "rate": 0.7,
+          "support": 7,
+          "with": "src/render/renderer.ts"
+        },
+        {
+          "path": "src/cli.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/format.ts"
+          ]
+        },
+        {
+          "path": "src/config.ts",
+          "by": "cochange",
+          "rate": 0.62,
+          "support": 8,
+          "with": "src/render/format.ts"
+        },
+        {
+          "path": "src/config.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/render/renderer.ts",
+            "src/hidden_host.ts"
+          ]
+        },
+        {
+          "path": "src/contract/index.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/prompt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/run.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/schema.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/cost.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/critic/prompt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/critic/run.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/diagram.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/renderer.ts"
+          ]
+        },
+        {
+          "path": "src/engine.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/exit_codes.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 5,
+          "with": "src/render/renderer.ts"
+        },
+        {
+          "path": "src/exit_codes.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/flow.ts",
+          "by": "cochange",
+          "rate": 0.53,
+          "support": 20,
+          "with": "src/phases.ts"
+        },
+        {
+          "path": "src/flow.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/hidden_host.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/renderer.ts"
+          ]
+        },
+        {
+          "path": "src/hidden_tests.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/holdout.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/index.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 5,
+          "with": "src/render/renderer.ts"
+        },
+        {
+          "path": "src/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/renderer.ts"
+          ]
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "cochange",
+          "rate": 0.92,
+          "support": 12,
+          "with": "src/render/format.ts"
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/format.ts"
+          ]
+        },
+        {
+          "path": "src/landlock.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/render/renderer.ts",
+            "src/hidden_host.ts"
+          ]
+        },
+        {
+          "path": "src/ledger.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/loop_state.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/renderer.ts"
+          ]
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "cochange",
+          "rate": 0.6,
+          "support": 6,
+          "with": "src/render/renderer.ts"
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "cochange",
+          "rate": 0.54,
+          "support": 7,
+          "with": "src/render/format.ts"
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/format.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/index.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/runciter_run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/index.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/serve.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/index.ts"
+          ]
+        },
+        {
+          "path": "src/review/prompt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/review/run.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/sandbox.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/seatbelt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/prompt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/run.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/seed_check.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/tools.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/changes.ts"
+          ]
+        },
+        {
+          "path": "src/types.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": "src/types.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/use_ledger.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/index.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/prompt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/ledger.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/reproduce.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/run.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/ledger.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/tools.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/workspace.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/worktree.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "test/unit/renderer.test.ts",
+          "by": "cochange",
+          "rate": 0.54,
+          "support": 7,
+          "with": "src/render/format.ts"
+        },
+        {
+          "path": "test/unit/summary.test.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 5,
+          "with": "src/render/renderer.ts"
+        }
+      ],
+      "muted": [
+        "import: atis reads no imports from .md files, so README.md has no import reach"
+      ]
+    },
+    "54": {
+      "schema_version": 1,
+      "kind": "atis.reach",
+      "head": "bf787f1797e229608d14bbb8f0421794ff53d0df",
+      "paths": [
+        "src/attention.ts",
+        "src/verdict.ts",
+        "src/summary.ts",
+        "src/render/",
+        "src/protocol/runciter_run.ts",
+        "src/use_ledger.ts",
+        "src/cli.ts",
+        "README.md",
+        "test/integration/attention.test.ts"
+      ],
+      "new": [
+        "src/attention.ts",
+        "test/integration/attention.test.ts"
+      ],
+      "reach": [
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/build-log.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/checkpoints",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/plan.json",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/stats.json",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": "src/acp.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/renderer.ts"
+          ]
+        },
+        {
+          "path": "src/acp_progress.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/format.ts"
+          ]
+        },
+        {
+          "path": "src/acp_tools.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/render/renderer.ts",
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/build_copy.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/check/checkride.ts"
+          ]
+        },
+        {
+          "path": "src/builder.ts",
+          "by": "cochange",
+          "rate": 0.54,
+          "support": 7,
+          "with": "src/render/format.ts"
+        },
+        {
+          "path": "src/builder.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/builder/context_check.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/builder/tools.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/render/renderer.ts",
+            "src/hidden_host.ts",
+            "src/landlock.ts"
+          ]
+        },
+        {
+          "path": "src/changes.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/checkride.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/command.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/detect.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/claude_cli_permissions.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/config.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 42,
+          "with": "src/cli.ts"
+        },
+        {
+          "path": "src/config.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/render/renderer.ts",
+            "src/hidden_host.ts"
+          ]
+        },
+        {
+          "path": "src/contract/index.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/prompt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/run.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/schema.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/cost.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/critic/prompt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/critic/run.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/diagram.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/renderer.ts"
+          ]
+        },
+        {
+          "path": "src/engine.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/exit_codes.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 5,
+          "with": "src/render/renderer.ts"
+        },
+        {
+          "path": "src/exit_codes.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/flow.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/hidden_host.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/renderer.ts"
+          ]
+        },
+        {
+          "path": "src/hidden_tests.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/holdout.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/index.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 5,
+          "with": "src/render/renderer.ts"
+        },
+        {
+          "path": "src/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/renderer.ts"
+          ]
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "cochange",
+          "rate": 0.92,
+          "support": 12,
+          "with": "src/render/format.ts"
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/format.ts"
+          ]
+        },
+        {
+          "path": "src/landlock.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/render/renderer.ts",
+            "src/hidden_host.ts"
+          ]
+        },
+        {
+          "path": "src/ledger.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/loop_state.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/renderer.ts"
+          ]
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "cochange",
+          "rate": 0.6,
+          "support": 6,
+          "with": "src/render/renderer.ts"
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/renderer.ts"
+          ]
+        },
+        {
+          "path": "src/phases.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": "src/phases.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/renderer.ts"
+          ]
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "cochange",
+          "rate": 0.54,
+          "support": 7,
+          "with": "src/render/format.ts"
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/render/format.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "src/protocol/runciter_run.ts"
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "import",
+          "hops": 0,
+          "via": []
+        },
+        {
+          "path": "src/protocol/serve.ts",
+          "by": "import",
+          "hops": 0,
+          "via": []
+        },
+        {
+          "path": "src/review/prompt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/review/run.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/sandbox.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/seatbelt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/prompt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/run.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/seed_check.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/tools.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/changes.ts"
+          ]
+        },
+        {
+          "path": "src/types.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": "src/types.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/index.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/prompt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/ledger.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/reproduce.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/run.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/ledger.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/tools.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/workspace.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/worktree.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "test/unit/config.test.ts",
+          "by": "cochange",
+          "rate": 0.59,
+          "support": 33,
+          "with": "src/cli.ts"
+        },
+        {
+          "path": "test/unit/protocol.test.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "src/protocol/runciter_run.ts"
+        },
+        {
+          "path": "test/unit/renderer.test.ts",
+          "by": "cochange",
+          "rate": 0.54,
+          "support": 7,
+          "with": "src/render/format.ts"
+        },
+        {
+          "path": "test/unit/summary.test.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 5,
+          "with": "src/render/renderer.ts"
+        }
+      ],
+      "muted": [
+        "import: atis reads no imports from .md files, so README.md has no import reach"
+      ]
+    },
+    "55": {
+      "schema_version": 1,
+      "kind": "atis.reach",
+      "head": "bf787f1797e229608d14bbb8f0421794ff53d0df",
+      "paths": [
+        "src/use_ledger.ts",
+        "src/cli.ts",
+        "README.md",
+        "test/integration/use_ledger.test.ts"
+      ],
+      "new": [],
+      "reach": [
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/build-log.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "test/integration/use_ledger.test.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/checkpoints",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "test/integration/use_ledger.test.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "test/integration/use_ledger.test.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/plan.json",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "test/integration/use_ledger.test.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/stats.json",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "test/integration/use_ledger.test.ts"
+        },
+        {
+          "path": "src/acp.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/use_ledger.ts",
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/config.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 42,
+          "with": "src/cli.ts"
+        },
+        {
+          "path": "src/index.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "test/integration/use_ledger.test.ts"
+        },
+        {
+          "path": "src/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/use_ledger.ts"
+          ]
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/use_ledger.ts",
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "test/integration/use_ledger.test.ts"
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/use_ledger.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/use_ledger.ts",
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/serve.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/use_ledger.ts",
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/summary.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "test/integration/use_ledger.test.ts"
+        },
+        {
+          "path": "src/types.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "test/integration/use_ledger.test.ts"
+        },
+        {
+          "path": "test/integration/full_run.test.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "test/integration/use_ledger.test.ts"
+        },
+        {
+          "path": "test/unit/config.test.ts",
+          "by": "cochange",
+          "rate": 0.59,
+          "support": 33,
+          "with": "src/cli.ts"
+        }
+      ],
+      "muted": [
+        "import: atis reads no imports from .md files, so README.md has no import reach"
+      ]
+    },
+    "56": {
+      "schema_version": 1,
+      "kind": "atis.reach",
+      "head": "bf787f1797e229608d14bbb8f0421794ff53d0df",
+      "paths": [
+        "src/seed_gate.ts",
+        "src/orchestrator.ts",
+        "src/phases.ts",
+        "src/config.ts",
+        "src/types.ts",
+        "src/cli.ts",
+        "src/acp.ts",
+        "README.md",
+        "CHANGELOG.md",
+        "test/integration/seed_gate.test.ts",
+        "test/integration/cli.test.ts",
+        "test/unit/config.test.ts"
+      ],
+      "new": [
+        "src/seed_gate.ts",
+        "test/integration/seed_gate.test.ts"
+      ],
+      "reach": [
+        {
+          "path": "package.json",
+          "by": "cochange",
+          "rate": 0.68,
+          "support": 21,
+          "with": "CHANGELOG.md"
+        },
+        {
+          "path": "src/acp_progress.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/acp_tools.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/build_copy.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/types.ts",
+            "src/check/checkride.ts"
+          ]
+        },
+        {
+          "path": "src/builder.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/builder/context_check.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/builder/tools.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/types.ts",
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/changes.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/checkride.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/command.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/detect.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/claude_cli_permissions.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/schema.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/cost.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/critic/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/critic/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/diagram.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/engine.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/exit_codes.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/flow.ts",
+          "by": "cochange",
+          "rate": 0.53,
+          "support": 20,
+          "with": "src/phases.ts"
+        },
+        {
+          "path": "src/flow.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/hidden_host.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/hidden_tests.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/holdout.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "cochange",
+          "rate": 0.68,
+          "support": 13,
+          "with": "test/integration/cli.test.ts"
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/landlock.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/ledger.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/types.ts",
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/loop_state.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "cochange",
+          "rate": 0.58,
+          "support": 11,
+          "with": "test/integration/cli.test.ts"
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/runciter_run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/serve.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/format.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/renderer.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/review/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/review/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/sandbox.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/seatbelt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/summary.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/tester/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/seed_check.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/tools.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/types.ts",
+            "src/changes.ts"
+          ]
+        },
+        {
+          "path": "src/use_ledger.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/verdict.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/index.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/types.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/reproduce.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/types.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/tools.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/types.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/workspace.ts",
+          "by": "cochange",
+          "rate": 0.63,
+          "support": 12,
+          "with": "test/integration/cli.test.ts"
+        },
+        {
+          "path": "src/workspace.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/worktree.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "test/integration/acp_cli.test.ts",
+          "by": "cochange",
+          "rate": 0.91,
+          "support": 10,
+          "with": "src/acp.ts"
+        }
+      ],
+      "muted": [
+        "import: atis reads no imports from .md files, so 2 named files have no import reach"
+      ]
+    },
+    "57": {
+      "schema_version": 1,
+      "kind": "atis.reach",
+      "head": "bf787f1797e229608d14bbb8f0421794ff53d0df",
+      "paths": [
+        "src/seed_gate.ts",
+        "src/loop_state.ts",
+        "src/phases.ts",
+        "src/flow.ts",
+        "src/summary.ts",
+        "README.md",
+        "test/integration/seed_gate.test.ts"
+      ],
+      "new": [
+        "src/seed_gate.ts",
+        "test/integration/seed_gate.test.ts"
+      ],
+      "reach": [
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/build-log.md",
+          "by": "cochange",
+          "rate": 0.58,
+          "support": 11,
+          "with": "src/loop_state.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/checkpoints",
+          "by": "cochange",
+          "rate": 0.53,
+          "support": 10,
+          "with": "src/loop_state.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
+          "by": "cochange",
+          "rate": 0.53,
+          "support": 10,
+          "with": "src/loop_state.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/stats.json",
+          "by": "cochange",
+          "rate": 0.58,
+          "support": 11,
+          "with": "src/loop_state.ts"
+        },
+        {
+          "path": "src/acp.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/acp_progress.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/acp_tools.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/cli.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/loop_state.ts"
+          ]
+        },
+        {
+          "path": "src/diagram.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/flow.ts"
+          ]
+        },
+        {
+          "path": "src/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/loop_state.ts"
+          ]
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "cochange",
+          "rate": 0.84,
+          "support": 16,
+          "with": "src/loop_state.ts"
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/summary.ts"
+          ]
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/summary.ts"
+          ]
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/flow.ts"
+          ]
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/loop_state.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/summary.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/runciter_run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/summary.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/serve.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/summary.ts"
+          ]
+        },
+        {
+          "path": "src/types.ts",
+          "by": "cochange",
+          "rate": 0.84,
+          "support": 16,
+          "with": "src/loop_state.ts"
+        }
+      ],
+      "muted": [
+        "import: atis reads no imports from .md files, so README.md has no import reach"
+      ]
+    },
+    "58": {
+      "schema_version": 1,
+      "kind": "atis.reach",
+      "head": "bf787f1797e229608d14bbb8f0421794ff53d0df",
+      "paths": [
+        "src/contract/index.ts",
+        "src/contract/schema.ts",
+        "src/protocol/runciter_run.ts",
+        "README.md",
+        "test/integration/caller_items.test.ts",
+        "test/unit/protocol.test.ts"
+      ],
+      "new": [],
+      "reach": [
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/build-log.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 5,
+          "with": "src/contract/index.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/checkpoints",
+          "by": "cochange",
+          "rate": 1,
+          "support": 5,
+          "with": "src/contract/index.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 5,
+          "with": "src/contract/index.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/stats.json",
+          "by": "cochange",
+          "rate": 1,
+          "support": 5,
+          "with": "src/contract/index.ts"
+        },
+        {
+          "path": "src/acp.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/run.ts",
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/acp_progress.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/run.ts",
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/acp_tools.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/index.ts",
+            "src/verifier/run.ts"
+          ]
+        },
+        {
+          "path": "src/build_copy.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/check/checkride.ts"
+          ]
+        },
+        {
+          "path": "src/builder.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/schema.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/builder/context_check.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/builder/tools.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/schema.ts",
+            "src/hidden_host.ts",
+            "src/landlock.ts"
+          ]
+        },
+        {
+          "path": "src/changes.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/checkride.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/command.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/check/detect.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/claude_cli_permissions.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/cli.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/index.ts"
+          ]
+        },
+        {
+          "path": "src/config.ts",
+          "by": "cochange",
+          "rate": 0.8,
+          "support": 4,
+          "with": "src/contract/index.ts"
+        },
+        {
+          "path": "src/config.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/schema.ts"
+          ]
+        },
+        {
+          "path": "src/contract/prompt.ts",
+          "by": "import",
+          "hops": 0,
+          "via": []
+        },
+        {
+          "path": "src/contract/run.ts",
+          "by": "import",
+          "hops": 0,
+          "via": []
+        },
+        {
+          "path": "src/cost.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/critic/prompt.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/critic/run.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/schema.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/diagram.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/run.ts",
+            "src/flow.ts"
+          ]
+        },
+        {
+          "path": "src/engine.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/exit_codes.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/flow.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/run.ts"
+          ]
+        },
+        {
+          "path": "src/hidden_host.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/schema.ts"
+          ]
+        },
+        {
+          "path": "src/hidden_tests.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/holdout.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/index.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/index.ts"
+          ]
+        },
+        {
+          "path": "src/landlock.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/schema.ts",
+            "src/hidden_host.ts"
+          ]
+        },
+        {
+          "path": "src/ledger.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/loop_state.ts",
+          "by": "cochange",
+          "rate": 0.6,
+          "support": 3,
+          "with": "test/unit/protocol.test.ts"
+        },
+        {
+          "path": "src/loop_state.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "cochange",
+          "rate": 0.6,
+          "support": 3,
+          "with": "src/contract/index.ts"
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/schema.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/index.ts",
+            "src/iteration.ts"
+          ]
+        },
+        {
+          "path": "src/phases.ts",
+          "by": "cochange",
+          "rate": 0.6,
+          "support": 3,
+          "with": "test/unit/protocol.test.ts"
+        },
+        {
+          "path": "src/phases.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/run.ts"
+          ]
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/run.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "src/protocol/runciter_run.ts"
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "import",
+          "hops": 0,
+          "via": []
+        },
+        {
+          "path": "src/protocol/serve.ts",
+          "by": "import",
+          "hops": 0,
+          "via": []
+        },
+        {
+          "path": "src/render/format.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/schema.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/index.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/schema.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/renderer.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/schema.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/review/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/index.ts"
+          ]
+        },
+        {
+          "path": "src/review/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/index.ts"
+          ]
+        },
+        {
+          "path": "src/sandbox.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/seatbelt.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/summary.ts",
+          "by": "cochange",
+          "rate": 0.6,
+          "support": 3,
+          "with": "test/unit/protocol.test.ts"
+        },
+        {
+          "path": "src/summary.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/schema.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/tester/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/index.ts"
+          ]
+        },
+        {
+          "path": "src/tester/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/index.ts"
+          ]
+        },
+        {
+          "path": "src/tester/seed_check.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/tools.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/changes.ts"
+          ]
+        },
+        {
+          "path": "src/types.ts",
+          "by": "cochange",
+          "rate": 0.8,
+          "support": 4,
+          "with": "src/contract/index.ts"
+        },
+        {
+          "path": "src/types.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/use_ledger.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/verdict.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/index.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/index.ts",
+          "by": "import",
+          "hops": 5,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/index.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/reproduce.ts",
+          "by": "import",
+          "hops": 5,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/contract/index.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/tools.ts",
+          "by": "import",
+          "hops": 5,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts",
+            "src/check/checkride.ts",
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/workspace.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/worktree.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/contract/index.ts",
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        }
+      ],
+      "muted": [
+        "import: atis reads no imports from .md files, so README.md has no import reach"
+      ]
+    },
+    "59": {
+      "schema_version": 1,
+      "kind": "atis.reach",
+      "head": "bf787f1797e229608d14bbb8f0421794ff53d0df",
+      "paths": [
+        "src/claude_cli_permissions.ts",
+        "src/verifier/run.ts",
+        "README.md",
+        "test/unit/claude_cli_permissions.test.ts"
+      ],
+      "new": [],
+      "reach": [
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/build-log.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 6,
+          "with": "src/verifier/run.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/checkpoints",
+          "by": "cochange",
+          "rate": 1,
+          "support": 6,
+          "with": "src/verifier/run.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 6,
+          "with": "src/verifier/run.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/plan.json",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 3,
+          "with": "src/verifier/run.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/stats.json",
+          "by": "cochange",
+          "rate": 1,
+          "support": 6,
+          "with": "src/verifier/run.ts"
+        },
+        {
+          "path": "src/acp.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verifier/run.ts",
+            "src/acp_tools.ts"
+          ]
+        },
+        {
+          "path": "src/acp_progress.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verifier/run.ts",
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/acp_tools.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verifier/run.ts"
+          ]
+        },
+        {
+          "path": "src/builder.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/claude_cli_permissions.ts"
+          ]
+        },
+        {
+          "path": "src/builder/tools.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/tester/run.ts",
+            "src/hidden_host.ts",
+            "src/landlock.ts"
+          ]
+        },
+        {
+          "path": "src/cli.ts",
+          "by": "cochange",
+          "rate": 0.67,
+          "support": 6,
+          "with": "src/claude_cli_permissions.ts"
+        },
+        {
+          "path": "src/cli.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/claude_cli_permissions.ts"
+          ]
+        },
+        {
+          "path": "src/config.ts",
+          "by": "cochange",
+          "rate": 0.89,
+          "support": 8,
+          "with": "src/claude_cli_permissions.ts"
+        },
+        {
+          "path": "src/config.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/tester/run.ts",
+            "src/hidden_host.ts"
+          ]
+        },
+        {
+          "path": "src/contract/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/claude_cli_permissions.ts"
+          ]
+        },
+        {
+          "path": "src/critic/run.ts",
+          "by": "cochange",
+          "rate": 0.57,
+          "support": 4,
+          "with": "test/unit/claude_cli_permissions.test.ts"
+        },
+        {
+          "path": "src/critic/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/claude_cli_permissions.ts"
+          ]
+        },
+        {
+          "path": "src/diagram.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verifier/run.ts",
+            "src/flow.ts"
+          ]
+        },
+        {
+          "path": "src/flow.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verifier/run.ts"
+          ]
+        },
+        {
+          "path": "src/hidden_host.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/tester/run.ts"
+          ]
+        },
+        {
+          "path": "src/index.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/critic/run.ts"
+          ]
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "cochange",
+          "rate": 0.57,
+          "support": 4,
+          "with": "test/unit/claude_cli_permissions.test.ts"
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/tester/run.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/landlock.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/tester/run.ts",
+            "src/hidden_host.ts"
+          ]
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 3,
+          "with": "src/verifier/run.ts"
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/builder.ts",
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/builder.ts"
+          ]
+        },
+        {
+          "path": "src/phases.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 3,
+          "with": "src/verifier/run.ts"
+        },
+        {
+          "path": "src/phases.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verifier/run.ts"
+          ]
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "cochange",
+          "rate": 0.71,
+          "support": 5,
+          "with": "test/unit/claude_cli_permissions.test.ts"
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/claude_cli_permissions.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/builder.ts",
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/runciter_run.ts",
+          "by": "import",
+          "hops": 5,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/tester/run.ts",
+            "src/hidden_host.ts",
+            "src/config.ts",
+            "src/render/index.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/serve.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/builder.ts",
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/render/format.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/tester/run.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/index.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/tester/run.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/renderer.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/tester/run.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/review/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/claude_cli_permissions.ts"
+          ]
+        },
+        {
+          "path": "src/summary.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/claude_cli_permissions.ts",
+            "src/tester/run.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/tester/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/claude_cli_permissions.ts"
+          ]
+        },
+        {
+          "path": "src/types.ts",
+          "by": "cochange",
+          "rate": 0.83,
+          "support": 5,
+          "with": "src/verifier/run.ts"
+        },
+        {
+          "path": "src/verifier/prompt.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 3,
+          "with": "src/verifier/run.ts"
+        },
+        {
+          "path": "src/workspace.ts",
+          "by": "cochange",
+          "rate": 0.57,
+          "support": 4,
+          "with": "test/unit/claude_cli_permissions.test.ts"
+        },
+        {
+          "path": "test/unit/config.test.ts",
+          "by": "cochange",
+          "rate": 0.67,
+          "support": 6,
+          "with": "src/claude_cli_permissions.ts"
+        },
+        {
+          "path": "test/unit/lean_seats.test.ts",
+          "by": "cochange",
+          "rate": 0.57,
+          "support": 4,
+          "with": "test/unit/claude_cli_permissions.test.ts"
+        },
+        {
+          "path": "test/unit/preflight.test.ts",
+          "by": "cochange",
+          "rate": 0.71,
+          "support": 5,
+          "with": "test/unit/claude_cli_permissions.test.ts"
+        }
+      ],
+      "muted": [
+        "import: atis reads no imports from .md files, so README.md has no import reach"
+      ]
+    },
+    "60": {
+      "schema_version": 1,
+      "kind": "atis.reach",
+      "head": "bf787f1797e229608d14bbb8f0421794ff53d0df",
+      "paths": [
+        "src/worktree.ts",
+        "README.md",
+        "test/integration/worktree.test.ts"
+      ],
+      "new": [],
+      "reach": [
+        {
+          "path": ".plumbbob/builds/2026-07-13-volley-v3-finish-fascicle-0-9-5-sandbox-worktree/build-log.md",
+          "by": "cochange",
+          "rate": 0.57,
+          "support": 4,
+          "with": "test/integration/worktree.test.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-07-13-volley-v3-finish-fascicle-0-9-5-sandbox-worktree/checkpoints",
+          "by": "cochange",
+          "rate": 0.57,
+          "support": 4,
+          "with": "test/integration/worktree.test.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-07-13-volley-v3-finish-fascicle-0-9-5-sandbox-worktree/intent.md",
+          "by": "cochange",
+          "rate": 0.57,
+          "support": 4,
+          "with": "test/integration/worktree.test.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-07-13-volley-v3-finish-fascicle-0-9-5-sandbox-worktree/stats.json",
+          "by": "cochange",
+          "rate": 0.57,
+          "support": 4,
+          "with": "test/integration/worktree.test.ts"
+        },
+        {
+          "path": "src/acp.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/worktree.ts",
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/acp_progress.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/worktree.ts",
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/acp_tools.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/worktree.ts",
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/builder.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/worktree.ts"
+          ]
+        },
+        {
+          "path": "src/builder/tools.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/worktree.ts",
+            "src/hidden_host.ts",
+            "src/landlock.ts"
+          ]
+        },
+        {
+          "path": "src/cli.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/worktree.ts",
+            "src/hidden_host.ts"
+          ]
+        },
+        {
+          "path": "src/config.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/worktree.ts",
+            "src/hidden_host.ts"
+          ]
+        },
+        {
+          "path": "src/critic/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/worktree.ts"
+          ]
+        },
+        {
+          "path": "src/critic/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/worktree.ts"
+          ]
+        },
+        {
+          "path": "src/diagram.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/worktree.ts",
+            "src/builder.ts",
+            "src/flow.ts"
+          ]
+        },
+        {
+          "path": "src/flow.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/worktree.ts",
+            "src/builder.ts"
+          ]
+        },
+        {
+          "path": "src/hidden_host.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/worktree.ts"
+          ]
+        },
+        {
+          "path": "src/holdout.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/worktree.ts"
+          ]
+        },
+        {
+          "path": "src/index.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/worktree.ts",
+            "src/critic/run.ts"
+          ]
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "cochange",
+          "rate": 0.54,
+          "support": 7,
+          "with": "src/worktree.ts"
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/worktree.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/landlock.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/worktree.ts",
+            "src/hidden_host.ts"
+          ]
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/worktree.ts",
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "cochange",
+          "rate": 0.86,
+          "support": 6,
+          "with": "test/integration/worktree.test.ts"
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/worktree.ts"
+          ]
+        },
+        {
+          "path": "src/phases.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/worktree.ts"
+          ]
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/worktree.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/worktree.ts",
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/runciter_run.ts",
+          "by": "import",
+          "hops": 4,
+          "via": [
+            "src/worktree.ts",
+            "src/hidden_host.ts",
+            "src/config.ts",
+            "src/render/index.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/serve.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/worktree.ts",
+            "src/orchestrator.ts"
+          ]
+        },
+        {
+          "path": "src/render/format.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/worktree.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/index.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/worktree.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/renderer.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/worktree.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/summary.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/worktree.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/run.ts",
+          "by": "import",
+          "hops": 3,
+          "via": [
+            "src/worktree.ts",
+            "src/hidden_host.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/workspace.ts",
+          "by": "cochange",
+          "rate": 0.86,
+          "support": 6,
+          "with": "test/integration/worktree.test.ts"
+        },
+        {
+          "path": "test/unit/worktree.test.ts",
+          "by": "cochange",
+          "rate": 0.71,
+          "support": 5,
+          "with": "test/integration/worktree.test.ts"
+        }
+      ],
+      "muted": [
+        "import: atis reads no imports from .md files, so README.md has no import reach"
+      ]
     }
   }
 }

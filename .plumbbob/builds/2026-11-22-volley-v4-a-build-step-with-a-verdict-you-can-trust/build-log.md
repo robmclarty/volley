@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 42 — docs(readme): v4 in the README and the CHANGELOG
+**Current step:** none (at the boundary)
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -53,7 +53,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 39. feat(cli): `--items`, a caller's items from a file
 - ☑ 40. feat(acp): the full run from Zed, the verdict as the turn's summary
 - ☑ 41. feat(ledger): the real-use ledger and `volley ledger mark`
-- ☐ 42. docs(readme): v4 in the README and the CHANGELOG
+- ☑ 42. docs(readme): v4 in the README and the CHANGELOG
 - ☑ 46. feat(driver): stage 0 pairs held by a ruling
 - ☑ 47. feat(verifier): localhost and named LAN hosts under the macOS sandbox
 - ☑ 48. feat(sandbox): the builder's shell under Landlock, the state root out of reach
@@ -89,6 +89,16 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] live run step50-live-3: the glm-4.7-flash verifier checked every item by re-implementing the function inline in node -e instead of importing src/tally.js, and the run ended satisfied on that; the verifier prompt or the reproduction check could require a command that touches the build
 - [x] live run step50-live-2: a glm-4.7-flash tester named a test file per item but never called write_file, so all 11 items stood untested and the full run went on with no red-first tests; consider stopping the run (or warning loudly) when the tester leaves every item untested
 - [x] volley verify (src/flow.ts, outside step 51's seam) still counts a pass on the build alone; it has --baseline, so the same seed re-run could hold its passes to the build too
+- [x] Under acp --verify always, run the seed check and the hidden tests under check_confinement, and make the seed check's commands ask in Zed like the check (security review of step 40's tester relaxation; Rob chose this over reverting it)
+- [ ] a contained full run never reaches the real-use ledger: the container binds only the run's own directory over a tmpfs state root (src/sandbox.ts run_state), so record_use_run's ledger.jsonl is written in the tmpfs and lost with the container; step50-live-3 ended satisfied under --verify always and left no entry. Host runs on Claude seats are unaffected. Fix before any local-builder run is counted in volley ledger
+- [ ] a runciter run's ledger line lands in <run_dir>/volley/ledger.jsonl, since protocol mode sets the state root there, so plain volley ledger never counts it and the false-pass count is split across roots; decide whether protocol mode also appends to the default root's ledger
+- [x] real run real-items-1: the full run never runs the gate check on the seed under its own confinement before spending, so a gate that is red for a reason no builder can fix (here volley's test/setup.ts listing the real state root, EPERM under the Seatbelt profile, 106 of 106 test files failing at setup) burned six rounds and a restart; check the seed's gate under check_confinement at preflight and stop by name (P1 fail-before-spend)
+- [x] real run real-items-1: the gate failed identically six rounds running (same slot, same 106 files, same error) and the run went to the cap and the restart; the same-failure-twice rule reads verifier items only, so an unchanged gate failure could end needs_person after two rounds
+- [x] test/setup.ts lists the real state root to guard it, which the full run's gate confinement denies, so volley can't be the workspace of its own full run on a Mac; treat EPERM there as the root being out of reach
+- [ ] volley's own suite can't be green under the full run's gate confinement on a Mac even with test/setup.ts fixed: 19 files still fail, some because their tests resolve a config under the real state root (not writable there), the rest because they start sandbox-exec themselves and macOS refuses a nested sandbox (sandbox_apply: Operation not permitted); any workspace whose tests start sandbox-exec hits the second
+- [x] real run prep on storium: --worktree links only the root node_modules, so a pnpm workspace whose packages have node_modules of their own (storium's examples/*) has a red gate on the seed (typecheck-examples: Cannot find module 'storium') that no builder can fix; link each workspace package's node_modules, or name the limit and stop at preflight
+- [x] real run real-items-2: a claude_cli verifier can't run pnpm on this Mac, since pnpm is the corepack shim and the verifier's sandbox denies ~/.cache/node/corepack (EPERM on opendir), so the item 'pnpm check passes' ended cannot_verify though the gate itself was green; let the sandbox read the corepack cache, or tally the gate's own green for an item that names the gate command
+- [x] real run real-items-2: --items plain lines all become S items, so a caller's 'still does X' line is held to fail-on-seed and ends not verified by rule (S4, S5, S6), turning a clean run into satisfied_unverified; let a plain line be marked as a constraint, or read 'still'/'as today' lines as guards
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -139,7 +149,15 @@ Harvest results this boundary:
 - **tangent**: park 21 · live run step50-live-2: a glm-4.7-flash tester named a test file per item but never called write_file, so all 11 items stood untested and the full run went on with no red-first tests; consider stopping the run (or warning loudly) when the tester leaves every item untested → model behavior on a weak tester, and the run still told the operator every item stood untested
 - 2026-11-26, at the step 51 boundary: 1 parked idea, classified.
 - **tangent**: park 22 · volley verify (src/flow.ts, outside step 51's seam) still counts a pass on the build alone; it has --baseline, so the same seed re-run could hold its passes to the build too → range 9's callers all go through the full run, which step 51 now holds to the seed, and `volley verify` is a separate command whose verdict no range releases
-
+- 2026-11-26, at range 9 of 12's stop: 1 parked idea, classified.
+- **blocker**: park 23 · Under acp --verify always, run the seed check and the hidden tests under check_confinement, and make the seed check's commands ask in Zed like the check (security review of step 40's tester relaxation; Rob chose this over reverting it) → step 40 accepts a tool-loop tester under acp, whose tests the harness runs on the host unasked and unconfined, and C2 (contained-builder) wants them held
+- 2026-11-26, at Rob's review of the real runs real-items-1 and real-items-2: 6 parked ideas, classified; P24, P25 and P29 stay open.
+- **blocker**: park 26 · real run real-items-1: the full run never runs the gate check on the seed under its own confinement before spending, so a gate that is red for a reason no builder can fix (here volley's test/setup.ts listing the real state root, EPERM under the Seatbelt profile, 106 of 106 test files failing at setup) burned six rounds and a restart; check the seed's gate under check_confinement at preflight and stop by name (P1 fail-before-spend) → two real runs met a gate no builder could fix, and one spent six rounds on it; step 56 by D67 (seed-gate-first)
+- **blocker**: park 27 · real run real-items-1: the gate failed identically six rounds running (same slot, same 106 files, same error) and the run went to the cap and the restart; the same-failure-twice rule reads verifier items only, so an unchanged gate failure could end needs_person after two rounds → the case seen is a red seed, which step 57 stops on by D68 (red-seed-unchanged-stops); a rule for any unchanged gate failure waits on a comparison timings can't fool
+- **tangent**: park 28 · test/setup.ts lists the real state root to guard it, which the full run's gate confinement denies, so volley can't be the workspace of its own full run on a Mac; treat EPERM there as the root being out of reach → fixed in bf787f1, outside the plan, at Rob's word
+- **blocker**: park 30 · real run prep on storium: --worktree links only the root node_modules, so a pnpm workspace whose packages have node_modules of their own (storium's examples/*) has a red gate on the seed (typecheck-examples: Cannot find module 'storium') that no builder can fix; link each workspace package's node_modules, or name the limit and stop at preflight → a pnpm workspace's gate is red on the seed under --worktree; step 60 by D71 (worktree-links-workspace-modules)
+- **blocker**: park 31 · real run real-items-2: a claude_cli verifier can't run pnpm on this Mac, since pnpm is the corepack shim and the verifier's sandbox denies ~/.cache/node/corepack (EPERM on opendir), so the item 'pnpm check passes' ended cannot_verify though the gate itself was green; let the sandbox read the corepack cache, or tally the gate's own green for an item that names the gate command → any item naming pnpm ends cannot_verify on this Mac; step 59 by D70 (verifier-runs-pnpm)
+- **blocker**: park 32 · real run real-items-2: --items plain lines all become S items, so a caller's 'still does X' line is held to fail-on-seed and ends not verified by rule (S4, S5, S6), turning a clean run into satisfied_unverified; let a plain line be marked as a constraint, or read 'still'/'as today' lines as guards → a clean run read satisfied_unverified; step 58 by D69 (caller-constraint-lines)
 ## Log
 
 *(The build's history, oldest first. `plumbbob checkpoint` appends an entry here
@@ -1905,3 +1923,66 @@ folder, so it rides the branch into the PR.)*
   The alternatives:
   - **Refuse `--verify always` under acp for now.** Name the reason, and move step 40 to a later range behind that ruling. Smallest change, but Zed doesn't reach the full run in v4.
   - **Let a `claude_cli` builder run under acp when verify is on.** That reverses D11 (acp-asks), since its edits never reach Zed's prompts.
+- 2026-11-26 — step 42 checkpointed · 7e4172a83 — docs(readme): v4 in the README and the CHANGELOG (5m)
+- 2026-11-26 — range 9 of 12's stop recorded — review the three inputs and the ledger on one real run each, then rule on the version (D24 (version-at-last-stop)), the merge and the release
+
+  **Summary**: All three callers now reach the full run, and the docs say so. Step 38 takes runciter's `task.criteria` in as caller items and returns the verdict as the `RunOutput`. Step 39 adds `--items <file>` for a plumbbob step's `proof:` lines or a `keyframes context` slice. Step 40 runs the full run from Zed under D59 (acp-full-run-held), which you added at its pause: every builder and verifier command asks first, then runs with the state root out of reach. Step 42 brings the README and CHANGELOG up to v4, with the version left alone. Every proof and the full gate were green at each landing. Steps 39 and 40 each strayed outside their seams, as sections 1 and 2 name. None of this has had a real run yet; that is the stop's review.
+
+  1. Step 40 needed a new rule and reached five files past its seam
+  2. Step 39 put the off-full-run refusal ahead of the criteria check
+  3. The docs now describe v4, limits included
+
+  **Readout**:
+
+  ```text
+  steps        4 of 4 landed
+               - 38 2640fc9 · 39 ff5e1d8 · 40 db789c2 · 42 7e4172a
+  check        green: 8 of 10 checks, 4 landings · without docs, spell
+  proof        met
+  decisions    7 of 7 honored
+  constraints  8 of 8 honored
+  seam         strayed: 16 paths outside 3 steps' seams
+               - step 38: src/config.ts and 6 others
+               - step 39: src/contract/index.ts and 2 others
+               - step 40: src/build_copy.ts and 5 others
+  diff         +1353 -65 across 26 files
+               - CHANGELOG.md +11 -0
+               - README.md +124 -10
+               - src/acp.ts +57 -10
+               - src/acp_progress.ts +42 -4
+               - src/acp_tools.ts +47 -6
+               - src/build_copy.ts +10 -0
+               - src/cli.ts +42 -1
+               - and 19 more
+  spent        11h 10m · green first run at every landing · 3 drift warnings · 1 plan edit
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Harvested**: **1** of 23 parked ideas open
+
+  | Park | Why it matters | Lean |
+  | --- | --- | --- |
+  | **P23**: [Hold the tester's tests under acp](#park-list) | a Zed full run otherwise runs model-written tests, and the hidden ones over the builder's code, with the state root in reach | blocker: step 40 accepts a tool-loop tester under acp, whose tests the harness runs on the host unasked and unconfined, and C2 (contained-builder) wants them held |
+
+  **Recommendation**: On `looks good`, P23 becomes step 52 in a bare range of its own, built before the real runs. Under `volley acp --verify always` it runs the seed check and the hidden tests under `check_confinement`, and asks for the seed check's commands in Zed as the check does. Then run one real task through each input before ruling on anything else, and mark each run in the ledger. That's `--items` from a plumbbob step's proof lines, runciter's protocol with `--verify always`, and a Zed prompt under `volley acp --verify always`. The Zed run needs a tool-loop builder, so a local builder on the mini keeps it on the subscription rule. Then read the false-pass count:
+
+  ```sh
+  volley ledger
+  ```
+
+  If the three runs read right, I'd rule v0.13.0 under D24 (version-at-last-stop), merge `reimagine` into `main`, and release through `/version` and the tag push. v4 changes the run's shape and its exit table, and that fits a v0.x minor. If a run reads wrong, park what it showed and hold the merge.
+
+  **1.** Step 40 needed a new rule and reached five files past its seam
+
+  The planned step had no legal configuration: the host full run takes only a `claude_cli` builder, while acp refuses one (D11 (acp-asks)). It halted at its pause, and D59 (acp-full-run-held) went into the plan there. The build then wrapped acp's `run_command` so an approved command starts under the gate check's own launcher (`sandbox-exec` on macOS, Landlock on Linux), and gave a tool-loop verifier's `bash` the same ask and the same launcher. The turn test proves both shells are held: on this Mac, each one's `ls` of the state root gets `Operation not permitted`, and the test fails when the confinement is switched off.
+
+  Past the seam: `src/cli.ts` (acp's `--verify` flags), `src/build_copy.ts`, `src/verifier/tools.ts`, `src/phases.ts` and `src/orchestrator.ts` (carrying the verifier's shell), and `test/integration/red_first.test.ts`. That last test pinned the older rule that asking under acp holds nothing for a tester; D59 reverses it. A `claude_cli` verifier is refused under acp, since its commands never reach Zed. The tester holds no shell, so nothing of its own asks, and the harness's seed-check and hidden-test runs don't ask, as on the CLI. The README states that limit.
+
+  **2.** Step 39 put the off-full-run refusal ahead of the criteria check
+
+  `--items` picks keyframes form when any line opens like a keyframes item and plain lines otherwise, then feeds step 38's caller-items path, so the seat drafts only what's missing and `--json` returns the caller's items in their order. Without `--verify always`, the run used to fail first on "missing --criteria", which would mislead someone who gave `--items`. So that refusal now comes first and names `--items`. Past the seam: `src/contract/index.ts` and `test/integration/cli.test.ts`, the pinned `--help` option list.
+
+  **3.** The docs now describe v4, limits included
+
+  The README opens on keyframes' Intent, then names the two runs, the full run's six parts and `volley verify`. It gains the review seat, the rounds and restart, and a "What it proves" limit. "Run volley from plumbbob" joins the runciter and Zed sections. Status says the full run is unproven against a plain retry. The CHANGELOG's Unreleased section says what v4 adds and why. `package.json` stays at 0.12.0 for this stop's ruling.
