@@ -19,6 +19,18 @@
  * - A `pass` runs once in a clean copy. One that doesn't exit 0 there becomes
  *   `cannot_verify`, since "satisfied" rests on `pass` results and later
  *   rounds re-run the same commands as a regression check.
+ * - Under a full run, a `pass` that reproduced then runs once more, in a
+ *   clean copy of the seed (`seed`), and counts only when it doesn't exit 0
+ *   there, as a red-first test must fail on the seed (D58
+ *   (pass-touches-build)). A scenario (S) item's `pass` that exits 0 on the
+ *   seed too never touched the build, and becomes `cannot_verify`, its check
+ *   `passes_on_seed`; a constraint (C) item's stands, marked as a guard, since
+ *   a constraint usually says something must keep working (D38
+ *   (constraint-guards)). A seed that couldn't be had, or a copy of it that
+ *   couldn't be made, leaves the `pass` `seed_unchecked`, which is
+ *   `cannot_verify` too: the command was never shown to fail without the
+ *   build. With no `seed` given (`volley verify`) a `pass` counts as it
+ *   always has.
  * - A `cannot_verify` the seat gave stays as it is, and nothing runs.
  *
  * From round 2 the run also holds a record of the commands that stood at the
@@ -70,14 +82,18 @@ type Attempt =
  * for (an item's id or a finding's slug), and why it was refuted. */
 type Refuted = { command: string; subject: string; reason: string };
 
-/** What the harness made of one result or finding. `reproduced` and
- * `not_reproduced` are a `pass`'s; `confirmed`, `refuted`, `dropped` and
+/** What the harness made of one result or finding. `reproduced`,
+ * `not_reproduced`, `passes_on_seed` and `seed_unchecked` are a `pass`'s; `confirmed`, `refuted`, `dropped` and
  * `unchecked` are a `fail`'s; `not_run` is the seat's own `cannot_verify`.
  * `fixed` is the regression re-run's alone: a failure on the record whose
- * command now exits 0 in a clean copy. */
+ * command now exits 0 in a clean copy. A `pass` checked on the seed keeps
+ * that run as `on_seed`; `guard` marks a constraint item's `pass` that exits
+ * 0 there too, kept as a guard never seen to fail. */
 type Check =
-  | { outcome: 'reproduced'; attempts: Attempt[] }
+  | { outcome: 'reproduced'; attempts: Attempt[]; on_seed?: Attempt; guard?: true }
   | { outcome: 'not_reproduced'; attempts: Attempt[]; reason: string }
+  | { outcome: 'passes_on_seed'; attempts: Attempt[]; on_seed: Attempt; reason: string }
+  | { outcome: 'seed_unchecked'; attempts: Attempt[]; reason: string }
   | { outcome: 'confirmed'; attempts: Attempt[] }
   | { outcome: 'refuted'; attempts: Attempt[]; reason: string }
   | { outcome: 'dropped'; reason: string }
@@ -114,6 +130,12 @@ type CheckedReport = {
   refuted: Refuted[];
 };
 
+/** The seed a full run's `pass` is tried on: a checkout of the run's
+ * baseline, never written, each run in a copy of its own, with the
+ * `node_modules` the build's commands load linked in as the build's is. Or
+ * why there is none, in words that finish "the seed ". */
+export type SeedOption = { root: string; linked_modules: string | null } | { refused: string };
+
 /** `build_root` is the build the commands are tried on, which is never
  * written: each run gets its own copy of it. */
 export type ReproduceOptions = Omit<CopyOptions, 'prefix'> & {
@@ -125,6 +147,9 @@ export type ReproduceOptions = Omit<CopyOptions, 'prefix'> & {
   timeout_ms?: number;
   /** The commands refuted in earlier rounds, which never run again. */
   refuted?: readonly Refuted[];
+  /** Under a full run, the seed each reproduced `pass` must fail on (D58
+   * (pass-touches-build)). Left out, a `pass` counts on the build alone. */
+  seed?: SeedOption;
 };
 
 /** A command as the log keys it: as written, less the space around it. */
@@ -224,11 +249,44 @@ async function check_fail(
   return { outcome: 'confirmed', attempts };
 }
 
-/** Check one `pass`'s command: one run in a clean copy, which must exit 0. */
-async function check_pass(command: string, options: ReproduceOptions): Promise<Check> {
+/** Whether an item is a constraint's, by its id: `C3`, not `S3`. */
+function is_constraint(item: string): boolean {
+  return item.startsWith('C');
+}
+
+/** Check a reproduced `pass` on the seed: one run in a clean copy of it.
+ * Anything but exit 0 there shows the command needs the build, and the pass
+ * counts. Exit 0 there shows it doesn't: a scenario item's pass is not
+ * verified, a constraint item's is kept as a guard. No seed, or no copy of
+ * it, leaves it unchecked, and not verified. */
+async function check_on_seed(item: string, command: string, build: Attempt, options: ReproduceOptions): Promise<Check> {
+  const seed = options.seed;
+  if (seed === undefined) return { outcome: 'reproduced', attempts: [build] };
+  const unchecked = (why: string): Check => ({
+    outcome: 'seed_unchecked',
+    attempts: [build],
+    reason: `the pass was not checked against the seed: ${why}, so the command was never shown to need the build`,
+  });
+  if ('refused' in seed) return unchecked(`the seed ${seed.refused}`);
+  const timeout_ms = options.timeout_ms ?? REPRODUCE_TIMEOUT_MS;
+  const on_seed = await attempt(command, { ...options, build_root: seed.root, linked_modules: seed.linked_modules });
+  if (on_seed.kind === 'no_copy') return unchecked(`it ${ended(on_seed, timeout_ms)}`);
+  if (!exited_zero(on_seed)) return { outcome: 'reproduced', attempts: [build], on_seed };
+  if (is_constraint(item)) return { outcome: 'reproduced', attempts: [build], on_seed, guard: true };
+  return {
+    outcome: 'passes_on_seed',
+    attempts: [build],
+    on_seed,
+    reason: 'the pass was not verified: its command exits 0 on a clean copy of the seed too, so it never touched the build',
+  };
+}
+
+/** Check one `pass`'s command: one run in a clean copy, which must exit 0,
+ * then, under a full run, one on the seed, which must not. */
+async function check_pass(item: string, command: string, options: ReproduceOptions): Promise<Check> {
   const timeout_ms = options.timeout_ms ?? REPRODUCE_TIMEOUT_MS;
   const tried = await attempt(command, options);
-  if (tried.kind === 'exited' && tried.exit_code === 0) return { outcome: 'reproduced', attempts: [tried] };
+  if (exited_zero(tried)) return check_on_seed(item, command, tried, options);
   return {
     outcome: 'not_reproduced',
     attempts: [tried],
@@ -247,7 +305,7 @@ async function check_result(result: ItemResult, options: ReproduceOptions, refut
     };
   }
   if (result.status === 'pass') {
-    const check = await check_pass(result.command, options);
+    const check = await check_pass(result.item, result.command, options);
     return { ...base, status: check.outcome === 'reproduced' ? 'pass' : 'cannot_verify', command: result.command, check };
   }
   const check = await check_fail(result.command, options, refuted);

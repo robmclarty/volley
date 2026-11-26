@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 50 — feat(sandbox): D55's fallback, the hidden tests held on the host and run in a second container
+**Current step:** 51 — feat(verifier): a pass counts only when its command fails on the seed
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -58,7 +58,8 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 47. feat(verifier): localhost and named LAN hosts under the macOS sandbox
 - ☑ 48. feat(sandbox): the builder's shell under Landlock, the state root out of reach
 - ☑ 49. feat(check): the full run's gate check with the state root out of reach
-- ☐ 50. feat(sandbox): D55's fallback, the hidden tests held on the host and run in a second container
+- ☑ 50. feat(sandbox): D55's fallback, the hidden tests held on the host and run in a second container
+- ☐ 51. feat(verifier): a pass counts only when its command fails on the seed
 
 ## Park list
 
@@ -84,9 +85,10 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] src/landlock_launch.py isn't in package.json files, so an npm-installed volley in a hand-built container can't find its launcher (refused, exit 5)
 - [x] The red-first tester's seed-check copies sit in /tmp, which a background process the builder left running can read
 - [x] the hidden-test run (and the holdout and the verifier's reproduction re-runs) still run builder code unconfined: code that copies a hidden test into the workspace during the hidden run carries it to the next builder; step 50's second container closes it for a contained run, not for the host's D42 path
-- [ ] step 49's Seatbelt profile is (allow default) with only the state root denied: a check could have launchd or LaunchServices (launchctl submit, open -a) start a process outside the sandbox that reads the state root; consider denying those mach-lookups and Apple Events, or starting from (deny default)
-- [ ] live run step50-live-3: the glm-4.7-flash verifier checked every item by re-implementing the function inline in node -e instead of importing src/tally.js, and the run ended satisfied on that; the verifier prompt or the reproduction check could require a command that touches the build
-- [ ] live run step50-live-2: a glm-4.7-flash tester named a test file per item but never called write_file, so all 11 items stood untested and the full run went on with no red-first tests; consider stopping the run (or warning loudly) when the tester leaves every item untested
+- [x] step 49's Seatbelt profile is (allow default) with only the state root denied: a check could have launchd or LaunchServices (launchctl submit, open -a) start a process outside the sandbox that reads the state root; consider denying those mach-lookups and Apple Events, or starting from (deny default)
+- [x] live run step50-live-3: the glm-4.7-flash verifier checked every item by re-implementing the function inline in node -e instead of importing src/tally.js, and the run ended satisfied on that; the verifier prompt or the reproduction check could require a command that touches the build
+- [x] live run step50-live-2: a glm-4.7-flash tester named a test file per item but never called write_file, so all 11 items stood untested and the full run went on with no red-first tests; consider stopping the run (or warning loudly) when the tester leaves every item untested
+- [ ] volley verify (src/flow.ts, outside step 51's seam) still counts a pass on the build alone; it has --baseline, so the same seed re-run could hold its passes to the build too
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -131,6 +133,10 @@ Harvest results this boundary:
 - **tangent**: park 17 · The red-first tester's seed-check copies sit in /tmp, which a background process the builder left running can read → the fallback step decides where the tester's copies live, so weigh it there
 - 2026-11-25, at the step 49 boundary: 1 parked idea, classified.
 - **tangent**: park 18 · the hidden-test run (and the holdout and the verifier's reproduction re-runs) still run builder code unconfined: code that copies a hidden test into the workspace during the hidden run carries it to the next builder; step 50's second container closes it for a contained run, not for the host's D42 path → the hidden run's own reach is a design call for step 50's host half, whose stop already reviews that boundary
+- 2026-11-26, at the step 50 boundary: 3 parked ideas, classified.
+- **tangent**: park 19 · step 49's Seatbelt profile is (allow default) with only the state root denied: a check could have launchd or LaunchServices (launchctl submit, open -a) start a process outside the sandbox that reads the state root; consider denying those mach-lookups and Apple Events, or starting from (deny default) → a plausible route, not yet shown to work; a live leak attempt through `launchctl submit` or `open` under the profile would settle it before range 9's release call
+- **blocker**: park 20 · live run step50-live-3: the glm-4.7-flash verifier checked every item by re-implementing the function inline in node -e instead of importing src/tally.js, and the run ended satisfied on that; the verifier prompt or the reproduction check could require a command that touches the build → a satisfied verdict resting on commands that never touch the build is the false pass v4 exists to stop, and range 9 releases it; the verifier's commands should be held to the build, as a step of its own before range 9
+- **tangent**: park 21 · live run step50-live-2: a glm-4.7-flash tester named a test file per item but never called write_file, so all 11 items stood untested and the full run went on with no red-first tests; consider stopping the run (or warning loudly) when the tester leaves every item untested → model behavior on a weak tester, and the run still told the operator every item stood untested
 
 ## Log
 
@@ -1657,3 +1663,68 @@ folder, so it rides the branch into the PR.)*
   **5.** A park: the hidden-test run itself still runs builder code unconfined
 
   The hidden tests need the state root, since their copies sit under `.hidden-runs/`, so they run unconfined, and so do the holdout and the verifier's reproduction runs. Builder code that writes a hidden test it finds into the workspace during that run would hand it to the next builder. Step 50's second container closes this for a contained run but not for the host's D42 (host-builder-sandboxed) path. I parked it and updated the README's Limits bullet to say so.
+
+- 2026-11-25 — step 50 checkpointed · c34eb9535 — feat(sandbox): D55's fallback, the hidden tests held on the host and run in a second container (1 drift, 48m)
+
+  **Summary**: `volley contain` is the host half. It starts the builder's container itself, and no hidden test, path or output ever enters that container. The builder's container drafts the contract, then asks across a handoff for the tests. The host half runs the tester and the seed check in a seat container over the build mounted read-only, keeps the hidden share in `<state root>/.host-half/<run id>/`, and replies with the visible tests whole and each hidden item's id and text. After each green gate it runs each hidden test alone in a container of its own: no network, the build read-only, a private `/copy` tmpfs to run in. It replies with counts only. The proof passes (9 tests) and the gate is green. A live contained full run on this laptop's Docker Desktop, with seats on the mini's Ollama, ended `satisfied`, exit 0: 12 tests accepted, 4 held on the host, 4 of 4 passed in their own containers, and a scan found no hidden path or assertion anywhere the builder's container can reach. It ran here, not on the mini, because SSH to the mini is refused, and no hidden test failed live, so the failed-item path to the next prompt is shown by the integration test alone. My edit adding `src/hidden_host.ts` to keyframes M6 (workspace) under D3 (map-follows-code) was denied, so the Map line waits for you, along with `src/landlock.ts` and `src/seatbelt.ts`, which steps 48 and 49 left out.
+
+  1. The design note: how the host half and the builder's container hand off
+  2. The live run found one bug and one gap, both fixed
+  3. Security reviews: one fixed, one parked
+  4. Out of the seam
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/integration/hidde…` · exit 0 · 8.7s
+  decisions    7 of 7 honored
+  constraints  8 of 8 honored
+  plumb        seam 11 · reach 1 · out 2
+               - keyframes.md
+               - src/hidden_host.ts
+  diff         +2000 -32 across 14 files
+               - Dockerfile +6 -0
+               - README.md +39 -8
+               - examples/all-local/README.md +13 -0
+               - keyframes.md +4 -3
+               - src/cli.ts +62 -0
+               - src/config.ts +21 -2
+               - src/hidden_host.ts +1022 -0
+               - and 7 more
+  spent        48 min · 2 turns · 41s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Rule that the host half holds, then type the next run when ready. The design closes every route the plan named. The live contained full run on Docker Desktop kept all four hidden tests out of the builder's container and ran each one alone. The one live bug it found is fixed and tested. If you want the mini itself, or a live failing hidden test, before ruling, rerun the same command there with a prompt whose first build misses an item. Also tell me whether to add `src/hidden_host.ts`, `src/landlock.ts` and `src/seatbelt.ts` to keyframes M6 (workspace) under D3 (map-follows-code).
+
+  **1.** The design note: how the host half and the builder's container hand off
+
+  Three kinds of container, all from the one image, told apart by `VOLLEY_HIDDEN_HOST`, which is read only when `VOLLEY_CONTAINED` is set:
+
+  - **builder**: the run as today: the workspace at `/workspace` read-write and the run's own state at `/state/volley/<id>`. It also gets `/handoff/requests` (it may write) and `/handoff/replies` (read-only). No Landlock: nothing hidden is in it, so the builder's shell and the gate check start as they do without the flag.
+  - **seat**: the same volley args, the build read-only, a state folder of its own, and `/handoff/seat`. It runs only the tester and the seed check (`run_tests_seat`), writes `tests.json` for the host, and is thrown away. No builder ever runs in it.
+  - **test**: one per hidden test per green gate. `--network none`, the build read-only, the test's own folder read-only at `/handoff/test`, and a `/copy:exec` tmpfs. `volley hidden-test` copies the build, writes the test's files over it, runs the command and exits as the command does. The host reads the exit code and keeps the output.
+
+  Two requests cross. `tests.json`, the contract's items, is answered once a run. `hidden-NNN.json`, an iteration and a fingerprint of the build, is answered with each item's outcome. Every request is read as untrusted, since the builder can write that folder:
+  - Schemas are strict.
+  - Each request name is answered once.
+  - A hidden run is answered only for an iteration after the last one answered.
+  - Hidden runs are capped at the run's round budget, read from `config.json` before any builder runs and kept on the host. Every request taken counts against it.
+  - The build root must lie inside the mount.
+  - The fingerprint is taken on both sides, and before and after the tests on the host's. A reply about another build fails the run rather than counting.
+
+  A forged request can sabotage a run. It can't buy the builder more than failed item ids. Resume is `volley contain ... -- resume <id>`. A resume in a builder's container whose share was kept in-container is refused (exit 5).
+
+  **2.** The live run found one bug and one gap, both fixed
+
+  Run 1 died in the seat: `resolve_config` requires a writable workspace, and the seat mounts the build read-only. That check now gives way for the seat's role only, and a test covers it. My in-process test had missed it because it handed the seat an already-resolved config. Run 2's `glm-4.7-flash` tester read three files, then named a test per item without ever writing one, so every item stood untested and no hidden path ran. That's model behavior (parked). Stopping that run left the builder's container running, so the host half now kills its live containers on SIGINT and SIGTERM. Run 3 used `--tester-model qwen3.8:27b-mlx` and went through. Its log and the state are in `scratch/step50-live/run3.log` and `~/.local/state/volley/{step50-live-3,.host-half/step50-live-3}`.
+
+  **3.** Security reviews: one fixed, one parked
+
+  An automated review found that rising iteration numbers alone let a process the builder left behind keep asking for hidden runs. The round-budget cap in section 1 is the fix, with a test. A second review flagged step 49's Seatbelt profile: `(allow default)` with only the state root denied may let a check reach launchd or LaunchServices and start an unconfined process. That is committed code outside this step, so it's parked for the stop.
+
+  **4.** Out of the seam
+
+  `src/hidden_host.ts` is new; the seam named its test but not the module. Also touched: `src/types.ts` (the optional `held_by: 'host'` on a hidden share) and `src/hidden_tests.ts` exports. `src/phases.ts` gained two small helpers (`fold_hidden`, `tester_ended`) the duplication check asked for.

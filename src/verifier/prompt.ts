@@ -65,10 +65,22 @@ function tools_paragraph(provider: CriticProvider): string {
   ].join('\n');
 }
 
+/** What a `pass` must do to count: run the build's own code. The harness
+ * runs each `pass` on a clean copy of the seed too, and one that exits 0
+ * there never touched the build and counts as not verified (D58
+ * (pass-touches-build)). */
+const EXERCISE_PARAGRAPH = [
+  'Every command you report must exercise the build: import, call or run the code in the copy',
+  'and check what it does. A command that re-implements the behaviour inline, or checks',
+  'anything the build does not decide, proves nothing about the build. The harness also runs',
+  "each pass's command on a clean copy of the code as it was before the build, and a pass whose",
+  'command exits 0 there too is counted as not verified.',
+].join('\n');
+
 /** The verifier's system prompt for a seat on `provider`. */
 export function resolve_verifier_prompt(provider: CriticProvider): string {
   const base = readFileSync(join(verifier_presets_dir(), 'verifier.md'), 'utf8');
-  return `${base.trimEnd()}\n\n${tools_paragraph(provider)}`;
+  return `${base.trimEnd()}\n\n${EXERCISE_PARAGRAPH}\n\n${tools_paragraph(provider)}`;
 }
 
 export type VerifierPromptInput = {

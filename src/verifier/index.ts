@@ -9,4 +9,4 @@
 export { parse_report } from './schema.js';
 export type { VerifierReport } from './schema.js';
 export { merge_narrow, record_commands, reproduce_report, rerun_recorded, standing_items } from './reproduce.js';
-export type { RecordedCommand, RegressionRun, ReproduceOptions } from './reproduce.js';
+export type { RecordedCommand, RegressionRun, ReproduceOptions, SeedOption } from './reproduce.js';

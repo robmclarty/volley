@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "79e12c4c66a3062ac6867469a8e2eaa05a632dc6fa72a3ece7f42ae4fdc8d95a"
+    "sha256": "724b0cee63cd88caaccd4c26508b164207ee1997cd12875a4bfea4fd2deb8163"
   },
   "contract_paths": [],
   "decisions": [
@@ -66,7 +66,8 @@
     "**D54 (build-and-use)**: the benchmark and calibration work is parked in `research/specs/volley-benchmarks-later.md`: steps 14 to 21, 35 to 37 and 43 to 45, their ranges and stage 2. Stage 0 is closed on the 97 sonnet results it had. The plan builds the full run and its three callers to be used on real work, with the real-use ledger (step 41) right after the full run. D9, D10, D11, D15, D17, D21, D25, D32, D34, D35, D36, D45 and D48 to D52 are parked with it, and the default flip (D29 (verify-opt-in)) and the version (D24 (version-at-last-stop)) are Rob's call from real use and the ledger, *because* a day of headless stage 0 stopped halfway on a guard that tripped on a warning, and Rob needs a volley that does real work before more measurement; Rob, 2026-11-24; amends D52 (stage0-trim), D24 and D29",
     "**D55 (landlock-in-container)**: inside the container the builder's shell runs under Landlock with the state root left out of its read rules and the hidden run's copy kept under that root, checked at startup and refused, never run unconfined, where the kernel lacks it (step 48); until step 48 lands `--verify always` is refused inside the container, and so is a builder off `claude_cli` on the host outside it; if Landlock is missing where a contained builder is needed, the fallback is a host half that holds the hidden tests and runs them in a second container; D42 (host-builder-sandboxed) stands, with the state root in `deny_read_paths` and no network for the builder's shell to start, *because* the spike (`spike-01-hidden-test-home.md`) showed a second user can't be had without `--user 0`, Landlock refused every read route under today's hardening, and the host sandbox held on three state-root locations; Rob, 2026-11-24; replaces D30 (second-user-shell); settles Q13 (hidden-under-sandbox) again and Q38 (hidden-in-container)",
     "**D56 (check-holds-no-hidden)**: under `--verify always` the gate check runs with the state root out of reach: under step 48's Landlock launcher on Linux, under a Seatbelt profile (`sandbox-exec`) that denies the state root on macOS, and the full run is refused at startup by name with exit 5 where neither holds; a run without the flag runs its check as today (step 49), *because* the check runs builder-written code and feeds its output back to the next builder, so a test that prints the state root carries a hidden test to the builder on the host's D42 path and in the container alike; Rob, 2026-11-25, at the harvest of P13",
-    "**D57 (fallback-on-a-mac)**: on a Mac a contained full run takes D55 (landlock-in-container)'s fallback: the hidden tests stay with a host half and each runs in a second hardened container over a copy of the build, so no hidden test, its path or its output ever sits in the builder's container, and step 48's Landlock path stays for a workspace on a native Linux mount (step 50), *because* step 48's probe showed Docker Desktop's macOS file share refuses every path under Landlock, even one a rule names, and the mac mini runs the same Docker Desktop as the laptop; Rob, 2026-11-25, at step 48's pause and the harvest of P15"
+    "**D57 (fallback-on-a-mac)**: on a Mac a contained full run takes D55 (landlock-in-container)'s fallback: the hidden tests stay with a host half and each runs in a second hardened container over a copy of the build, so no hidden test, its path or its output ever sits in the builder's container, and step 48's Landlock path stays for a workspace on a native Linux mount (step 50), *because* step 48's probe showed Docker Desktop's macOS file share refuses every path under Landlock, even one a rule names, and the mac mini runs the same Docker Desktop as the laptop; Rob, 2026-11-25, at step 48's pause and the harvest of P15",
+    "**D58 (pass-touches-build)**: a verifier's `pass` counts as evidence only when its command fails on a throwaway copy of the seed, as a red-first test must (D38 (constraint-guards) keeps a C item's guard), and a `pass` whose command passes on the seed too is tallied as not verified, by name, in the summary and the evidence (step 51), *because* the live run step50-live-3 ended satisfied on twelve `node -e` commands that re-implemented each function inline and never imported the build, which is the false pass the verdict exists to stop; Rob, 2026-11-25, at the harvest of P20; the mechanism is the lean step 51's pause shows"
   ],
   "constraints": [
     "**C1 (keyframes-first)**: no step after 3 is built until step 1's diff is approved",
@@ -771,7 +772,7 @@
       "title": "feat(protocol): runciter criteria in as items, the verdict out",
       "range": "9",
       "depends_on": [
-        "step-50"
+        "step-51"
       ],
       "seam": [
         "src/protocol/runciter_run.ts",
@@ -1028,6 +1029,32 @@
       "proof": {
         "command": "pnpm exec vitest run test/integration/hidden_host.test.ts",
         "text": "`pnpm exec vitest run test/integration/hidden_host.test.ts` passes; the step opens with a design note at its pause naming how the host half and the builder's container hand off, then: on a Mac's Docker Desktop share a contained `--verify always` run is accepted, the builder's container holds no hidden test file, path or output at any point, each hidden test runs alone in a second hardened container over a copy of the build, only a failed item's id and text reach the next builder's prompt, a workspace on a native Linux mount keeps step 48's Landlock path, and a run without `--verify always` starts as it does today (C2 (baseline-holds)); the rule is D57 (fallback-on-a-mac)"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-51",
+      "title": "feat(verifier): a pass counts only when its command fails on the seed",
+      "range": "15",
+      "depends_on": [
+        "step-50"
+      ],
+      "seam": [
+        "src/verifier/reproduce.ts",
+        "src/verifier/index.ts",
+        "src/verdict.ts",
+        "src/phases.ts",
+        "src/verifier/prompt.ts",
+        "README.md",
+        "test/integration/pass_on_seed.test.ts"
+      ],
+      "like": [],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/pass_on_seed.test.ts",
+        "text": "`pnpm exec vitest run test/integration/pass_on_seed.test.ts` passes; the step opens at its pause with the mechanism shown on step50-live-3's evidence, then: a verifier `pass` whose command also passes on a copy of the seed is tallied as not verified and named so in the summary, `--json` and the evidence, a `pass` whose command fails on the seed counts as today, a C item's guard keeps D38 (constraint-guards)'s rule, the verifier's prompt says its command must exercise the build, and a run without `--verify always` is as today (C2 (baseline-holds)); the rule is D58 (pass-touches-build)"
       },
       "context": [],
       "landed": false

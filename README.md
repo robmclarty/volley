@@ -312,7 +312,14 @@ opt-in: `--verify never`, the default, is the run described above, and
   recorded in clean copies before it counts anything. A `fail` it confirms
   goes to the next builder under `CONFIRMED FAILURES`, with the command and
   what it showed. A command it refutes is logged in `refuted.json` and never
-  runs again.
+  runs again. A `pass` counts only when its command also fails on a clean
+  checkout of the seed (the run's baseline commit), as a red-first test
+  must: one that exits 0 there too, say a `node -e` that re-implements the
+  function inline, never touched the build, and its item stands at
+  `cannot_verify`, named in the reasons and in its evidence file as
+  `passes_on_seed`. A constraint item's `pass` that holds on the seed is
+  kept as a guard and named so. A run with no baseline commit can't check
+  this, and every `pass` in it stands at `cannot_verify`.
 - **When it stops.** On a green gate, passed hidden tests and a tally that
   isn't `failed`; or on the iteration cap, the cost cap, a gate edit refused
   by `--fail-on-gate-edit`, or a test conflict.

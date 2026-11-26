@@ -6,7 +6,7 @@
  * git checkpoints, the per-iteration archive, and the progress events a
  * trajectory reader follows the run by.
  */
-import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { aborted_error } from 'fascicle';
 import type { RunContext, StreamChunk, ToolApprovalHandler } from 'fascicle';
@@ -51,7 +51,7 @@ import {
   lock_tests,
   run_result_from_state,
 } from './iteration.js';
-import { contract_model, make_contract_step, run_contract } from './contract/run.js';
+import { contract_model, make_contract_step, run_contract, with_seed_checkout } from './contract/run.js';
 import type { ContractDeps } from './contract/run.js';
 import { archive_ledger, lead_slugs, merge_ledger, open_leads, read_ledger, settle_leads } from './ledger.js';
 import {
@@ -76,7 +76,7 @@ import { config_error, error_kind, phase_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
 import type { CheckedReport } from './verdict.js';
 import { merge_narrow, record_commands, reproduce_report, rerun_recorded, standing_items } from './verifier/index.js';
-import type { RegressionRun } from './verifier/index.js';
+import type { RegressionRun, SeedOption } from './verifier/index.js';
 import type { NarrowInput, NarrowOpen } from './verifier/prompt.js';
 import { run_verifier, verifier_model } from './verifier/run.js';
 import type { VerifierDeps } from './verifier/run.js';
@@ -846,12 +846,10 @@ export async function verifier_round_phase(
     if (!ran.ok) throw phase_error('verifier', n, new Error(ran.reason));
     ran.value.notes.forEach((note) => renderer.warn(`verifier: ${note.subject} ${note.reason}`));
     folded = accumulate(s, 'verifier', ran.value.result, verifier_model(config));
-    fresh = await reproduce_report(ran.value.report, {
-      ...copy,
-      env: check_env(deps),
-      abort: ctx.abort,
-      refuted: s.refuted,
-    });
+    const report_in = ran.value.report;
+    fresh = await with_seed(deps, root, (seed) =>
+      reproduce_report(report_in, { ...copy, env: check_env(deps), abort: ctx.abort, refuted: s.refuted, seed }),
+    );
   } else {
     renderer.info('verifier: nothing is open after the regression re-run, so the re-run alone tallies the round, with no model call');
   }
@@ -900,6 +898,44 @@ export async function verifier_round_phase(
     recorded: record_commands(report, n, slugs),
     verified_hashes: Object.fromEntries(snapshot_changes(change_options(deps, root))),
   };
+}
+
+/**
+ * Run `body` with the seed a verifier's `pass` must fail on (D58
+ * (pass-touches-build)): a throwaway checkout of the run's baseline, the
+ * commit the worktree was made from and a restart goes back to, so nothing
+ * the builder wrote reaches it and nothing it holds can be rewritten from
+ * the build. The build root's `node_modules`, when it has one, is linked in,
+ * so a command that loads a dependency fails there for want of the build and
+ * not of the install. With no baseline, or a checkout git refuses, the body
+ * gets the reason, and every `pass` stands as not checked against the seed.
+ */
+async function with_seed<T>(deps: PhaseDeps, root: string, body: (seed: SeedOption) => Promise<T>): Promise<T> {
+  const { config } = deps;
+  if (deps.baseline === null) return body({ refused: 'has no commit to check out, since the build root is not a git repository' });
+  const checked_out = await with_seed_checkout(
+    { workspace: config.workspace, baseline: deps.baseline, keep_out: [run_state_dir(config)] },
+    async (seed_root) => body({ root: seed_root, linked_modules: link_seed_modules(root, seed_root) }),
+  );
+  return checked_out.ok ? checked_out.value : body({ refused: `checkout was refused: ${checked_out.reason}` });
+}
+
+/** Link the build root's `node_modules`, by its real path, into the seed's
+ * checkout, and return that path for the copy to keep the link; null when
+ * the build root has none. */
+function link_seed_modules(root: string, seed_root: string): string | null {
+  let real: string;
+  try {
+    real = realpathSync(join(root, 'node_modules'));
+  } catch {
+    return null;
+  }
+  try {
+    symlinkSync(real, join(seed_root, 'node_modules'), 'dir');
+  } catch {
+    return null;
+  }
+  return real;
 }
 
 /** The contract's items a narrow round's verifier is handed: every one the

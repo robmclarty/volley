@@ -15,6 +15,11 @@
  *   `cannot_verify`, or got no result at all.
  * - `satisfied`: none of those, and every item's `pass` reproduced.
  *
+ * Under a full run a `pass` also had to fail on the seed (D58
+ * (pass-touches-build)): one that exits 0 there too reaches the tally as
+ * `cannot_verify`, and the tally names it among the reasons as a pass that
+ * never touched the build, beside the constraint items kept as guards.
+ *
  * Each confirmed failure is kept on a record across rounds with the part that
  * raised it and whether it was gone at the end (D47 (failure-source)), so a
  * later analysis can say which part earned a fix.
@@ -83,6 +88,12 @@ export type VerdictRecord = {
   /** The items the run reports as not verified: `cannot_verify` or no
    * result. */
   unverified: string[];
+  /** The items whose `pass` exits 0 on the seed too, so never touched the
+   * build, and so stand as not verified (D58 (pass-touches-build)). */
+  passes_on_seed: string[];
+  /** The constraint items whose `pass` exits 0 on the seed too, kept as a
+   * guard never seen to fail (D38 (constraint-guards)). */
+  guards: string[];
   /** Why the status is what it is, one line a reason. */
   reasons: string[];
   failures: FailureRecord[];
@@ -154,6 +165,12 @@ export function tally_verdict(input: TallyInput): VerdictRecord {
   const confirmed_findings = report.findings.filter((finding) => finding.check.outcome === 'confirmed');
   const failures = fold_failures(input.history ?? [], round, open_failures(report, hidden, input.lead_slugs));
   const unverified = items.filter((item) => item.status === 'cannot_verify' || item.status === 'no_result').map((item) => item.id);
+  const in_contract = new Set(contract.items.map((item) => item.id));
+  const checked = report.results.filter((result) => in_contract.has(result.item));
+  const passes_on_seed = checked.filter((result) => result.check.outcome === 'passes_on_seed').map((result) => result.item);
+  const guards = checked
+    .filter((result) => result.status === 'pass' && result.check.outcome === 'reproduced' && result.check.guard === true)
+    .map((result) => result.item);
 
   const reasons: string[] = [];
   if (!gate_green) reasons.push('the gate is red');
@@ -170,6 +187,10 @@ export function tally_verdict(input: TallyInput): VerdictRecord {
   }
   const failed = reasons.length > 0;
   if (!failed && unverified.length > 0) reasons.push(`not verified: ${unverified.join(', ')}`);
+  if (passes_on_seed.length > 0) {
+    reasons.push(`a pass that exits 0 on the seed too, so never touched the build: ${passes_on_seed.join(', ')}`);
+  }
+  if (guards.length > 0) reasons.push(`a constraint's pass that exits 0 on the seed too, kept as a guard: ${guards.join(', ')}`);
 
   const status: VerdictStatus = failed ? 'failed' : unverified.length > 0 ? 'satisfied_unverified' : 'satisfied';
   return {
@@ -186,6 +207,8 @@ export function tally_verdict(input: TallyInput): VerdictRecord {
       findings_confirmed: confirmed_findings.length,
     },
     unverified,
+    passes_on_seed,
+    guards,
     reasons,
     failures,
   };
