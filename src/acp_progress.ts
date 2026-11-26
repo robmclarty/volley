@@ -13,7 +13,10 @@
  *   the check's chunks   the card fascicle opens, given the look of a command:
  *                        titled with the command line, closed with its output
  *   verdict              a thought: the verdict, the feedback, the unmet criteria
- *   summary              the turn's last message: how the run ended, or failed
+ *   a full run's seat    a **Contract**, **Tests**, **Review** or **Verifier** line
+ *                        as its first chunk arrives (D59 (acp-full-run-held))
+ *   summary              the turn's last message: how the run ended, or failed,
+ *                        and under a full run each item's result
  *
  * `check_start` and `check_end` add nothing here, since the card says both.
  */
@@ -24,6 +27,7 @@ import type { AcpHistoryEntry, AcpMapperState, AcpTurn } from 'fascicle/acp';
 import type { CheckrideSummary } from './check/checkride.js';
 import { CHECK_STEP_ID } from './phases.js';
 import type { PhaseEvent, VerdictEvent } from './phases.js';
+import { format_item } from './render/format.js';
 import type { RunSummary } from './summary.js';
 import { converged_status, error_kind } from './types.js';
 import type { CheckResult, PhaseError, RunStatus, Verdict, VolleyPhase } from './types.js';
@@ -43,6 +47,9 @@ export type FinishedSummary = {
   unmet_criteria: string[];
   gate_edits: string[];
   critic_degraded: boolean;
+  /** A full run's verdict, one line per contract item; absent on every other
+   * run. */
+  items?: string[];
 };
 
 /** How a run that threw failed: the round it reached, the phase that threw,
@@ -152,6 +159,7 @@ export function summary_event(summary: RunSummary): FinishedSummary {
     unmet_criteria: summary.comparison.unmet_criteria,
     gate_edits: summary.comparison.gate_edits,
     critic_degraded: summary.comparison.critic_degraded,
+    ...(summary.verify !== undefined ? { items: summary.verify.items.map(format_item) } : {}),
   };
 }
 
@@ -296,6 +304,7 @@ const ENDINGS: Partial<Record<RunStatus, (count: number) => string>> = {
   cost_cap_reached: (count) => `**Not converged**: the run reached its cost cap after ${rounds(count)}.`,
   gate_edit_blocked: (count) =>
     `**Stopped** after ${rounds(count)}: the builder edited the gate, and --fail-on-gate-edit ends the run.`,
+  needs_person: (count) => `**Needs a person** after ${rounds(count)}: the run can't settle this on its own.`,
   tester_passed_early: () =>
     "**Stopped** before any build: the check passed on the tester's test, so the test is vacuous or the work is already done.",
 };
@@ -304,8 +313,11 @@ function finished_text(event: FinishedSummary): string {
   const ending =
     ENDINGS[event.status]?.(event.rounds) ?? `**Ended ${event.status}** after ${rounds(event.rounds)}.`;
   const converged = converged_status(event.status);
+  // A full run's verdict is its items, and no critic gives one.
+  const verdict = event.items === undefined ? ` Last verdict: ${verdict_words(event.verdict)}.` : '';
   return [
-    `${ending} Last verdict: ${verdict_words(event.verdict)}.`,
+    `${ending}${verdict}`,
+    event.items !== undefined && event.items.length > 0 ? bullets(event.items) : '',
     !converged && event.unmet_criteria.length > 0
       ? `Still unmet:\n${bullets(event.unmet_criteria)}`
       : '',
@@ -352,10 +364,36 @@ function progress_of(event: ProgressEvent): SessionUpdate[] {
   }
 }
 
+/** The heading each of a full run's seats opens its part of the reply with,
+ * by its model call's step id. */
+const SEAT_HEADINGS: Readonly<Record<string, string>> = {
+  contract: 'Contract',
+  tester: 'Tests',
+  review: 'Review',
+  verifier: 'Verifier',
+};
+
+/** The step whose chunks last reached each turn's mapper, so a seat's
+ * heading shows once as it opens, and again only after another step. */
+const last_step = new WeakMap<AcpMapperState, string>();
+
+/** A seat's heading when `event` is the first of its chunks since another
+ * step's, else nothing. */
+function seat_heading(event: TrajectoryEvent, state: AcpMapperState): SessionUpdate[] {
+  if (event.kind !== 'model_chunk' || typeof event['step_id'] !== 'string') return [];
+  const step_id = event['step_id'];
+  const previous = last_step.get(state);
+  last_step.set(state, step_id);
+  const heading = SEAT_HEADINGS[step_id];
+  return heading === undefined || previous === step_id ? [] : [message(`\n\n**${heading}**\n\n`)];
+}
+
 /** volley's `to_updates`: fascicle's own mapping for every event, the check's
- * card dressed as a command, and volley's progress events added. */
+ * card dressed as a command, a full run's seats each under a heading, and
+ * volley's progress events added. */
 export function progress_updates(event: TrajectoryEvent, state: AcpMapperState): SessionUpdate[] {
-  const updates = to_session_updates(event, state);
+  const heading = seat_heading(event, state);
+  const updates = [...heading, ...to_session_updates(event, state)];
   if (event.kind === 'model_chunk' && event['step_id'] === CHECK_STEP_ID) {
     const chunk = as_record(event['chunk']);
     return updates.map((update) => dress_check_update(update, chunk));

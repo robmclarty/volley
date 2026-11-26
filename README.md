@@ -1520,6 +1520,35 @@ another way.
   agent's environment minus `OPENROUTER_API_KEY` and `ANTHROPIC_API_KEY`,
   `PATH` kept, so nothing the builder writes can read the key a seat runs on.
 
+### The full run from Zed
+
+`volley acp --verify always` makes each prompt a
+[full run](#the-full-run---verify-always): a contract, red-first tests, then
+rounds of build, check, review and verifier, with the verdict tallied by the
+harness. The prompt is the task, and its contract takes the criteria's place.
+
+- **Every command asks.** The builder's `run_command`, the check and the
+  verifier's `bash` each ask first, by the same rule: whenever a builder
+  command would ask. Once allowed, each one starts with the state root out of
+  reach, the way the full run's gate check starts: under a `sandbox-exec`
+  profile on macOS and under the Landlock launcher on Linux. Only the start is
+  wrapped, so the card and the prompt show the command as the seat wrote it.
+  A host where neither sandbox holds is refused at startup with exit 5.
+- **Tool-loop seats only.** A person asking takes the container's place, so
+  a builder, tester and verifier off `claude_cli` run on the host here, where
+  the CLI would refuse them. A `claude_cli` verifier is refused (exit 5),
+  since its commands run under the Claude CLI's own permissions and would
+  never reach Zed's prompts. Pick the seats with `--verify-provider`,
+  `--verify-url` and `--verify-model`; `--hidden-share` works as on the CLI.
+- **What the reply shows.** Each seat opens its own part of the reply, under
+  **Contract**, **Tests**, **Review** or **Verifier**, beside the **Round N**
+  lines. The turn ends on how the run ended, then one line per item: its
+  status, the command that showed it and what that showed.
+- **Limits.** The tester holds no shell, so nothing of its own asks. The
+  harness runs its tests to check them against the seed, then runs the hidden
+  ones after a green gate, and none of those runs asks, as on the CLI.
+  Without `--verify always` a turn is the one described above.
+
 ### Where its state goes
 
 Nothing of volley's own lands in the repo. Each prompt's run state goes under

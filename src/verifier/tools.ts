@@ -21,6 +21,7 @@
 import { z } from 'zod';
 import type { Tool } from 'fascicle';
 import { run_in_copy } from '../build_copy.js';
+import type { CommandLaunch } from '../build_copy.js';
 import { read_only_tools, write_tools } from '../workspace_tools.js';
 import { REPRODUCE_TIMEOUT_MS } from './reproduce.js';
 
@@ -37,6 +38,9 @@ export type VerifierToolOptions = {
   env: Readonly<Record<string, string>>;
   /** One command's limit; the reproduction check's unless a test says. */
   bash_timeout_ms?: number;
+  /** Under `volley acp`, each command asks first, as the builder's do, and
+   * runs with the state root out of reach (D59 (acp-full-run-held)). */
+  shell?: { asks: boolean; confine?: CommandLaunch };
 };
 
 /** The last `max` characters of `text`, saying that what came before was cut. */
@@ -60,9 +64,18 @@ export function verifier_tools(copy_root: string, options: VerifierToolOptions):
       `is stopped after ${String(Math.round(timeout_ms / 1000))} seconds, the limit the harness ` +
       're-runs it under, and a process left in the background keeps it from ending.',
     input_schema: bash_input,
+    ...(options.shell?.asks === true ? { needs_approval: true } : {}),
     execute: async (raw, ctx) => {
       const { command } = bash_input.parse(raw);
-      const ran = await run_in_copy({ command, cwd: copy_root, env: options.env, abort: ctx.abort, timeout_ms });
+      const confine = options.shell?.confine;
+      const ran = await run_in_copy({
+        command,
+        cwd: copy_root,
+        env: options.env,
+        abort: ctx.abort,
+        timeout_ms,
+        ...(confine !== undefined ? { confine } : {}),
+      });
       if (ran.kind === 'timed_out') {
         return {
           exit_code: null,

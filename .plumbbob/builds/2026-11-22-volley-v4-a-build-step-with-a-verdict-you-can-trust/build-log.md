@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 39 — feat(cli): `--items`, a caller's items from a file
+**Current step:** 40 — feat(acp): the full run from Zed, the verdict as the turn's summary
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -50,7 +50,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 33. feat(render): the verdict in the summary, `--json` and on stderr
 - ☑ 34. refactor(cli): retire `--tester` and `--critic-prefilter`
 - ☑ 38. feat(protocol): runciter criteria in as items, the verdict out
-- ☐ 39. feat(cli): `--items`, a caller's items from a file
+- ☑ 39. feat(cli): `--items`, a caller's items from a file
 - ☐ 40. feat(acp): the full run from Zed, the verdict as the turn's summary
 - ☑ 41. feat(ledger): the real-use ledger and `volley ledger mark`
 - ☐ 42. docs(readme): v4 in the README and the CHANGELOG
@@ -1851,3 +1851,5 @@ folder, so it rides the branch into the PR.)*
   **4.** Clashing slugs take more words before they take a number
 
   Three criteria that open on the same five words (`running the tool writes src/...`) would otherwise have become `...-src`, `...-src-2` and `...-src-3`. A clash now adds a word at a time, up to ten, and falls back to `-2` only when the words run out. The first line keeps the short slug.
+
+- 2026-11-26 — step 39 checkpointed · ff5e1d820 — feat(cli): `--items`, a caller's items from a file (1 drift, 7m)

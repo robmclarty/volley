@@ -645,6 +645,7 @@ function refuse_unheld_hidden_tests(
   landlock: (reach: { deny: readonly string[]; workspace: string }) => LandlockProbe,
   host: HostConfinement,
   role: HiddenHostRole | null = null,
+  asks = false,
 ): void {
   if (role === 'test') {
     throw config_error('a hidden test\'s container runs volley hidden-test alone, never a run');
@@ -656,7 +657,11 @@ function refuse_unheld_hidden_tests(
         'container, or run the claude_cli builder on the host',
     );
   }
-  if (!contained && builder_provider !== 'claude_cli') {
+  // Under `volley acp` a person asks before each of the builder's commands,
+  // and each approved one starts confined as the gate check does, so the
+  // person and the sandbox take the container's place (D59
+  // (acp-full-run-held)).
+  if (!contained && builder_provider !== 'claude_cli' && !asks) {
     throw config_error(
       `--verify always with a ${builder_provider} builder runs inside volley's container, where its shell ` +
         "is held away from the hidden tests by Landlock; on the host only a claude_cli builder's shell is " +
@@ -1129,6 +1134,8 @@ export function resolve_config(
   // its verifier's shell, not a builder's.
   const allow_unsandboxed_builder = resolve_allow_unsandboxed_builder(raw, verify ? env : builder_env);
   const contained = detect_containment(env);
+  // Under `volley acp` a person asks before each command a seat runs.
+  const asks = options.uncontained_builder === 'ask';
   if (
     TOOL_LOOP_BUILDER_PROVIDERS.includes(builder_provider) &&
     options.uncontained_builder !== 'ask' &&
@@ -1257,8 +1264,9 @@ export function resolve_config(
       gate_paths,
       critic_provider,
       // A red-first tester writes in a copy and the harness runs its tests,
-      // with no one asked, so only containment or the opt-out holds it.
-      !unguarded_builder(raw, builder_env),
+      // with no one asked, so only containment or the opt-out holds it, or,
+      // under `volley acp`, the person asking (D59 (acp-full-run-held)).
+      asks || !unguarded_builder(raw, builder_env),
     );
   }
   const lean_seats = resolve_lean_seats(raw.lean_seats, critic_provider);
@@ -1273,7 +1281,7 @@ export function resolve_config(
   // A verifier runs the build's code with a shell of its own, so off
   // `claude_cli` it is held as a builder is, refused here before any spend.
   if (verifies) {
-    refuse_uncontained_verifier(critic_provider, !unguarded_builder({ allow_unsandboxed_builder }, env));
+    refuse_uncontained_verifier(critic_provider, asks || !unguarded_builder({ allow_unsandboxed_builder }, env));
   }
   if (!critic_seated) refuse_misfit_critic_none(critique, check_resolved);
 
@@ -1297,6 +1305,7 @@ export function resolve_config(
       (reach) => (options.landlock_probe ?? probe_landlock)(reach),
       { platform: options.platform ?? process.platform, seatbelt: options.seatbelt_probe ?? probe_seatbelt },
       hidden_host_role(env),
+      asks,
     );
     if (hidden_host_role(env) === 'builder') refuse_missing_handoff(env);
   }

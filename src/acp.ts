@@ -22,12 +22,20 @@
  * command and every check asks first in either mode that is. Neither sees the
  * keys the seats spend, and a session reaches the folder it opened on alone.
  *
+ * Under `--verify always` the full run's seats join the turn (D59
+ * (acp-full-run-held)): each command the builder or the verifier runs asks
+ * first, and once allowed starts with the state root out of reach, under the
+ * launcher the gate check starts under; each seat opens its own part of the
+ * reply, and the turn ends on the verdict, item by item.
+ *
  * The flags are checked once at startup, and every config error exits 5
  * before serving, so it shows in the editor's agent log once rather than
  * failing every prompt. Stdout carries the protocol alone: the run's renderer
  * writes to stderr, and `--json` is refused.
  */
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { step } from 'fascicle';
 import type { RunContext, Step } from 'fascicle';
 import type { AcpMode, AcpSession, AcpStreamRoute, AcpTurn, ServeAcpConfig } from 'fascicle/acp';
@@ -42,7 +50,9 @@ import { acp_seat_tools } from './acp_tools.js';
 import { resolve_config, unguarded_builder } from './config.js';
 import { run_volley } from './orchestrator.js';
 import type { OrchestratorDeps } from './orchestrator.js';
+import { check_confinement } from './phases.js';
 import type { CheckGate } from './phases.js';
+import type { CheckLaunch } from './check/checkride.js';
 import { create_renderer } from './render/renderer.js';
 import { build_run_summary } from './summary.js';
 import { config_error } from './types.js';
@@ -116,6 +126,15 @@ function refuse_unservable(raw: AcpFlags): void {
   if (missing.length > 0) {
     throw config_error(`volley acp requires every seat flag, and these are missing: ${missing.join(', ')}`);
   }
+  // A claude_cli verifier's commands run in Claude Code's own sandbox, and
+  // never reach the editor's prompts (D59 (acp-full-run-held)).
+  if (raw.verify === 'always' && (raw.verify_provider ?? raw.critic_provider) === 'claude_cli') {
+    throw config_error(
+      'volley acp --verify always refuses a claude_cli verifier: its commands run under the Claude ' +
+        "CLI's own permissions, so they would never reach the editor's prompts. Pass --verify-provider " +
+        'a tool-loop provider',
+    );
+  }
   if (raw.builder_provider === 'claude_cli') {
     throw config_error(
       'volley acp refuses a claude_cli builder: the Claude CLI runs its own tools under its own ' +
@@ -137,24 +156,48 @@ export function acp_base_config(raw: AcpFlags, env: Env = process.env): AcpFlags
     ...raw,
     max_iterations: raw.max_iterations ?? ACP_MAX_ITERATIONS,
   };
-  const check = base.check === undefined || base.check === 'auto' ? STAND_IN_CHECK : base.check;
-  resolve_config(
-    { ...base, check, workspace: tmpdir(), prompt: STAND_IN_TASK, criteria: STAND_IN_TASK },
-    { env, uncontained_builder: 'ask' },
-  );
+  startup_config(base, env);
   return base;
+}
+
+/** The whole config resolved once with a stand-in task, as the startup check
+ * resolves it. A full run refuses a workspace that holds its state root, and
+ * the temp directory may hold one, so it resolves against an empty folder of
+ * its own, removed after. */
+function startup_config(base: AcpFlags, env: Env): ResolvedConfig {
+  const check = base.check === undefined || base.check === 'auto' ? STAND_IN_CHECK : base.check;
+  const full = base.verify === 'always';
+  const workspace = full ? mkdtempSync(join(tmpdir(), 'volley-acp-startup-')) : tmpdir();
+  try {
+    return resolve_config(
+      { ...base, check, workspace, prompt: STAND_IN_TASK, criteria: STAND_IN_TASK },
+      { env, uncontained_builder: 'ask' },
+    );
+  } finally {
+    if (full) rmSync(workspace, { recursive: true, force: true });
+  }
+}
+
+/** Under `--verify always`, the launcher every approved command starts
+ * under, the state root out of reach, as the gate check's does; resolving
+ * the config already refused a host where none holds. Undefined otherwise. */
+function command_confinement(base: AcpFlags, env: Env): CheckLaunch | undefined {
+  if (base.verify !== 'always') return undefined;
+  return check_confinement(startup_config(base, env), env);
 }
 
 /** One prompt's run config: the base flags resolved against the session's
  * workspace, with the turn as both the task and the criteria. Those two are
  * set after resolving, because resolving reads a value that starts with `@` as
- * a file to load, and text typed in the editor is never that. */
+ * a file to load, and text typed in the editor is never that. A full run
+ * takes the turn as its task alone: its contract takes the criteria's place,
+ * and the contract seat would read the turn twice. */
 function turn_config(base: AcpFlags, workspace: string, task: string, env: Env): ResolvedConfig {
   const resolved = resolve_config(
     { ...base, workspace, prompt: STAND_IN_TASK, criteria: STAND_IN_TASK },
     { env, uncontained_builder: 'ask' },
   );
-  return { ...resolved, prompt: task, criteria: task };
+  return { ...resolved, prompt: task, criteria: base.verify === 'always' ? '' : task };
 }
 
 /** Only the builder's text is the reply. The critic's calls stream raw verdict
@@ -212,14 +255,18 @@ async function run_turn(deps: TurnDeps, turn: AcpTurn, ctx: RunContext): Promise
 function session_flow(
   base: AcpFlags,
   env: Env,
+  confine: CheckLaunch | undefined,
 ): (session: AcpSession) => Step<AcpTurn, RunResult | null> {
   return (session) => {
-    const { builder, critic, check } = acp_seat_tools(session, { env });
+    const { builder, critic, check, verifier } = acp_seat_tools(session, {
+      env,
+      ...(confine !== undefined ? { confine } : {}),
+    });
     const deps: TurnDeps = {
       base,
       env,
       workspace: session.cwd,
-      seats: { builder, critic },
+      seats: { builder, critic, ...(base.verify === 'always' ? { verifier: { shell: verifier } } : {}) },
       check,
     };
     return step('acp_turn', (turn: AcpTurn, ctx) => run_turn(deps, turn, ctx), {
@@ -256,7 +303,7 @@ export function acp_serve_config(
     default_mode: 'manual',
     additional_directories: false,
     ...(unguarded_builder(base, env) ? { modes: HOST_MODES } : {}),
-    flow: session_flow(base, env),
+    flow: session_flow(base, env, command_confinement(base, env)),
     to_input: (turn) => turn,
     stream: stream_route,
     to_updates: progress_updates,

@@ -38,9 +38,9 @@
  */
 import { z } from 'zod';
 import { model_call } from 'fascicle';
-import type { Engine, GenerateOptions, GenerateResult, RunContext, Step, StreamChunk } from 'fascicle';
+import type { Engine, GenerateOptions, GenerateResult, RunContext, Step, StreamChunk, ToolApprovalHandler } from 'fascicle';
 import { with_build_copy } from '../build_copy.js';
-import type { CopyOptions } from '../build_copy.js';
+import type { CommandLaunch, CopyOptions } from '../build_copy.js';
 import { VERIFIER_ALLOWED_TOOLS, VERIFIER_DISALLOWED_TOOLS } from '../claude_cli_permissions.js';
 import { refuse_uncontained_verifier, unguarded_builder } from '../config.js';
 import { named_item_id } from '../contract/index.js';
@@ -133,6 +133,13 @@ export function verifier_model(config: ResolvedConfig): string {
   return config.verifier_model ?? config.critic_model;
 }
 
+/** A tool-loop verifier's shell under `volley acp` (D59 (acp-full-run-held)):
+ * the handler each `bash` call asks, as a builder's command asks the editor,
+ * and the launcher an approved command starts under, the state root out of
+ * reach. A person asking takes the container's place, so a verifier with one
+ * is not refused uncontained. */
+export type VerifierShell = { on_tool_approval: ToolApprovalHandler; confine?: CommandLaunch };
+
 type VerifierStepDeps = {
   /** The engine the seat's call goes through. A `claude_cli` seat's is the
    * one derived for its copy, under the sandbox. */
@@ -148,6 +155,7 @@ type VerifierStepDeps = {
   /** One `bash` call's limit on a tool-loop provider; the reproduction
    * check's unless a test says. */
   bash_timeout_ms?: number;
+  shell?: VerifierShell;
 };
 
 /** The seat's tool wiring for its provider: the CLI's own tools under the
@@ -181,7 +189,11 @@ function verifier_tool_options(
     tools: verifier_tools(deps.copy_root, {
       env: deps.command_env,
       ...(deps.bash_timeout_ms !== undefined ? { bash_timeout_ms: deps.bash_timeout_ms } : {}),
+      ...(deps.shell !== undefined
+        ? { shell: { asks: true, ...(deps.shell.confine !== undefined ? { confine: deps.shell.confine } : {}) } }
+        : {}),
     }),
+    ...(deps.shell !== undefined ? { on_tool_approval: deps.shell.on_tool_approval } : {}),
     max_steps: VERIFIER_MAX_STEPS,
     // A command that fails is what the seat is there to read.
     tool_error_policy: 'feed_back',
@@ -362,6 +374,8 @@ export type VerifierDeps = Omit<CopyOptions, 'prefix'> & {
   /** One `bash` call's limit on a tool-loop provider; the reproduction
    * check's unless a test says. */
   bash_timeout_ms?: number;
+  /** Under `volley acp`, how a tool-loop seat's commands ask and start. */
+  shell?: VerifierShell;
 };
 
 export type VerifierInput = {
@@ -405,7 +419,8 @@ export async function run_verifier(
   }
   refuse_uncontained_verifier(
     provider,
-    !unguarded_builder({ allow_unsandboxed_builder: config.allow_unsandboxed_builder }, env),
+    deps.shell !== undefined ||
+      !unguarded_builder({ allow_unsandboxed_builder: config.allow_unsandboxed_builder }, env),
   );
   // The cold-load guard every Ollama seat takes, on the critic's server.
   if (provider === 'ollama') {
@@ -438,6 +453,7 @@ export async function run_verifier(
           command_env: command_env(env),
           on_chunk: deps.on_chunk,
           ...(deps.bash_timeout_ms !== undefined ? { bash_timeout_ms: deps.bash_timeout_ms } : {}),
+          ...(deps.shell !== undefined ? { shell: deps.shell } : {}),
         });
         const prompt = compose_verifier_prompt({
           goal: input.goal,

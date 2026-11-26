@@ -38,6 +38,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { spawn_capture } from './check/checkride.js';
+import type { CheckLaunch } from './check/checkride.js';
 import { path_inside } from './workspace.js';
 
 /** The prefix of a copy's private directory, unless the caller names its own. */
@@ -224,7 +225,15 @@ export type CopyCommand = {
   /** The run's own signal: a stop while the command runs stops the run. */
   abort: AbortSignal;
   timeout_ms: number;
+  /** Rewrites the shell's argv to start it confined, as the gate check's is
+   * (`check_confinement`); absent, it starts as it always has. */
+  confine?: CommandLaunch;
 };
+
+/** An argv rewrite that starts a copy's command inside a confinement: the
+ * gate check's own (`check_confinement`), for a seat whose commands must be
+ * held as the check's are. */
+export type CommandLaunch = CheckLaunch;
 
 /** How one command ended: it exited, with its output; it ran past its time
  * and was stopped; or it couldn't start. */
@@ -249,6 +258,7 @@ export async function run_in_copy(options: CopyCommand): Promise<CopyRun> {
       cwd: options.cwd,
       env: options.env,
       abort: stop.signal,
+      ...(options.confine !== undefined ? { confine: options.confine } : {}),
     });
     return { kind: 'exited', ...proc, duration_ms: Date.now() - started };
   } catch (err) {

@@ -866,8 +866,9 @@ describe('--verify in the config', () => {
       expect(() => resolve_config(raw, { env: {} })).toThrow(
         "a tester on 'ollama' writes tests the harness then runs, so it is contained as a builder is",
       );
-      // Under acp nobody is asked about a write in the copy, so asking holds nothing.
-      expect(() => resolve_config(raw, { env: {}, uncontained_builder: 'ask' })).toThrow(
+      // Under acp the person asking takes the container's place for the
+      // tester too (D59 (acp-full-run-held)).
+      expect(() => resolve_config(raw, { env: {}, uncontained_builder: 'ask' })).not.toThrow(
         "a tester on 'ollama' writes tests the harness then runs",
       );
       expect(resolve_config({ ...raw, allow_unsandboxed_builder: true }, { env: {} }).verify).toBe('always');

@@ -7,7 +7,8 @@
  * volley runs uncontained with no opt-out, as a bare `volley acp` does, so
  * every call that acts asks first, the check included.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RequestPermissionRequest, SessionUpdate } from '@agentclientprotocol/sdk';
@@ -15,7 +16,8 @@ import { acp_agent } from 'fascicle/acp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acp_base_config, acp_serve_config } from '../../src/acp.js';
 import { answer_in_order, open_session, read_turn } from '../helpers/acp_client.js';
-import { temp_workspace } from '../helpers/harness.js';
+import { probe_landlock } from '../../src/landlock.js';
+import { temp_git_workspace, temp_workspace } from '../helpers/harness.js';
 import { close_servers } from '../helpers/http_server.js';
 import { stub_openai } from '../helpers/openai_stub.js';
 import type { StubTurn } from '../helpers/openai_stub.js';
@@ -231,4 +233,146 @@ describe('a whole volley turn through acp_agent and the SDK client', () => {
     }
   });
 
+});
+
+/** Whether this host holds a command away from the state root: the
+ * `sandbox-exec` profile on macOS, Landlock on Linux. */
+const holds_here =
+  process.platform === 'darwin' || (process.platform === 'linux' && probe_landlock().ok);
+
+/** The full run's one item, and the test the tester writes for it. */
+const ITEM = { kind: 'S', slug: 'hello-written', text: 'running the tool leaves hello.txt holding hello' };
+const TEST_FILE = 'test/hello.test.sh';
+const TEST_WRITE = { path: TEST_FILE, content: 'grep -q hello hello.txt\n' };
+const TESTS = {
+  tests: [{ item: 'S1', files: [TEST_FILE], command: `sh ${TEST_FILE}`, checks: 'hello.txt holds hello' }],
+  untested: [],
+};
+const VERIFY_RUN = { command: 'cat hello.txt' };
+const REPORT = {
+  results: [{ item: 'S1', status: 'pass', command: VERIFY_RUN.command, saw: 'hello' }],
+  findings: [],
+};
+
+describe('a full run from the editor, under volley acp --verify always', () => {
+  let state_home = '';
+
+  beforeEach(() => {
+    // Outside the temp directory a workspace sits in, and real, so the
+    // sandbox's deny matches the path a command names.
+    state_home = realpathSync(mkdtempSync(join(tmpdir(), 'volley-acp-full-state-')));
+    vi.stubEnv('OPENROUTER_API_KEY', KEY);
+    vi.stubEnv('VOLLEY_OPENROUTER_URL', '');
+    vi.stubEnv('VOLLEY_MODEL_HOST', '');
+    vi.stubEnv('VOLLEY_PRICING_PATH', '');
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    await close_servers();
+    rmSync(state_home, { recursive: true, force: true });
+  });
+
+  it('refuses a claude_cli verifier, whose commands would never reach the editor', () => {
+    const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', OPENROUTER_API_KEY: KEY, XDG_STATE_HOME: state_home };
+    const flags = {
+      builder_provider: 'openrouter',
+      builder_model: 'vendor/builder-model',
+      critic_provider: 'openrouter',
+      critic_model: 'vendor/critic-model',
+      verify: 'always',
+    } as const;
+    expect(() => acp_base_config({ ...flags, verify_provider: 'claude_cli' }, env)).toThrow(
+      /refuses a claude_cli verifier/,
+    );
+  });
+
+  it.runIf(holds_here)(
+    'asks before every command, runs each allowed one with the state root out of reach, shows each seat, and ends on the per-item verdict',
+    async () => {
+      const state_root = join(state_home, 'volley');
+      // The builder writes hello.txt, then tries to read the state root.
+      const peek = { command: `cat hello.txt && ls ${state_root}` };
+      const builder_server = await stub_openai([
+        { text: 'Writing hello.txt.', tool_call: { id: 'call_write', name: 'write_file', input: WRITE } },
+        { tool_call: { id: 'call_peek', name: 'run_command', input: peek } },
+        { tool_call: { id: 'call_finish', name: 'finish', input: FINISH } },
+      ]);
+      // The seats on the critic's server, in the order the run calls them.
+      const seats_server = await stub_openai([
+        { text: JSON.stringify({ items: [ITEM] }) },
+        { tool_call: { id: 'call_test', name: 'write_file', input: TEST_WRITE } },
+        { text: JSON.stringify(TESTS) },
+        { text: JSON.stringify({ leads: [] }) },
+        { tool_call: { id: 'call_verifier_peek', name: 'bash', input: { command: `ls ${state_root}` } } },
+        { tool_call: { id: 'call_verify', name: 'bash', input: VERIFY_RUN } },
+        { text: JSON.stringify(REPORT) },
+      ]);
+      const { workspace, cleanup } = temp_git_workspace();
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      const stdout = vi.spyOn(process.stdout, 'write');
+      try {
+        writeFileSync(join(workspace, 'README.md'), 'the seed\n');
+        mkdirSync(join(workspace, 'test'));
+        spawnSync('git', ['add', '-A'], { cwd: workspace });
+        spawnSync('git', ['commit', '-q', '-m', 'seed'], { cwd: workspace });
+        const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', OPENROUTER_API_KEY: KEY, XDG_STATE_HOME: state_home };
+        const base = acp_base_config(
+          {
+            builder_provider: 'openrouter',
+            builder_model: 'vendor/builder-model',
+            builder_url: builder_server.url,
+            critic_provider: 'openrouter',
+            critic_model: 'vendor/critic-model',
+            critic_url: seats_server.url,
+            check: `for f in test/*.test.sh; do sh "$f" || exit 1; done`,
+            verify: 'always',
+          },
+          env,
+        );
+        const app = await acp_agent(acp_serve_config(base, { version: '1.2.3', env }));
+        const permissions = answer_in_order(Array(5).fill('allow_once'));
+        const session = await open_session(app, workspace, { on_permission: permissions.on_permission });
+
+        await session.prompt('write hello.txt');
+        const turn = await read_turn(session);
+        expect(turn.stop_reason).toBe('end_turn');
+
+        // The builder's edit and command, the check, and the verifier's
+        // command each asked, the commands as the seats wrote them.
+        expect(permissions.requests.map((request) => request.toolCall.rawInput)).toEqual([
+          WRITE,
+          peek,
+          { command: base.check },
+          { command: `ls ${state_root}` },
+          VERIFY_RUN,
+        ]);
+
+        // The allowed command ran, but the state root was out of its reach.
+        const peeked = builder_server.seen[2]?.messages.at(-1) as { content: string } | undefined;
+        expect(peeked?.content).toContain('hello');
+        const denied = process.platform === 'darwin' ? /Operation not permitted/ : /Permission denied/;
+        expect(peeked?.content).toMatch(denied);
+        // The verifier's own shell is held the same way.
+        const verifier_peeked = seats_server.seen[5]?.messages.at(-1) as { content: string } | undefined;
+        expect(verifier_peeked?.content).toMatch(denied);
+
+        // Each seat opens its own part of the reply, and the turn ends on the
+        // verdict, item by item.
+        const said = turn.updates.flatMap((update) =>
+          update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text' ? [update.content.text] : [],
+        );
+        const headings = said.filter((text) => /^\n\n\*\*[A-Z][a-z]+\*\*\n\n$/.test(text)).map((text) => text.trim());
+        expect(headings).toEqual(['**Contract**', '**Tests**', '**Review**', '**Verifier**']);
+        expect(said.indexOf('\n\n**Contract**\n\n')).toBeLessThan(said.indexOf('**Round 1**\n\n'));
+        expect(said.at(-1)).toBe(
+          '\n\n**Satisfied** in 1 round.\n\n- S1 (hello-written): pass, `cat hello.txt` showed: hello',
+        );
+        expect(stdout).not.toHaveBeenCalled();
+      } finally {
+        cleanup();
+      }
+    },
+  );
 });

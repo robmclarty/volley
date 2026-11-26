@@ -783,7 +783,7 @@ export async function review_round_phase(
 /** The verifier seat of a run: the engine its session goes through, the
  * environment its guard and commands read, and how a `claude_cli` seat's
  * sandboxed engine is derived, as `run_verifier` takes them. */
-export type VerifierRoundSeat = Pick<VerifierDeps, 'engine' | 'env' | 'sandbox_engine'>;
+export type VerifierRoundSeat = Pick<VerifierDeps, 'engine' | 'env' | 'sandbox_engine' | 'shell'>;
 
 /** `verifier`: under `--verify always`, after a green gate whose hidden
  * tests all passed, one fresh verifier session in a throwaway copy of the

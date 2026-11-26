@@ -38,7 +38,7 @@ import type { SeatEngines } from './engine.js';
 import { with_builder_sandbox } from './builder.js';
 import { build_critique_flow, build_flow, build_full_flow, build_verify_flow, initial_verify_state } from './flow.js';
 import type { BuilderSeat, CriticSeat, HeldEngine, VerifyState } from './flow.js';
-import type { CheckGate } from './phases.js';
+import type { CheckGate, VerifierRoundSeat } from './phases.js';
 import { run_result_from_state } from './iteration.js';
 import { full_run, initial_state, status_of } from './loop_state.js';
 import { verifier_sandbox_refusal } from './preflight.js';
@@ -76,6 +76,9 @@ export type OrchestratorDeps = {
   seats?: {
     builder?: Omit<BuilderSeat, 'engine'>;
     critic?: Omit<CriticSeat, 'engine'>;
+    /** A full run's tool-loop verifier's shell: how its commands ask and
+     * start, as `volley acp` sets it (D59 (acp-full-run-held)). */
+    verifier?: Pick<VerifierRoundSeat, 'shell'>;
   };
   /** A second sink for the run's trajectory, beside the run's
    * `trajectory.jsonl`. With one, the flow runs through `run.stream`, so the
@@ -264,6 +267,7 @@ async function run_loop(
               engine: engines.critic,
               ...(deps.env !== undefined ? { env: deps.env } : {}),
               ...(deps.sandbox_engine !== undefined ? { sandbox_engine: deps.sandbox_engine } : {}),
+              ...(deps.seats?.verifier?.shell !== undefined ? { shell: deps.seats.verifier.shell } : {}),
             },
           },
           seed_engine: (seed_root: string): HeldEngine => {
