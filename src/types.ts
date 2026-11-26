@@ -308,6 +308,10 @@ export type VolleyConfig = {
   /** `--verifier-allow-host`: LAN hosts a `claude_cli` verifier's shell may
    * reach, beside the run's own seat URLs'. */
   verifier_allow_hosts?: string[];
+  /** Items the caller already has (runciter's criteria, one per line), which
+   * the full run's contract seat keeps as they are and only fills the gaps
+   * around. Only with `--verify always`. */
+  caller_items?: ContractItem[];
   /** `--critic-prefilter`, retired: refused unless `off`. */
   critic_prefilter?: string;
   lean_seats?: boolean;
@@ -434,6 +438,10 @@ export type ResolvedConfig = {
    * (D53 (verifier-lan-only)); absent when none is named, as
    * `verifier_model` is. */
   verifier_allow_hosts?: string[];
+  /** The caller's items, checked as a contract would hold them, which the
+   * full run's contract seat keeps first and as they are. Absent on every
+   * run without them, as `verifier_allow_hosts` is. */
+  caller_items?: ContractItem[];
   /** `--lean-seats`: run the read-mostly seat, the critic, with the smaller
    * session the cache measurement supports. Off by default, so each seat's
    * call is today's. */

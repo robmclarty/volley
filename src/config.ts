@@ -8,6 +8,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_GATE_PATTERNS } from './changes.js';
+import { make_contract } from './contract/schema.js';
 import { resolve_check_runner } from './check/detect.js';
 import { detect_containment } from './containment.js';
 import { probe_landlock, refuse_without_landlock } from './landlock.js';
@@ -23,6 +24,7 @@ import { config_error } from './types.js';
 import { default_state_root, path_inside, RUN_ID_PATTERN } from './workspace.js';
 import type {
   CheckRunnerKind,
+  ContractItem,
   RunMode,
   BuilderPermissionMode,
   BuilderProvider,
@@ -591,6 +593,20 @@ function refuse_stray_verify_seat_flags(raw: VolleyConfig, full_run: boolean): v
 /** `--hidden-share` (`hidden_share`): the share of the accepted red-first
  * tests kept hidden, a number from 0 to 1, on the full run alone. Unset, it
  * is left absent, and the run hides a third (D19 (hidden-third)). */
+/** The caller's items (runciter's criteria, under `--verify always`), held
+ * to what a contract takes before any spend: refused off the full run, which
+ * alone has a contract seat to hand them to, and refused by name when they
+ * can't make a contract (more than the cap, or two with one id or slug). */
+function resolve_caller_items(value: ContractItem[] | undefined, full_run: boolean): ContractItem[] | undefined {
+  if (value === undefined || value.length === 0) return undefined;
+  if (!full_run) {
+    throw config_error('caller items (caller_items) apply only with --verify always, whose contract seat keeps them');
+  }
+  const made = make_contract(value.map((item) => ({ ...item, source: 'caller' as const })));
+  if (!made.ok) throw config_error(`the caller's items can't make a contract: ${made.reason}`);
+  return made.value.items;
+}
+
 function resolve_hidden_share(value: unknown, full_run: boolean): number | undefined {
   if (value === undefined || value === null) return undefined;
   if (!full_run) {
@@ -1282,6 +1298,7 @@ export function resolve_config(
     if (hidden_host_role(env) === 'builder') refuse_missing_handoff(env);
   }
   const hidden_share = resolve_hidden_share(raw.hidden_share, full_run);
+  const caller_items = resolve_caller_items(raw.caller_items, full_run);
   // A critique refused it above, with the builder's settings.
   // The holdout runs with volley's own environment, as the check does.
   const holdout = resolve_holdout(raw.holdout, {
@@ -1323,6 +1340,7 @@ export function resolve_config(
     ...(verifier_model !== undefined ? { verifier_model } : {}),
     ...(review_model !== undefined ? { review_model } : {}),
     ...(verifier_allow_hosts !== undefined ? { verifier_allow_hosts } : {}),
+    ...(caller_items !== undefined ? { caller_items } : {}),
     lean_seats,
     holdout,
     builder_permission_mode,

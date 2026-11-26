@@ -261,7 +261,11 @@ type SettingKind = 'string' | 'number' | 'boolean' | 'strings';
  * is told whether it may name it. The kind is checked in the arms file because
  * a boolean written as the string "false" is truthy to the code that reads it,
  * and would flip the arm's treatment without a word. */
-const VOLLEY_CONFIG_KEYS: Readonly<Record<keyof VolleyConfig, SettingKind>> = {
+/** What an arm never names: the caller's items, which a host hands a run
+ * (runciter's criteria), not a setting a sweep varies. */
+type ArmlessKey = 'caller_items';
+
+const VOLLEY_CONFIG_KEYS: Readonly<Record<Exclude<keyof VolleyConfig, ArmlessKey>, SettingKind>> = {
   prompt: 'string',
   workspace: 'string',
   criteria: 'string',
@@ -379,7 +383,9 @@ function parse_arm(name: string, value: unknown, source: string): MatrixArm {
   }
   const overlay: Record<string, unknown> = {};
   for (const [key, setting] of Object.entries(value)) {
-    const kind = Object.hasOwn(VOLLEY_CONFIG_KEYS, key) ? VOLLEY_CONFIG_KEYS[key as keyof VolleyConfig] : null;
+    const kind = Object.hasOwn(VOLLEY_CONFIG_KEYS, key)
+      ? VOLLEY_CONFIG_KEYS[key as Exclude<keyof VolleyConfig, ArmlessKey>]
+      : null;
     if (kind === null) {
       throw config_error(
         `${source}: arm "${name}" names an unknown setting "${key}": use a config file's snake_case keys, such as builder_model`,

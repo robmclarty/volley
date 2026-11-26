@@ -8,6 +8,7 @@ export {
   compose_contract,
   CONTRACT_CAP,
   contract_item_schema,
+  items_from_lines,
   make_contract,
   named_item_id,
   parse_items,

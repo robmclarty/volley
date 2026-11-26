@@ -136,6 +136,60 @@ export function parse_items(markdown: string, source: ContractItemSource): Contr
   return { ok: true, value: items };
 }
 
+/** A list line's marker, which is the list's form and not the item's text:
+ * `- `, `* `, `+ `, `1. ` or `1) `, and a task box after it. */
+const LIST_MARKER = /^(?:[-*+]|[0-9]+[.)])\s+(?:\[[ xX]\]\s+)?/;
+
+/** The words of an item's text its made-up slug takes: five, and up to ten
+ * when the first five are another item's slug. */
+const SLUG_WORDS = 5;
+const SLUG_WORDS_MAX = 10;
+
+/** A slug from an item's text not yet in `taken`: its first five words,
+ * lower-cased and joined by hyphens, a word more at a time while that is
+ * taken, then a `-2`, `-3` on the shortest; `item` for a text with no letter
+ * or digit. */
+function slug_of(text: string, taken: ReadonlySet<string>): string {
+  const words = text.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word !== '');
+  if (words.length === 0) words.push('item');
+  const longest = Math.min(words.length, SLUG_WORDS_MAX);
+  for (let n = Math.min(SLUG_WORDS, longest); n <= longest; n += 1) {
+    const slug = words.slice(0, n).join('-');
+    if (!taken.has(slug)) return slug;
+  }
+  const base = words.slice(0, SLUG_WORDS).join('-');
+  let n = 2;
+  while (taken.has(`${base}-${String(n)}`)) n += 1;
+  return `${base}-${String(n)}`;
+}
+
+/**
+ * Plain lines as scenario items, one per non-blank line, in order: `S1`,
+ * `S2` and on, each line's text as it is but for its list marker and the
+ * space around it, and a slug from its first words, longer or numbered where
+ * two would match. A line is a statement the caller wrote (each
+ * line of runciter's criteria), so nothing in it is reworded or dropped; a
+ * text the schema refuses is refused by line, and the cap is the contract's
+ * to hold.
+ */
+export function items_from_lines(text: string, source: ContractItemSource): ContractResult<ContractItem[]> {
+  const items: ContractItem[] = [];
+  const slugs = new Set<string>();
+  for (const [index, line] of text.split(/\r?\n/).entries()) {
+    const statement = line.trim().replace(LIST_MARKER, '').trim();
+    if (statement === '') continue;
+    const slug = slug_of(statement, slugs);
+    slugs.add(slug);
+    const id = `S${String(items.length + 1)}`;
+    const checked = contract_item_schema.safeParse({ id, kind: 'S', slug, text: statement, source });
+    if (!checked.success) {
+      return { ok: false, reason: `line ${String(index + 1)}: ${checked.error.issues[0]?.message ?? 'not a valid item'}` };
+    }
+    items.push(checked.data);
+  }
+  return { ok: true, value: items };
+}
+
 /**
  * A contract of `items`, in order, with no amendments yet. Refused when an
  * item fails the schema, when two share an id or a slug, or when there are

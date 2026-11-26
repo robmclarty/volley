@@ -7,7 +7,18 @@
  * CLI as a child process.
  */
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,12 +32,14 @@ import {
 import { run_output_schema, serve_protocol } from '../../src/protocol/index.js';
 import type { ProtocolIo } from '../../src/protocol/index.js';
 import { create_renderer } from '../../src/render/renderer.js';
+import type { TestsOutput } from '../../src/tester/run.js';
+import type { RunSummary } from '../../src/summary.js';
 import type { ResolvedConfig } from '../../src/types.js';
 import { cli_env } from '../helpers/cli.js';
 import type { CliResult } from '../helpers/cli.js';
 import { install_fake_claude } from '../helpers/fake_claude.js';
-import { approve_reply, mock_engine, reject_reply } from '../helpers/mock_engine.js';
-import type { MockReply } from '../helpers/mock_engine.js';
+import { approve_reply, mock_engine, prompt_text, reject_reply } from '../helpers/mock_engine.js';
+import type { MockCall, MockEngine, MockReply } from '../helpers/mock_engine.js';
 
 const CLI = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const INPUT_FIXTURE = fileURLToPath(new URL('../fixtures/runciter_run_input.json', import.meta.url));
@@ -66,7 +79,7 @@ type Served = { code: number; stdout: string; stderr: string };
 /** `serve_protocol` over captured streams, the run's seats on `replies`. */
 async function serve(
   stdin: string,
-  replies: (role: 'builder' | 'critic', index: number) => MockReply,
+  replies: ((role: 'builder' | 'critic', index: number) => MockReply) | MockEngine,
   argv: { flags?: Record<string, unknown>; positionals?: string[] } = {},
 ): Promise<Served> {
   let stdout = '';
@@ -81,7 +94,7 @@ async function serve(
       stderr += chunk;
     },
   };
-  const engine = mock_engine((call, index) => replies(call.role, index));
+  const engine = typeof replies === 'function' ? mock_engine((call, index) => replies(call.role, index)) : replies;
   const code = await serve_protocol(
     { read_flags: () => Promise.resolve({ ...argv.flags }), positionals: argv.positionals ?? [] },
     io,
@@ -254,6 +267,166 @@ describe('volley run --protocol runciter.run/1, on the mock engine', () => {
       expect(served.stdout, named).toBe('');
       expect(String(last_failure(served.stderr)['error']), named).toContain(`protocol mode refuses ${named}`);
     }
+  });
+});
+
+const tool_ctx = { abort: new AbortController().signal, tool_call_id: 't', step_index: 0 } as const;
+
+/** The full run's three features, one per line of the task's criteria. */
+const FEATURES = ['alpha', 'beta', 'gamma'] as const;
+const feature_path = (name: string): string => `src/${name}.txt`;
+const FULL_CRITERIA = FEATURES.map((name) => `- running the tool writes ${feature_path(name)}`).join('\n');
+
+/** Which seat a call is, by its system prompt, as the full run's own tests
+ * read it. */
+function seat_of(call: MockCall): string {
+  const system = typeof call.opts.system === 'string' ? call.opts.system : '';
+  for (const seat of ['contract writer', 'tester', 'verifier', 'reviewer']) {
+    if (system.startsWith(`You are the ${seat}`)) return seat;
+  }
+  return call.role;
+}
+
+/** The workspace as a seed commit, which the full run's restart and tests
+ * read against. */
+function commit_seed(): void {
+  const git = (args: string[]): void => {
+    const r = spawnSync('git', args, { cwd: workspace, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
+  };
+  writeFileSync(join(workspace, 'README.md'), 'the seed\n');
+  git(['init', '-q']);
+  git(['config', 'user.email', 'test@volley.local']);
+  git(['config', 'user.name', 'Volley Test']);
+  git(['add', '-A']);
+  git(['commit', '-q', '-m', 'seed']);
+}
+
+/** The seats of a full run that ends satisfied: a contract seat that drafts
+ * nothing past the caller's items, a test per item, a builder that writes
+ * every feature, a quiet review and a verifier that finds each holding. */
+function full_run_engine(log: string): MockEngine {
+  return mock_engine((call) => {
+    const seat = seat_of(call);
+    if (seat === 'contract writer') return { content: { items: [] }, cost_usd: 0.01 };
+    if (seat === 'tester') {
+      let content: TestsOutput = { tests: [], untested: [] };
+      return {
+        get content() {
+          return content;
+        },
+        cost_usd: 0.02,
+        effect: async (opts) => {
+          const tools = Object.fromEntries((opts.tools ?? []).map((tool) => [tool.name, tool]));
+          for (const name of FEATURES) {
+            await tools['write_file']?.execute(
+              { path: `test/${name}.test.sh`, content: `echo "ran ${name}" >> ${log}\ntest -f ${feature_path(name)}\n` },
+              tool_ctx,
+            );
+          }
+          content = {
+            tests: FEATURES.map((name, n) => ({
+              item: `S${String(n + 1)}`,
+              files: [`test/${name}.test.sh`],
+              command: `sh test/${name}.test.sh`,
+              checks: `the ${name} file`,
+            })),
+            untested: [],
+          };
+        },
+      };
+    }
+    if (seat === 'reviewer') return { content: { leads: [] }, cost_usd: 0.005 };
+    if (seat === 'verifier') {
+      return {
+        content: {
+          results: FEATURES.map((name, n) => ({
+            item: `S${String(n + 1)}`,
+            status: 'pass',
+            command: `test -f ${feature_path(name)}`,
+            saw: 'the file is there',
+          })),
+          findings: [],
+        },
+        cost_usd: 0.03,
+      };
+    }
+    return {
+      content: 'built it',
+      cost_usd: 0.1,
+      effect: () => {
+        for (const name of FEATURES) {
+          mkdirSync(join(workspace, 'src'), { recursive: true });
+          writeFileSync(join(workspace, feature_path(name)), `${name}\n`);
+        }
+      },
+    };
+  });
+}
+
+describe('volley run --protocol runciter.run/1 --verify always, on the mock engine', () => {
+  it("hands each line of task.criteria to the contract as a caller item, and returns the verdict as the RunOutput", async () => {
+    commit_seed();
+    // Beside the state root, never in it: the check can't reach the state root.
+    const log_dir = realpathSync(mkdtempSync(join(tmpdir(), 'volley-protocol-log-')));
+    const log = join(log_dir, 'order.log');
+    writeFileSync(log, '');
+    try {
+      const input = run_input('for f in test/*.test.sh; do sh "$f" || exit 1; done');
+      const task = { ...(input['task'] as Record<string, unknown>), criteria: FULL_CRITERIA };
+      const engine = full_run_engine(log);
+      const served = await serve(JSON.stringify({ ...input, task }), engine, {
+        flags: { verify: 'always', critic_provider: 'lmstudio', critic_model: 'qwen', allow_unsandboxed_builder: true },
+      });
+      expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+
+      // The contract seat is handed the three lines as the caller's, and
+      // asked only for what they lack.
+      const contract_call = engine.calls.find((call) => seat_of(call) === 'contract writer');
+      for (const name of FEATURES) expect(prompt_text(contract_call)).toContain(`running the tool writes ${feature_path(name)}`);
+      const state = join(run_dir, 'volley', '01JCZ7Q3V8M2K4T6R9X0B5N1HD');
+      const contract = readFileSync(join(state, 'contract.md'), 'utf8');
+      expect(contract).toContain('- **S1 (running-the-tool-writes-src)**: running the tool writes src/alpha.txt');
+      expect(contract).toContain('- **S3 (running-the-tool-writes-src-gamma)**: running the tool writes src/gamma.txt');
+
+      const output = one_output(served.stdout);
+      expect(output.status).toBe('passed');
+      expect(output).not.toHaveProperty('fail_reason');
+      expect(output.summary.split('\n')[0]).toBe('volley: satisfied after 1 round, 3 of 3 items pass.');
+      expect(output.summary).toContain('S2 (running-the-tool-writes-src-beta): pass, `test -f src/beta.txt` showed: the file is there');
+      const data = output.data as RunSummary;
+      expect(data.status).toBe('satisfied');
+      expect(data.verify?.items.map((item) => [item.id, item.status])).toEqual([
+        ['S1', 'pass'],
+        ['S2', 'pass'],
+        ['S3', 'pass'],
+      ]);
+      expect(data.verify?.files.verdict).toBeDefined();
+      for (const path of [data.verify?.files.verdict ?? '', ...(data.verify?.files.evidence ?? [])]) {
+        expect(existsSync(join(state, path)), path).toBe(true);
+      }
+      // One of the three tests was hidden and ran at the green gate; of it the
+      // host learns counts, never a name or a path.
+      expect(data.hidden_first_green).toMatchObject({ passed: 1, total: 1 });
+      const wire = JSON.stringify(output);
+      for (const name of FEATURES) expect(wire).not.toContain(`${name}.test.sh`);
+      expect(wire).not.toContain(`echo "ran`);
+    } finally {
+      rmSync(log_dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses criteria a contract cannot hold before any seat is called, naming the item past the cap', async () => {
+    const input = run_input();
+    const criteria = Array.from({ length: 13 }, (_, n) => `- criterion ${String(n + 1)}`).join('\n');
+    const engine = mock_engine(() => approve_reply());
+    const served = await serve(JSON.stringify({ ...input, task: { ...(input['task'] as object), criteria } }), engine, {
+      flags: { verify: 'always', critic_provider: 'lmstudio', critic_model: 'qwen', allow_unsandboxed_builder: true },
+    });
+    expect(served.code).toBe(PROTOCOL_EXIT_CONTRACT_VIOLATION);
+    expect(served.stdout).toBe('');
+    expect(engine.calls).toHaveLength(0);
+    expect(String(last_failure(served.stderr)['error'])).toContain('refused: S13');
   });
 });
 

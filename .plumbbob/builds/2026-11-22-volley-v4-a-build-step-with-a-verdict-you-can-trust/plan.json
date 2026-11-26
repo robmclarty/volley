@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "724b0cee63cd88caaccd4c26508b164207ee1997cd12875a4bfea4fd2deb8163"
+    "sha256": "bb49ce1c592ad6003f9baa0d39f0ed6bec51f0455b32081a973770dc1d3c89be"
   },
   "contract_paths": [],
   "decisions": [
@@ -1057,7 +1057,7 @@
         "text": "`pnpm exec vitest run test/integration/pass_on_seed.test.ts` passes; the step opens at its pause with the mechanism shown on step50-live-3's evidence, then: a verifier `pass` whose command also passes on a copy of the seed is tallied as not verified and named so in the summary, `--json` and the evidence, a `pass` whose command fails on the seed counts as today, a C item's guard keeps D38 (constraint-guards)'s rule, the verifier's prompt says its command must exercise the build, and a run without `--verify always` is as today (C2 (baseline-holds)); the rule is D58 (pass-touches-build)"
       },
       "context": [],
-      "landed": false
+      "landed": true
     }
   ]
 }

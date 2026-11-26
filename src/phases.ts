@@ -638,9 +638,13 @@ async function red_first_from_host(
 export type SeatEngineFor = RedFirstDeps['engine_for'];
 
 /** What the full run's contract seat reads as the goal: the prompt, and the
- * acceptance criteria when the caller gave any. */
+ * acceptance criteria when the caller gave any, unless they came as the
+ * caller's items, which the seat is handed as items and must not restate. */
 function contract_goal(config: ResolvedConfig): string {
-  return config.criteria.length === 0 ? config.prompt : `${config.prompt}\n\nAcceptance criteria:\n${config.criteria}`;
+  const as_items = (config.caller_items?.length ?? 0) > 0;
+  return config.criteria.length === 0 || as_items
+    ? config.prompt
+    : `${config.prompt}\n\nAcceptance criteria:\n${config.criteria}`;
 }
 
 /** `contract`: under `--verify always`, before the tests and the first
@@ -680,7 +684,7 @@ export async function contract_run_phase(
         return await run_contract(
           make_contract_step(seat_deps),
           seat_deps,
-          { goal: contract_goal(config), caller: [] },
+          { goal: contract_goal(config), caller: config.caller_items ?? [] },
           ctx,
         );
       } catch (err) {

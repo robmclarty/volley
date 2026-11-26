@@ -28,9 +28,11 @@ import {
   exit_code_for_error,
   exit_code_for_status,
 } from '../exit_codes.js';
+import { items_from_lines } from '../contract/index.js';
+import { format_item } from '../render/index.js';
 import type { RunSummary } from '../summary.js';
 import { config_error } from '../types.js';
-import type { RunStatus, VolleyConfig } from '../types.js';
+import type { ContractItem, RunStatus, VerifySummary, VolleyConfig } from '../types.js';
 
 /** The protocol's name and version; every `RunInput` and `RunOutput` carries
  * it. */
@@ -266,13 +268,26 @@ function prompt_of(input: RunciterRunInput): string {
     .join('\n\n');
 }
 
+/** Each line of the task's criteria as one of the caller's items, its text
+ * as runciter gave it but for its list marker, for the full run's contract
+ * seat to keep first and only fill the gaps around. Criteria that are blank
+ * give none; a line the item form can't hold is a bad input, named. */
+export function criteria_items(criteria: string): ContractItem[] {
+  const read = items_from_lines(criteria, 'caller');
+  if (!read.ok) throw config_error(`the RunInput's task.criteria can't be read as items: ${read.reason}`);
+  return read.value;
+}
+
 /**
  * The volley config a `RunInput` asks for, over what the agent's argv set
  * (`flags`), and the run id to resolve it with. The input sets the prompt
  * (D24), the criteria, the workspace, and the cost cap when runciter gives one;
  * the argv's `check`, `state_dir` and `run_id` win over the stage's verify
- * (D25), `<run_dir>/volley` and the input's `run_id` (D26). `budget.timeout_ms`
- * is ignored: runciter stops the run itself, with SIGTERM.
+ * (D25), `<run_dir>/volley` and the input's `run_id` (D26). Under the argv's
+ * `--verify always` each line of the criteria is also one of the caller's
+ * items, which the contract keeps as they are; without it the config is
+ * what it always was. `budget.timeout_ms` is ignored: runciter stops the run
+ * itself, with SIGTERM.
  */
 export function input_to_config(
   input: RunciterRunInput,
@@ -289,6 +304,10 @@ export function input_to_config(
     state_dir: argv.state_dir ?? join(input.run_dir, STATE_ROOT),
     ...(max_cost_usd !== undefined ? { max_cost_usd } : {}),
   };
+  if (argv.verify === 'always') {
+    const caller_items = criteria_items(input.task.criteria);
+    if (caller_items.length > 0) config.caller_items = caller_items;
+  }
   return { config, run_id: flag_run_id ?? input.run_id };
 }
 
@@ -311,8 +330,11 @@ function error_detail(error: unknown): string | null {
 }
 
 /** The fail reason for a run that didn't pass, by its status, or null for a
- * pass. Any status without a reason of its own, `tester_passed_early` among
- * them, is `not_passed`. */
+ * pass. A full run's four statuses map as their exit codes read (D31
+ * (status-exit-codes)): the two `satisfied` ones pass, `not_converged` used
+ * its rounds, and `needs_person`, which runciter has no word for, didn't
+ * pass. Any other status without a reason of its own, `tester_passed_early`
+ * among them, is `not_passed`. */
 export function fail_reason_of(status: RunStatus, error?: unknown): RunnerFailReason | null {
   switch (status) {
     case 'success':
@@ -330,6 +352,7 @@ export function fail_reason_of(status: RunStatus, error?: unknown): RunnerFailRe
       return 'interrupted';
     case 'error':
       return error_fail_reason(error);
+    case 'needs_person':
     default:
       return 'not_passed';
   }
@@ -341,6 +364,20 @@ function cut(value: string, max: number): string {
 
 function plural(n: number, noun: string): string {
   return `${String(n)} ${noun}${n === 1 ? '' : 's'}`;
+}
+
+/** A full run's verdict as a `RunOutput`'s summary opens on it: the status,
+ * the rounds, and how many items held, then one line per item with the
+ * command that showed it and what it showed, as stderr ends on them, then
+ * what kept the tally from `satisfied`. No critic runs beside a verdict, so
+ * its feedback has no place here. */
+function verdict_text(summary: RunSummary, verdict: VerifySummary): string {
+  const status_line =
+    `volley: ${summary.status} after ${plural(summary.iterations_completed, 'round')}, ` +
+    `${String(verdict.counts.pass)} of ${plural(verdict.items.length, 'item')} pass.`;
+  const items = verdict.items.map(format_item);
+  const reasons = verdict.reasons.map((reason) => `- ${reason}`);
+  return [status_line, items.join('\n'), reasons.join('\n')].filter((part) => part !== '').join('\n\n');
 }
 
 /** What else goes into a `RunOutput` beside the summary: the critic's last
@@ -359,6 +396,15 @@ export type OutputExtras = {
  * empty; the run's totals as usage, an estimate, as Claude Code's cost is; the
  * summary whole as `data`; the artifacts it was handed; and no lessons. An
  * error's message is the detail.
+ *
+ * A full run (`--verify always`) passes on `satisfied` and
+ * `satisfied_unverified`, the two statuses that exit 0 (D31
+ * (status-exit-codes)), and its summary is the verdict, item by item. Its
+ * `data` is the same run summary, whose `verify` carries the verdict, each
+ * item's command and what it showed, the refuted commands, and the paths of
+ * the contract, verdict and evidence under `<run_dir>/volley/<run_id>/`; of
+ * the hidden tests it carries only counts and the failed items' ids, as
+ * every other reader of the summary gets (keyframes C12 (hidden-holdout)).
  */
 export function result_to_output(summary: RunSummary, extras: OutputExtras = {}): RunciterRunOutput {
   const reason = fail_reason_of(summary.status, extras.error);
@@ -366,12 +412,18 @@ export function result_to_output(summary: RunSummary, extras: OutputExtras = {})
     `volley: ${summary.status} after ${plural(summary.iterations_completed, 'iteration')}, ` +
     `verdict ${summary.final_verdict ?? 'none'}.`;
   const feedback = extras.feedback?.trim() ?? '';
+  const text =
+    summary.verify !== undefined
+      ? verdict_text(summary, summary.verify)
+      : feedback === ''
+        ? status_line
+        : `${status_line}\n\n${feedback}`;
   const artifacts = extras.artifacts ?? [];
   const detail = error_detail(extras.error);
   return {
     protocol: RUN_PROTOCOL,
     status: reason === null ? 'passed' : 'failed',
-    summary: cut(feedback === '' ? status_line : `${status_line}\n\n${feedback}`, SUMMARY_MAX_CHARS),
+    summary: cut(text, SUMMARY_MAX_CHARS),
     ...(reason === null ? {} : { fail_reason: reason }),
     ...(detail === null ? {} : { detail }),
     ...(artifacts.length === 0 ? {} : { artifacts }),

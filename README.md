@@ -1613,7 +1613,7 @@ as it does on the command line.
 | From the `RunInput` | Becomes |
 |---|---|
 | `agent.prompt`, then the text of `context.md` | The prompt. `context.md` carries the task and, on a retry, the feedback on the last attempt, so a retried task knows why it failed. |
-| `task.criteria` | The criteria. |
+| `task.criteria` | The criteria. Under `--verify always` in the argv, each non-blank line is also one of the caller's items (`S1`, `S2` and on, its text as runciter gave it but for a list marker), which the contract keeps first and as they are, the contract seat drafting only what they lack. More lines than a contract holds (12) is a bad input, exit 2, before any seat is called. |
 | `workspace.path` | The workspace. |
 | `stage.verify` | The check, read as runciter's own verify reads it, so volley converges on the gate runciter checks afterwards: `none` and a command as they are, and `auto` as `pnpm check` when `package.json` has a `check` script, else no check. A `--check` in the argv wins. |
 | `budget.max_cost_usd` | The cost cap, over any `--max-cost-usd` in the argv, which stands when runciter gives no budget. |
@@ -1631,6 +1631,15 @@ On stdout, one `RunOutput`:
   other outcome.
 - **`summary`** is a status line, then the critic's last feedback, cut to 4,000
   characters. **`detail`** is the error's message, when the run ended on one.
+- **Under `--verify always`**, `status` is `passed` on `satisfied` and
+  `satisfied_unverified`, and `failed` on `not_converged`
+  (`iterations_exhausted`) and `needs_person` (`not_passed`). The `summary` is
+  the verdict: a line with the status, the rounds and how many items pass, then
+  one line per item with the command that showed it and what it showed, then
+  what kept the run from `satisfied`. `data`'s `verify` carries the verdict,
+  each item's result, the refuted commands, and the paths of the contract,
+  verdict and evidence under `<run_dir>/volley/<run_id>/`. Of the hidden tests
+  it carries only counts and the failed items' ids.
 - **`usage`** is the run's totals, its cost marked `estimated`, as Claude Code's
   cost is.
 - **`data`** is the run's `summary.json` whole, which runciter keeps as the

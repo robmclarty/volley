@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 51 — feat(verifier): a pass counts only when its command fails on the seed
+**Current step:** 38 — feat(protocol): runciter criteria in as items, the verdict out
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -59,7 +59,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 48. feat(sandbox): the builder's shell under Landlock, the state root out of reach
 - ☑ 49. feat(check): the full run's gate check with the state root out of reach
 - ☑ 50. feat(sandbox): D55's fallback, the hidden tests held on the host and run in a second container
-- ☐ 51. feat(verifier): a pass counts only when its command fails on the seed
+- ☑ 51. feat(verifier): a pass counts only when its command fails on the seed
 
 ## Park list
 
@@ -88,7 +88,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] step 49's Seatbelt profile is (allow default) with only the state root denied: a check could have launchd or LaunchServices (launchctl submit, open -a) start a process outside the sandbox that reads the state root; consider denying those mach-lookups and Apple Events, or starting from (deny default)
 - [x] live run step50-live-3: the glm-4.7-flash verifier checked every item by re-implementing the function inline in node -e instead of importing src/tally.js, and the run ended satisfied on that; the verifier prompt or the reproduction check could require a command that touches the build
 - [x] live run step50-live-2: a glm-4.7-flash tester named a test file per item but never called write_file, so all 11 items stood untested and the full run went on with no red-first tests; consider stopping the run (or warning loudly) when the tester leaves every item untested
-- [ ] volley verify (src/flow.ts, outside step 51's seam) still counts a pass on the build alone; it has --baseline, so the same seed re-run could hold its passes to the build too
+- [x] volley verify (src/flow.ts, outside step 51's seam) still counts a pass on the build alone; it has --baseline, so the same seed re-run could hold its passes to the build too
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -137,6 +137,8 @@ Harvest results this boundary:
 - **tangent**: park 19 · step 49's Seatbelt profile is (allow default) with only the state root denied: a check could have launchd or LaunchServices (launchctl submit, open -a) start a process outside the sandbox that reads the state root; consider denying those mach-lookups and Apple Events, or starting from (deny default) → a plausible route, not yet shown to work; a live leak attempt through `launchctl submit` or `open` under the profile would settle it before range 9's release call
 - **blocker**: park 20 · live run step50-live-3: the glm-4.7-flash verifier checked every item by re-implementing the function inline in node -e instead of importing src/tally.js, and the run ended satisfied on that; the verifier prompt or the reproduction check could require a command that touches the build → a satisfied verdict resting on commands that never touch the build is the false pass v4 exists to stop, and range 9 releases it; the verifier's commands should be held to the build, as a step of its own before range 9
 - **tangent**: park 21 · live run step50-live-2: a glm-4.7-flash tester named a test file per item but never called write_file, so all 11 items stood untested and the full run went on with no red-first tests; consider stopping the run (or warning loudly) when the tester leaves every item untested → model behavior on a weak tester, and the run still told the operator every item stood untested
+- 2026-11-26, at the step 51 boundary: 1 parked idea, classified.
+- **tangent**: park 22 · volley verify (src/flow.ts, outside step 51's seam) still counts a pass on the build alone; it has --baseline, so the same seed re-run could hold its passes to the build too → range 9's callers all go through the full run, which step 51 now holds to the seed, and `volley verify` is a separate command whose verdict no range releases
 
 ## Log
 
@@ -1728,3 +1730,63 @@ folder, so it rides the branch into the PR.)*
   **4.** Out of the seam
 
   `src/hidden_host.ts` is new; the seam named its test but not the module. Also touched: `src/types.ts` (the optional `held_by: 'host'` on a hidden share) and `src/hidden_tests.ts` exports. `src/phases.ts` gained two small helpers (`fold_hidden`, `tester_ended`) the duplication check asked for.
+
+- 2026-11-26 — step 51 checkpointed · 8f903eff7 — feat(verifier): a pass counts only when its command fails on the seed (77m)
+
+  **Summary**: Under `--verify always`, a verifier `pass` is now re-run once on a clean checkout of the run's baseline commit, and it counts only when it fails there. I re-ran step50-live-3's real evidence against its seed (`74c60db`) and its build (branch `volley/step50-live-3`). All 12 of its `node -e` passes exit 0 on the seed too, so all 12 now stand at `cannot_verify` (`passes_on_seed`). Today they counted as `pass`. That run would now end `satisfied_unverified`, not `satisfied`. As a control, a command that imports `src/tally.js` exits 0 on that build and 1 on the seed, so it still counts. Two edges you should know about: a `--verify always` run with no baseline commit can't be checked, so every `pass` in it stands as not verified (`seed_unchecked`). And the new prompt paragraph also reaches `volley verify`'s verifier, but `volley verify` doesn't enforce the seed rule yet (parked).
+
+  1. The seed re-run on step50-live-3 turns all twelve inline passes into not verified
+  2. How the rule is built
+  3. Two edges that are judgment calls
+  4. Scope
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/integration/pass_…` · exit 0 · 2.3s
+  decisions    5 of 5 honored
+  constraints  8 of 8 honored
+  plumb        seam 7 · reach 0 · out 0
+  diff         +456 -20 across 7 files
+               - README.md +8 -1
+               - src/phases.ts +45 -9
+               - src/verdict.ts +23 -0
+               - src/verifier/index.ts +1 -1
+               - src/verifier/prompt.ts +13 -1
+               - src/verifier/reproduce.ts +66 -8
+               - test/integration/pass_on_seed.test.ts +300 -0
+  spent        77 min · 1 turn · 56s gate · green first run
+  ```
+
+  **Verdict**: ● Plumb
+
+  **Recommendation**: Rule that a pass must touch the build, approve this mechanism as D58 (pass-touches-build)'s lean, and land step 51 so range 9 releases the verdict on it. The re-run on step50-live-3 shows it catches exactly the false pass P20 found and still credits a command that imports the build. Tell me at the pause if you'd rather have the lenient no-baseline behavior.
+
+  **1.** The seed re-run on step50-live-3 turns all twelve inline passes into not verified
+
+  This used the new `reproduce_report` with a seed, on the run's own archived evidence (`~/.local/state/volley/step50-live-3/evidence`). The build was `git archive volley/step50-live-3` and the seed was `git archive 74c60db`, whose `src/tally.js` throws `not implemented`:
+
+  ```text
+  S1   today=pass  seed_exit=0  now=cannot_verify (passes_on_seed)  imports_build=no
+  ...  (S2 to S11 the same)
+  S12  today=pass  seed_exit=0  now=cannot_verify (passes_on_seed)  imports_build=no
+  ```
+
+  None of the twelve commands names `tally`. Each re-implements the regex inline, which is exactly P20's false pass. The control, `import { count_words } from './src/tally.js'`, exits 0 on the build and 1 on the seed, so a real command still counts as before.
+
+  **2.** How the rule is built
+
+  - `src/verifier/reproduce.ts`: after a `pass` reproduces on the build, `check_on_seed` runs it once in a fresh copy of the seed. If it fails there (any non-zero exit, a timeout, 127), it counts as `reproduced`, with `on_seed` kept as evidence. If it exits 0 there, an S item gets the new outcome `passes_on_seed` and stands at `cannot_verify`. A C item stays `pass` with `guard: true`, which is D38 (constraint-guards)'s rule. A seed that is refused, or a copy of it that can't be made, gives `seed_unchecked`, which is also `cannot_verify`, because the command was never shown to need the build. With no `seed` option, a pass counts on the build alone, as it always has. The regression re-run gets no seed, since a recorded pass was already seed-checked when it was recorded.
+  - `src/phases.ts`: `with_seed` checks out `deps.baseline` with the contract seat's existing `with_seed_checkout` (an index of its own, no `.git`) and links in the build root's `node_modules`. That way a command fails on the seed for want of the build, not for want of the install. I chose a git commit over a snapshot in the state root because the commit is content-addressed: a builder can't rewrite it to make every command fail on the seed.
+  - `src/verdict.ts`: `verdict.json` gains `passes_on_seed` and `guards`. The reasons gain one line for each, so the summary and `--json` name the items.
+  - `src/verifier/prompt.ts`: the system prompt now says every command must import, call or run the build, and that a pass which exits 0 on the code as it was before the build counts as not verified.
+
+  **3.** Two edges that are judgment calls
+
+  - **No baseline commit.** I read D58 strictly: a pass counts only when it was shown to fail on the seed. So a `--verify always` run outside git, or one with no commit yet, ends `satisfied_unverified` at best. The README says so. The lenient alternative is to count passes as today with a warning, but that reopens the false pass.
+  - **Seed = baseline commit.** The seed is the baseline commit, as the restart already assumes. A run without `--worktree` that starts on a dirty tree has a seed that is slightly off: uncommitted seed files are missing from the checkout. That can only make a command fail on the seed when it shouldn't, which credits a pass. It never wrongly demotes one.
+
+  **4.** Scope
+
+  `volley verify` (`src/flow.ts`, outside the seam) still counts a pass on the build alone. I parked holding it to the same rule, since it takes `--baseline`. Step 51's proof names the full run, and C2 (baseline-holds) is untouched: no seed runs, and no seat or check changes, without `--verify always`. The verifier's prompt paragraph does reach `volley verify`'s seat, which is a v4 seat and not a baseline run.

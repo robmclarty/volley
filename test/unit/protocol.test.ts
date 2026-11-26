@@ -8,6 +8,7 @@ import { resolve_config } from '../../src/config.js';
 import { EMPTY_USAGE } from '../../src/cost.js';
 import {
   check_from_verify,
+  criteria_items,
   CRITIC_FEEDBACK_ARTIFACT,
   fail_reason_of,
   input_to_config,
@@ -19,7 +20,7 @@ import {
 import type { RunciterRunInput } from '../../src/protocol/index.js';
 import type { RunSummary } from '../../src/summary.js';
 import { check_error, phase_error } from '../../src/types.js';
-import type { RunStatus } from '../../src/types.js';
+import type { RunStatus, VerifySummary } from '../../src/types.js';
 
 // runciter.run/1 (runciter's spec §5.4): the RunInput fixture parses, the input
 // maps onto a volley config as runciter's volley kind built one (move 1's D24,
@@ -230,6 +231,59 @@ describe('input_to_config', () => {
   });
 });
 
+describe('the criteria as caller items, under --verify always', () => {
+  it('makes each line of task.criteria one caller item, its text as runciter gave it', () => {
+    const input = local_input();
+    const { config } = input_to_config(input, { verify: 'always' });
+    expect(config.caller_items).toEqual([
+      {
+        id: 'S1',
+        kind: 'S',
+        slug: 'the-card-shows-the-sum',
+        text: "The card shows the sum of every run's cost_usd under the title",
+        source: 'caller',
+      },
+      { id: 'S2', kind: 'S', slug: 'a-task-with-no-runs', text: 'A task with no runs shows no total', source: 'caller' },
+      { id: 'S3', kind: 'S', slug: 'pnpm-check-is-green', text: 'pnpm check is green', source: 'caller' },
+    ]);
+    // The criteria stay recorded as they came.
+    expect(config.criteria).toBe(input.task.criteria);
+  });
+
+  it('reads plain lines, numbered lines and task boxes alike, skips blank ones, and keeps two slugs apart', () => {
+    const items = criteria_items('1. Totals print\n\n* [ ] Totals print\n   plain line, no marker  \n');
+    expect(items.map((item) => [item.id, item.slug, item.text])).toEqual([
+      ['S1', 'totals-print', 'Totals print'],
+      ['S2', 'totals-print-2', 'Totals print'],
+      ['S3', 'plain-line-no-marker', 'plain line, no marker'],
+    ]);
+    expect(criteria_items('  \n\n')).toEqual([]);
+  });
+
+  it('gives no caller items for blank criteria, and none at all without the flag', () => {
+    const blank = { ...local_input(), task: { ...local_input().task, criteria: '\n' } };
+    expect(input_to_config(blank, { verify: 'always' }).config).not.toHaveProperty('caller_items');
+    const input = local_input();
+    const { config } = input_to_config(input);
+    expect(config).not.toHaveProperty('caller_items');
+    expect(input_to_config(input, { verify: 'never' }).config).not.toHaveProperty('caller_items');
+  });
+
+  it('resolves the items into the full run, and refuses more than a contract holds before any spend', () => {
+    const input = local_input({ verify: 'true' });
+    const resolved = resolve_config(input_to_config(input, { verify: 'always' }).config, {
+      run_id: 'caller-items',
+      env: {},
+    });
+    expect(resolved.caller_items?.map((item) => item.id)).toEqual(['S1', 'S2', 'S3']);
+    const thirteen = Array.from({ length: 13 }, (_, n) => `- criterion ${String(n + 1)}`).join('\n');
+    const long = { ...input, task: { ...input.task, criteria: thirteen } };
+    expect(() =>
+      resolve_config(input_to_config(long, { verify: 'always' }).config, { run_id: 'too-many', env: {} }),
+    ).toThrow(/the caller's items can't make a contract: a contract holds at most 12 items; refused: S13/);
+  });
+});
+
 describe('result_to_output', () => {
   it('turns a converged run into a passed RunOutput the strict schema takes, and round-trips it', () => {
     const summary = run_summary();
@@ -297,6 +351,71 @@ describe('result_to_output', () => {
     );
     expect(result_to_output(errored).fail_reason).toBe('builder_error');
     for (const output of [builder, result_to_output(errored)]) {
+      expect(run_output_schema.safeParse(output).success).toBe(true);
+    }
+  });
+});
+
+describe('result_to_output for a full run', () => {
+  function verdict(overrides: Partial<VerifySummary> = {}): VerifySummary {
+    return {
+      status: 'satisfied',
+      contract_source: 'drafted',
+      items: [
+        { id: 'S1', slug: 'the-card-shows-the-sum', status: 'pass', command: 'pnpm test total', saw: '1 passed' },
+        { id: 'S2', slug: 'a-task-with-no-runs', status: 'pass', command: 'pnpm test empty', saw: '1 passed' },
+      ],
+      counts: { pass: 2, fail: 0, cannot_verify: 0, no_result: 0, findings_confirmed: 0 },
+      unverified: [],
+      reasons: [],
+      refuted: [],
+      contract_cost_usd: 0.02,
+      verifier_cost_usd: 0.05,
+      files: { contract: 'contract.md', verdict: 'verdict.json', evidence: ['evidence/r1/S1.txt'] },
+      ...overrides,
+    };
+  }
+
+  it('passes on satisfied, its summary the verdict item by item, its data the verdict and evidence', () => {
+    const summary = run_summary({ status: 'satisfied', final_verdict: null, iterations_completed: 1, verify: verdict() });
+    const output = result_to_output(summary, { feedback: 'a builder note that is not the verdict' });
+    expect(output.status).toBe('passed');
+    expect(output.summary).toBe(
+      'volley: satisfied after 1 round, 2 of 2 items pass.\n\n' +
+        'S1 (the-card-shows-the-sum): pass, `pnpm test total` showed: 1 passed\n' +
+        'S2 (a-task-with-no-runs): pass, `pnpm test empty` showed: 1 passed',
+    );
+    expect(output.data).toEqual(summary);
+    expect((output.data as RunSummary).verify?.files.evidence).toEqual(['evidence/r1/S1.txt']);
+    expect(run_output_schema.parse(JSON.parse(JSON.stringify(output)) as unknown)).toEqual(output);
+  });
+
+  it('maps each of the four statuses to a pass or one of runciter\'s fail reasons, with why it fell short', () => {
+    const cases: Array<[RunStatus, 'passed' | 'failed', string | undefined]> = [
+      ['satisfied', 'passed', undefined],
+      ['satisfied_unverified', 'passed', undefined],
+      ['not_converged', 'failed', 'iterations_exhausted'],
+      ['needs_person', 'failed', 'not_passed'],
+    ];
+    for (const [status, passed, reason] of cases) {
+      const output = result_to_output(
+        run_summary({
+          status,
+          final_verdict: null,
+          verify: verdict({
+            status: status === 'satisfied_unverified' ? 'satisfied_unverified' : 'failed',
+            items: [{ id: 'S1', slug: 'x', status: 'fail', command: 'pnpm test x', saw: 'expected 3, got 6' }],
+            counts: { pass: 0, fail: 1, cannot_verify: 0, no_result: 0, findings_confirmed: 0 },
+            reasons: ['1 of 3 hidden tests failed'],
+          }),
+        }),
+      );
+      expect(output.status).toBe(passed);
+      expect(output.fail_reason).toBe(reason);
+      expect(output.summary).toBe(
+        `volley: ${status} after 2 rounds, 0 of 1 item pass.\n\n` +
+          'S1 (x): fail, `pnpm test x` showed: expected 3, got 6\n\n- 1 of 3 hidden tests failed',
+      );
       expect(run_output_schema.safeParse(output).success).toBe(true);
     }
   });

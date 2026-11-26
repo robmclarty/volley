@@ -5,6 +5,7 @@
  */
 export {
   check_from_verify,
+  criteria_items,
   CRITIC_FEEDBACK_ARTIFACT,
   fail_reason_of,
   input_to_config,
