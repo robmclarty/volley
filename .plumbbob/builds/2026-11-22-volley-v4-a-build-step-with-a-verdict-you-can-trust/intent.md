@@ -306,7 +306,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/cli.ts`, `src/config.ts`, `src/flow.ts`, `src/phases.ts`, `src/loop_state.ts`, `src/critic/run.ts`, `src/claude_cli_permissions.ts`, `keyframes.md`, `README.md`, `CHANGELOG.md`, `test/integration/tester_seat.test.ts`, `test/integration/critic_prefilter.test.ts`
     - proof: `pnpm check` passes; per D22 (retire-tester-prefilter), both flags are refused naming what replaced them, the ladders and `--lean-seats` behave as before, and the keyframes held-by lines that named the removed tests point at tests that exist, shown as a diff for approval
     - model: opus (removal across the flow and keyframes held-by lines)
-38. [ ] feat(protocol): runciter criteria in as items, the verdict out
+38. [x] feat(protocol): runciter criteria in as items, the verdict out
     - seam: `src/protocol/runciter_run.ts`, `src/protocol/serve.ts`, `README.md`, `test/unit/protocol.test.ts`, `test/integration/protocol_cli.test.ts`, `test/fixtures/runciter_run_input.json`
     - proof: `pnpm exec vitest run test/unit/protocol.test.ts test/integration/protocol_cli.test.ts` passes; under `--verify always` each line of `task.criteria` becomes a caller item, `RunOutput.data` carries the verdict and its evidence, each new status maps to one of runciter's fail reasons, and without the flag the output is byte-for-byte today's
     - model: opus (a published protocol's shapes)

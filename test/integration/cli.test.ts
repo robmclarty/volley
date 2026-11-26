@@ -264,6 +264,7 @@ describe('volley --help', () => {
       '--prompt',
       '--workspace',
       '--criteria',
+      '--items',
       '--check',
       '--holdout',
       '--builder-model',

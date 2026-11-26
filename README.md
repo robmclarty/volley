@@ -302,6 +302,17 @@ opt-in: `--verify never`, the default, is the run described above, and
   (and `--criteria`, which is optional here) and a throwaway copy of the
   workspace, and drafts at most 12 items in keyframes form. They are written
   to `contract.json` and `contract.md` in the run's state directory.
+- **Your items.** `--items <file>` hands the contract items you already have.
+  A file in keyframes form, such as a `keyframes context` slice, gives its S
+  and C items with their ids and slugs, and its headings and other items are
+  passed over; any other file gives one scenario item per non-blank line
+  (`S1`, `S2` and on), such as a plumbbob step's `proof:` lines, less each
+  line's list marker. Every item keeps its text word for word and comes first,
+  in your order, and the contract seat drafts only what the goal still lacks,
+  up to the cap of 12 counting yours. `--json`'s `verify.items` then holds a
+  result for each of your items in that order, the seat's after them. Refused
+  (exit 5): `--items` without `--verify always`, beside `--criteria`, or
+  under `--protocol`; a file that holds no item; and more items than the cap.
 - **Red-first tests.** A tester writes one test per item in a copy of the
   seed. The harness keeps only the tests that fail there, locks the visible
   ones, and hides a share (below).

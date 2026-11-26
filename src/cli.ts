@@ -34,7 +34,7 @@ import {
   parse_sweep_models,
   run_matrix,
 } from './matrix.js';
-import { parse_items } from './contract/index.js';
+import { parse_caller_items, parse_items } from './contract/index.js';
 import { make_contract } from './contract/schema.js';
 import { run_critique, run_verify, run_volley } from './orchestrator.js';
 import { mark_use_run, use_ledger_report } from './use_ledger.js';
@@ -55,6 +55,7 @@ import type { Renderer, RenderMode } from './render/renderer.js';
 import { config_error, error_kind } from './types.js';
 import type {
   Contract,
+  ContractItem,
   BuilderPermissionMode,
   BuilderProvider,
   CriticProvider,
@@ -125,6 +126,8 @@ export type CliFlags = {
   baseline?: string | number;
   /** `volley verify --contract <file>`. */
   contract?: string;
+  /** `volley run --items <file>`: the caller's items, under `--verify always`. */
+  items?: string;
   json?: boolean;
   verbose?: boolean;
   quiet?: boolean;
@@ -423,6 +426,29 @@ export function load_contract_file(path: string): Contract {
   return made.value;
 }
 
+/** `--items <file>`: the caller's items for a full run, from a file in
+ * keyframes form (a `keyframes context` slice, its S and C items kept with
+ * their ids) or as plain lines (a plumbbob step's `proof:` lines, one item
+ * each), every item's text as the file has it. A file that can't be read or
+ * holds no item is refused, naming it; the cap and the full run are held
+ * where the config resolves. */
+export function load_items_file(path: string): ContractItem[] {
+  let text: string;
+  try {
+    text = readFileSync(resolve(path), 'utf8');
+  } catch (err) {
+    throw config_error(`--items could not be read: ${path} (${err instanceof Error ? err.message : String(err)})`);
+  }
+  const parsed = parse_caller_items(text, 'caller');
+  if (!parsed.ok) throw config_error(`--items ${path}: ${parsed.reason}`);
+  if (parsed.value.length === 0) {
+    throw config_error(
+      `--items ${path} holds no item: give S or C items in keyframes form (- **S1 (slug)**: text) or one item per line`,
+    );
+  }
+  return parsed.value;
+}
+
 /** The flags a command was given, over its config file's values: each flag
  * as `VolleyConfig` names it, a comma-separated list split into its items.
  * The retired `--tester` and `--critic-prefilter` are refused whatever value
@@ -430,11 +456,17 @@ export function load_contract_file(path: string): Contract {
 export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
   if (flags.tester !== undefined) throw config_error(TESTER_RETIRED);
   if (flags.criticPrefilter !== undefined) throw config_error(PREFILTER_RETIRED);
+  // The items take the criteria's place, and the contract seat would read
+  // only one of the two.
+  if (flags.items !== undefined && flags.criteria !== undefined) {
+    throw config_error('--items and --criteria name the same thing: give the criteria as items in the --items file');
+  }
   return {
     ...base,
     ...(flags.prompt !== undefined ? { prompt: flags.prompt } : {}),
     ...(flags.workspace !== undefined ? { workspace: flags.workspace } : {}),
     ...(flags.criteria !== undefined ? { criteria: flags.criteria } : {}),
+    ...(flags.items !== undefined ? { caller_items: load_items_file(String(flags.items)) } : {}),
     ...(flags.check !== undefined ? { check: flags.check } : {}),
     ...(flags.builderModel !== undefined ? { builder_model: flags.builderModel } : {}),
     ...(flags.builderProvider !== undefined
@@ -612,6 +644,7 @@ async function main(argv: string[]): Promise<number> {
     .option('--prompt <prompt>', 'Task prompt (string or @file)')
     .option('--workspace <path>', 'Workspace directory (must exist and be writable)')
     .option('--criteria <criteria>', 'Acceptance criteria (string or @file)')
+    .option('--items <file>', "With --verify always, the caller's items: a keyframes-form file (a `keyframes context` slice) or one item per line (a plumbbob step's proof: lines), each kept word for word; the contract seat adds only what they lack")
     .option('--check <check>', `auto | none | shell command (default: ${DEFAULT_CHECK})`)
     .option('--holdout <command>', "A hidden check: run over a throwaway copy of the build root after every iteration that built and recorded with the run, while its command, files, output and result reach no seat and never change the run's status or exit code (default: none)");
   with_seat_options(run_command)
@@ -655,6 +688,9 @@ async function main(argv: string[]): Promise<number> {
         exit_code = await serve_protocol(
           {
             read_flags: async () => {
+              if (flags.items !== undefined) {
+                throw config_error("--items applies to a run from the CLI; under --protocol the task's criteria are the caller's items");
+              }
               const base = flags.config !== undefined ? await load_config_file(flags.config) : ({} as VolleyConfig);
               const run_id = not_a_bare_number('--run-id', flags.runId);
               return { ...merge_flags(base, flags), ...(run_id !== undefined ? { run_id } : {}) };

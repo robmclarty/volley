@@ -11,6 +11,7 @@ export {
   items_from_lines,
   make_contract,
   named_item_id,
+  parse_caller_items,
   parse_items,
   print_items,
 } from './schema.js';

@@ -5,6 +5,7 @@ import {
   CONTRACT_CAP,
   contract_item_schema,
   make_contract,
+  parse_caller_items,
   parse_items,
   print_items,
 } from '../../src/contract/index.js';
@@ -80,6 +81,23 @@ describe('parse_items and print_items', () => {
       ok: false,
       reason: expect.stringContaining('S1 (b)'),
     });
+  });
+});
+
+describe('parse_caller_items', () => {
+  it('reads a file with any keyframes item as keyframes form, and any other as plain lines', () => {
+    const slice = '## Decisions\n\n- **D2 (plain)**: not an item.\n- **S3 (kept)**: kept as it is.\n';
+    const as_form = parse_caller_items(slice, 'caller');
+    expect(as_form).toEqual({ ok: true, value: [item('S3', 'kept', 'kept as it is.', 'caller')] });
+    const lines = parse_caller_items('- the first holds\n2. the second holds\n', 'caller');
+    expect(lines.ok && lines.value.map((entry) => [entry.id, entry.text])).toEqual([
+      ['S1', 'the first holds'],
+      ['S2', 'the second holds'],
+    ]);
+  });
+
+  it('gives no item for a keyframes file with no S or C item, rather than read its headings as lines', () => {
+    expect(parse_caller_items('## Decisions\n\n- **D1 (one)**: a decision.\n', 'caller')).toEqual({ ok: true, value: [] });
   });
 });
 

@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 38 — feat(protocol): runciter criteria in as items, the verdict out
+**Current step:** 39 — feat(cli): `--items`, a caller's items from a file
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -49,7 +49,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 32. feat(verdict): the four statuses and their exit codes
 - ☑ 33. feat(render): the verdict in the summary, `--json` and on stderr
 - ☑ 34. refactor(cli): retire `--tester` and `--critic-prefilter`
-- ☐ 38. feat(protocol): runciter criteria in as items, the verdict out
+- ☑ 38. feat(protocol): runciter criteria in as items, the verdict out
 - ☐ 39. feat(cli): `--items`, a caller's items from a file
 - ☐ 40. feat(acp): the full run from Zed, the verdict as the turn's summary
 - ☑ 41. feat(ledger): the real-use ledger and `volley ledger mark`
@@ -1790,3 +1790,64 @@ folder, so it rides the branch into the PR.)*
   **4.** Scope
 
   `volley verify` (`src/flow.ts`, outside the seam) still counts a pass on the build alone. I parked holding it to the same rule, since it takes `--baseline`. Step 51's proof names the full run, and C2 (baseline-holds) is untouched: no seed runs, and no seat or check changes, without `--verify always`. The verifier's prompt paragraph does reach `volley verify`'s seat, which is a v4 seat and not a baseline run.
+
+- 2026-11-26 — step 38 checkpointed · 2640fc916 — feat(protocol): runciter criteria in as items, the verdict out (1 drift, 113m)
+
+  **Summary**: Under `volley run --protocol runciter.run/1 --verify always`, each line of `task.criteria` is now one of the caller's items. The full run's contract seat keeps them first and as written, and drafts only what they lack. The `RunOutput` passes on `satisfied` and `satisfied_unverified`, its summary is the verdict item by item, and its `data` carries the verdict and the evidence paths. Without the flag the output is unchanged. The walk halts here, not at the top of the range, for two reasons. The full run had no way to take caller items (`phases.ts` handed the seat `caller: []`), so the step reached seven files outside its seam. And every criteria line is made an `S` item, which is a call for you, not me.
+
+  1. The full run had no path for caller items, so the step built one outside its seam
+  2. Every criteria line becomes a scenario (S), never a constraint (C)
+  3. The verdict goes out as the summary, and data was already the whole summary
+  4. Clashing slugs take more words before they take a number
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/unit/protocol.tes…` · exit 0 · 5.7s
+  plumb        seam 4 · reach 1 · out 7
+               - src/config.ts
+               - src/contract/index.ts
+               - src/contract/schema.ts
+               - src/matrix.ts
+               - src/phases.ts
+               - src/types.ts
+               - src/render/index.ts
+  diff         +470 -18 across 12 files
+               - README.md +10 -1
+               - src/config.ts +18 -0
+               - src/contract/index.ts +1 -0
+               - src/contract/schema.ts +54 -0
+               - src/matrix.ts +8 -2
+               - src/phases.ts +7 -3
+               - src/protocol/index.ts +1 -0
+               - and 5 more
+  spent        113 min · 1 turn · 56s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Approve step 38 as built, and rule on the item kind: keep every line as `S` (the one I'd pick, because it guesses nothing and `satisfied_unverified` still passes for runciter), or ask for a `C:` marker. Once it lands, type `/plumbbob:run` again for steps 39, 40 and 42.
+
+  **1.** The full run had no path for caller items, so the step built one outside its seam
+
+  The full run's contract phase called `run_contract(..., { caller: [] })`, and no config field could carry items to it. Step 39's seam doesn't reach `phases.ts` or `types.ts` either, so neither step's seam covered this plumbing. What I touched beyond the seam and reach:
+
+  - `src/types.ts`: `caller_items?: ContractItem[]` on `VolleyConfig` and `ResolvedConfig`.
+  - `src/config.ts`: `resolve_caller_items`, which refuses them off `--verify always` and refuses, before any spend, a set that can't make a contract (13 lines name `S13` in the refusal).
+  - `src/phases.ts`: the contract seat gets `config.caller_items`. When the criteria arrive as items they're left out of the goal text, so the seat isn't shown them twice and doesn't spend the cap of 12 restating them.
+  - `src/contract/schema.ts` and `index.ts`: `items_from_lines`, plain lines to `S1..Sn`, which step 39's plain-lines form can reuse.
+  - `src/matrix.ts`: a sweep arm can't name `caller_items`, because its setting table is typed against every `VolleyConfig` key.
+  - `src/render/index.ts` (new): exports `format_item`, because the structure rule won't let `protocol/` reach `render/format.ts` directly.
+
+  **2.** Every criteria line becomes a scenario (S), never a constraint (C)
+
+  runciter's criteria are free text, and the step's proof says "each line becomes a caller item" without giving a kind. I chose `S` for every line. The cost shows on a line like the fixture's `pnpm check is green`. Under D38 (constraint-guards) and D58 (pass-touches-build), an `S` item's test must be red on the seed and its `pass` must fail on the seed. That line passes on the seed, so it ends `not verified`, and a run whose other items all hold comes back `satisfied_unverified` rather than `satisfied`. Both still map to `passed` for runciter. The other choices are guessing a `C` from the wording, which is a heuristic over Rob's text, or a marker convention such as a `C:` prefix that runciter tasks would have to adopt. I didn't build either.
+
+  **3.** The verdict goes out as the summary, and data was already the whole summary
+
+  `data` was already `summary.json` whole, and step 33 put `verify` in it, so the verdict and the evidence paths were already there. This step made the `summary` text speak the verdict. It opens on a status line (`volley: satisfied after 1 round, 3 of 3 items pass.`), then one `format_item` line per item, as stderr ends, then the tally's reasons. The fail-reason switch now names `needs_person` → `not_passed`. The integration test runs a whole full run on the mock engine through `serve_protocol`. It checks that one of three tests was hidden and ran, and that no test file name and no test body reaches the `RunOutput`, in line with C4 (nothing-hidden-leaks).
+
+  **4.** Clashing slugs take more words before they take a number
+
+  Three criteria that open on the same five words (`running the tool writes src/...`) would otherwise have become `...-src`, `...-src-2` and `...-src-3`. A clash now adds a word at a time, up to ten, and falls back to `-2` only when the words run out. The first line keeps the short slug.

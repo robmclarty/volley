@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "bb49ce1c592ad6003f9baa0d39f0ed6bec51f0455b32081a973770dc1d3c89be"
+    "sha256": "c3b25074f60968476b672afa485a09a8a4c5611c7d00c6799a4b072307d0a01a"
   },
   "contract_paths": [],
   "decisions": [
@@ -790,7 +790,7 @@
         "text": "`pnpm exec vitest run test/unit/protocol.test.ts test/integration/protocol_cli.test.ts` passes; under `--verify always` each line of `task.criteria` becomes a caller item, `RunOutput.data` carries the verdict and its evidence, each new status maps to one of runciter's fail reasons, and without the flag the output is byte-for-byte today's"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-39",

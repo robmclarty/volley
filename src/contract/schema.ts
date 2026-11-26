@@ -190,6 +190,25 @@ export function items_from_lines(text: string, source: ContractItemSource): Cont
   return { ok: true, value: items };
 }
 
+/** A line that opens like any keyframes item, `- **D4 (`, whatever its
+ * kind: the mark of a keyframes-form file, such as a `keyframes context`
+ * slice, whose headings and other items are not plain lines. */
+const KEYFRAMES_OPENER = /^- \*\*[A-Z][0-9]+ \(/m;
+
+/**
+ * A caller's items from a file in either form it may come in, by what the
+ * file holds: keyframes form when any line opens like a keyframes item (a
+ * `keyframes context` slice, whose S and C items are kept with their ids and
+ * slugs and the rest passed over, as `parse_items` reads it), and plain lines
+ * otherwise (a plumbbob step's `proof:` lines, one scenario item each, as
+ * `items_from_lines` reads them). Either way an item's text is the caller's
+ * own; a file of either form that holds no item gives none, for the caller to
+ * refuse.
+ */
+export function parse_caller_items(text: string, source: ContractItemSource): ContractResult<ContractItem[]> {
+  return KEYFRAMES_OPENER.test(text) ? parse_items(text, source) : items_from_lines(text, source);
+}
+
 /**
  * A contract of `items`, in order, with no amendments yet. Refused when an
  * item fails the schema, when two share an id or a slug, or when there are

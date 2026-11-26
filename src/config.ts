@@ -593,14 +593,14 @@ function refuse_stray_verify_seat_flags(raw: VolleyConfig, full_run: boolean): v
 /** `--hidden-share` (`hidden_share`): the share of the accepted red-first
  * tests kept hidden, a number from 0 to 1, on the full run alone. Unset, it
  * is left absent, and the run hides a third (D19 (hidden-third)). */
-/** The caller's items (runciter's criteria, under `--verify always`), held
+/** The caller's items (`--items`, or runciter's criteria, under `--verify always`), held
  * to what a contract takes before any spend: refused off the full run, which
  * alone has a contract seat to hand them to, and refused by name when they
  * can't make a contract (more than the cap, or two with one id or slug). */
 function resolve_caller_items(value: ContractItem[] | undefined, full_run: boolean): ContractItem[] | undefined {
   if (value === undefined || value.length === 0) return undefined;
   if (!full_run) {
-    throw config_error('caller items (caller_items) apply only with --verify always, whose contract seat keeps them');
+    throw config_error('--items (caller_items) applies only with --verify always, whose contract seat keeps them');
   }
   const made = make_contract(value.map((item) => ({ ...item, source: 'caller' as const })));
   if (!made.ok) throw config_error(`the caller's items can't make a contract: ${made.reason}`);
@@ -1066,6 +1066,9 @@ export function resolve_config(
   // The full run's contract takes the criteria's place, so it may go
   // without them; given, the contract seat reads them with the goal.
   const full_run = !critique && resolve_verify(raw.verify);
+  // Items given off the full run are refused as such before the criteria
+  // they would stand in for are asked for.
+  const caller_items = resolve_caller_items(raw.caller_items, full_run);
   if (!verify && !full_run && (typeof raw.criteria !== 'string' || raw.criteria.length === 0)) {
     throw config_error('missing required option: --criteria');
   }
@@ -1298,7 +1301,6 @@ export function resolve_config(
     if (hidden_host_role(env) === 'builder') refuse_missing_handoff(env);
   }
   const hidden_share = resolve_hidden_share(raw.hidden_share, full_run);
-  const caller_items = resolve_caller_items(raw.caller_items, full_run);
   // A critique refused it above, with the builder's settings.
   // The holdout runs with volley's own environment, as the check does.
   const holdout = resolve_holdout(raw.holdout, {
