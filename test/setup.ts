@@ -14,6 +14,11 @@
  * run configs with is made there, not in `~/.config/volley`. A key that turns
  * up there during the file fails it, and is left in place, since one created
  * at the same moment by a real run would be the developer's.
+ *
+ * Under a full run's gate check the real root is out of reach (the run
+ * real-items-1 had volley as its own workspace on a Mac, and all 106 files
+ * failed here on `EPERM` before a test ran). A root this process can't list it
+ * can't write a run into either, so the guard reads it as empty.
  */
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -35,7 +40,14 @@ const real_key_before = existsSync(real_key);
 const real_root = default_state_root({}, homedir());
 
 function real_entries(): string[] {
-  return existsSync(real_root) ? readdirSync(real_root) : [];
+  if (!existsSync(real_root)) return [];
+  try {
+    return readdirSync(real_root);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'EPERM' || code === 'EACCES') return [];
+    throw err;
+  }
 }
 
 const before = new Set(real_entries());
