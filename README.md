@@ -2,9 +2,15 @@
 
 [![CI](https://github.com/robmclarty/volley/actions/workflows/ci.yml/badge.svg)](https://github.com/robmclarty/volley/actions/workflows/ci.yml)
 
-A Converging Loop:
-A CLI harness that runs a **builder/critic loop** until a task passes both a
-deterministic check pipeline and a natural-language acceptance review.
+A build step that turns a goal into code and an evidence-backed verdict. A
+builder, an agent with autonomy over your workspace, makes the change. Under
+`--verify always`, other seats, each fresh and unable to change the build, say
+what the goal requires, write tests that fail first, and run the product
+against each item, recording the command and what they saw. The harness, not a
+seat, tallies the verdict, so a "satisfied" names the evidence behind it.
+Without the flag, volley runs its original **builder/critic loop**: a builder,
+a deterministic check and a read-only critic, round after round, until both
+pass.
 
 volley is built on two substrates:
 
@@ -27,6 +33,10 @@ for broad use:
   and is only tested against those.
 - **A local builder runs a real shell.** Read [Local builder](#local-builder)
   before pointing one at anything you care about.
+- **The full run is unproven.** Whether `--verify always` ends right more
+  often than a plain retry at the same cost is still being measured, so the
+  builder/critic loop stays the default. Each real full run is recorded in the
+  [real-use ledger](#the-real-use-ledger), where you mark it right or wrong.
 - **No support commitment.** Issues and findings are welcome; open an issue
   before sending a large PR.
 
@@ -59,6 +69,16 @@ expected cost. Per-run totals land in the run's `summary.json` (see
 OpenRouter reports for each call, so the cap trips on one as on any other.
 
 ## How it works
+
+volley has two runs. The default is the builder/critic loop drawn below. The
+[full run](#the-full-run---verify-always), `--verify always`, has six parts: a
+contract of at most 12 items, tests written red first, the build, a read-only
+review, a verifier that runs the build against each item, and a verdict the
+harness tallies into one of four statuses. `volley verify` runs the contract
+and the verifier alone, once, on a build already made
+([Verify a fixed build](#verify-a-fixed-build)). Three callers reach the full
+run: [plumbbob](#run-volley-from-plumbbob), [runciter](#run-volley-from-runciter)
+and [Zed](#the-full-run-from-zed).
 
 ```
 prompt ──> builder (full agentic session in your workspace)
@@ -331,6 +351,23 @@ opt-in: `--verify never`, the default, is the run described above, and
   `passes_on_seed`. A constraint item's `pass` that holds on the seed is
   kept as a guard and named so. A run with no baseline commit can't check
   this, and every `pass` in it stands at `cannot_verify`.
+- **Review.** Before the verifier, each round runs a fresh read-only review
+  seat over a copy of the build. It reads the goal, the contract and the diff,
+  and names leads, each on a line the change added; the harness drops any
+  other. The verifier is handed the leads to reproduce. A lead it turns into a
+  failure the harness confirms blocks like any other. Every other lead goes to
+  the run's ledger (`lead_ledger.json`, and `ledger` in the summary) and never
+  sends work back, so a run whose only findings are ledger entries can end
+  satisfied. A round with no diff skips the review.
+- **Rounds.** Three from the seed unless `--max-iterations` says otherwise.
+  From the second verified round, the harness re-runs every recorded command
+  in clean copies before any model call: a `pass` that now fails opens its
+  item as a confirmed failure, and the verifier is handed only what is open
+  and the diff since the last verified round. Under `--worktree`, a run that
+  uses its rounds with the work not accepted, or sees the same failure two
+  rounds running, restarts once from the seed with the locked tests and a
+  fresh builder, for as many rounds again. Without a worktree nothing in your
+  workspace is reset or committed, and the run stops at the cap.
 - **When it stops.** On a green gate, passed hidden tests and a tally that
   isn't `failed`; or on the iteration cap, the cost cap, a gate edit refused
   by `--fail-on-gate-edit`, or a test conflict.
@@ -346,14 +383,21 @@ opt-in: `--verify never`, the default, is the run described above, and
   take, without `--worktree`). A gate edit and the cost cap end it as they end any run.
 - **The seats.** `--verify-provider`, `--verify-url` and `--verify-model`
   set the contract, tester and verifier seats, each defaulting to the
-  critic's value; `--contract-model`, `--tester-model` and `--verifier-model`
-  override one seat. `--tester-model` is read only here. A critic preset
+  critic's value; `--contract-model`, `--tester-model`, `--verifier-model`
+  and `--review-model` override one seat. `--tester-model` is read only here. A critic preset
   beside the flag is refused (exit 5), since no critic runs. Each seat's spend is in the
   summary: `contract_cost_usd`, `tester_cost_usd`, `verifier_cost_usd`.
 - **Resume.** A resumed full run keeps its contract, its tests and its
   refuted commands, so neither the contract seat nor the tester runs again.
-- **Where it runs.** On the host with a `claude_cli` builder only, for now
-  (see the hidden tests' confinement below).
+- **Where it runs.** On the host with a `claude_cli` builder; in volley's
+  container with a local or OpenRouter builder (below); and from Zed under
+  `volley acp`, where a person approves each command
+  ([The full run from Zed](#the-full-run-from-zed)).
+- **What it proves.** A verdict is only as good as its contract and the
+  commands the verifier ran, and both come from models. The contract can miss
+  what you meant, and an item at `cannot_verify` was never shown to hold.
+  Read the contract and the evidence files the summary names before you rely
+  on a `satisfied` for anything that matters.
 
 ### Hidden tests under `--verify always`
 
@@ -447,8 +491,8 @@ holdout, they gate the run.
   already inside a sandbox that forbids another, a kernel without Landlock,
   or a platform with neither. `--dry-run` names the check's confinement. A
   run without `--verify always` runs its check as it always has.
-- **Refused (exit 5).** A builder off `claude_cli` on the host, whose shell
-  nothing holds away from the state root; a host where the gate check can't
+- **Refused (exit 5).** A builder off `claude_cli` on the host outside
+  `volley acp`, whose shell nothing holds away from the state root; a host where the gate check can't
   be held away from it; a run whose state root is inside the workspace; and
   `--hidden-share` without `--verify always`.
 - **Limits.** Outside `volley contain` the hidden tests themselves run the
@@ -1405,6 +1449,27 @@ OPENROUTER_API_KEY=sk-or-v1-... volley \
 - **In the sandbox.** The container's allowlist reaches only the host gateway,
   so a contained OpenRouter seat needs `openrouter.ai` let through your
   `DOCKER-USER` rules. volley doesn't install that rule for you.
+
+## Run volley from plumbbob
+
+A [plumbbob](https://www.npmjs.com/package/plumbbob) build step already says
+what done means, in its `proof:` lines and in the slice of `keyframes.md` its
+seam touches. `--items <file>` hands those to the full run's contract as the
+caller's items, word for word, and the contract seat drafts only what they
+lack:
+
+```sh
+npx @robmclarty/keyframes context src/ledger.ts > items.md
+volley run --verify always --items items.md --prompt @step.md --worktree
+```
+
+A keyframes-form file keeps its S and C items with their ids and slugs and
+passes over everything else; any other file gives one scenario item per line,
+so the step's `proof:` lines can go in as they are. Each item comes back in
+`--json`'s `verify.items`, in your order, with its status, the command that
+showed it and what that showed ([Your items](#the-full-run---verify-always)).
+volley never commits or resets in your workspace, so the restart needs
+`--worktree`, and plumbbob's checkpoint stays the one commit on the step.
 
 ## Run volley from Zed
 

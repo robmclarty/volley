@@ -315,7 +315,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/cli.ts`, `src/config.ts`, `src/contract/schema.ts`, `src/contract/run.ts`, `README.md`, `test/integration/caller_items.test.ts`
     - proof: `pnpm exec vitest run test/integration/caller_items.test.ts test/unit/contract_schema.test.ts` passes; `--items <file>` takes a keyframes-form file (a `keyframes context` slice) or plain lines (a plumbbob step's `proof:` lines), each becomes an item with its text unchanged, the contract seat adds only what the goal still lacks, and `--json` returns a result per caller item in the caller's order
     - model: sonnet (a flag over an existing parser)
-40. [ ] feat(acp): the full run from Zed, the verdict as the turn's summary
+40. [x] feat(acp): the full run from Zed, the verdict as the turn's summary
     - seam: `src/acp.ts`, `src/acp_progress.ts`, `src/acp_tools.ts`, `src/config.ts`, `src/seatbelt.ts`, `src/landlock.ts`, `src/verifier/run.ts`, `README.md`, `test/integration/acp_turn.test.ts`
     - proof: `pnpm exec vitest run test/integration/acp_turn.test.ts test/integration/acp_cli.test.ts` passes; under `volley acp` with verify on, each new seat shows as its own round, a verifier command asks first as a builder's does, each approved builder, tester and verifier command runs with the state root out of reach per D59 (acp-full-run-held), the turn ends on the per-item verdict, and with verify off the turn is today's
     - model: opus (permissions under keyframes D11)

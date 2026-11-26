@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "f4a76b1dfe6cfec7ad1598847a45cdafd7a81d62f0e2b65c389cdf3e4576994d"
+    "sha256": "e2b7b5a1af689c5429e4f189c0e418f58af1c830911278ad3f0d3d2dc2fccbbe"
   },
   "contract_paths": [],
   "decisions": [
@@ -844,7 +844,7 @@
         "text": "`pnpm exec vitest run test/integration/acp_turn.test.ts test/integration/acp_cli.test.ts` passes; under `volley acp` with verify on, each new seat shows as its own round, a verifier command asks first as a builder's does, each approved builder, tester and verifier command runs with the state root out of reach per D59 (acp-full-run-held), the turn ends on the per-item verdict, and with verify off the turn is today's"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-41",

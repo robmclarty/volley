@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 40 — feat(acp): the full run from Zed, the verdict as the turn's summary
+**Current step:** 42 — docs(readme): v4 in the README and the CHANGELOG
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -51,7 +51,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 34. refactor(cli): retire `--tester` and `--critic-prefilter`
 - ☑ 38. feat(protocol): runciter criteria in as items, the verdict out
 - ☑ 39. feat(cli): `--items`, a caller's items from a file
-- ☐ 40. feat(acp): the full run from Zed, the verdict as the turn's summary
+- ☑ 40. feat(acp): the full run from Zed, the verdict as the turn's summary
 - ☑ 41. feat(ledger): the real-use ledger and `volley ledger mark`
 - ☐ 42. docs(readme): v4 in the README and the CHANGELOG
 - ☑ 46. feat(driver): stage 0 pairs held by a ruling
@@ -1853,3 +1853,55 @@ folder, so it rides the branch into the PR.)*
   Three criteria that open on the same five words (`running the tool writes src/...`) would otherwise have become `...-src`, `...-src-2` and `...-src-3`. A clash now adds a word at a time, up to ten, and falls back to `-2` only when the words run out. The first line keeps the short slug.
 
 - 2026-11-26 — step 39 checkpointed · ff5e1d820 — feat(cli): `--items`, a caller's items from a file (1 drift, 7m)
+- 2026-11-26 — step 40 checkpointed · db789c24d — feat(acp): the full run from Zed, the verdict as the turn's summary (1 drift, 1 plan edit, 545m)
+
+  **Summary**: Halted before writing code: `volley acp --verify always` has no configuration the current rules accept, so the step needs a new decision before it can be built. On the host the full run accepts only a `claude_cli` builder, since only Claude Code's sandbox holds its shell away from the hidden tests (steps 48 to 50, D55 (landlock-in-container), D57 (fallback-on-a-mac)). `volley acp` refuses a `claude_cli` builder, because its edits skip Zed's prompts (D11 (acp-asks)). In the container, acp's builder shell is fascicle's `run_command`, which never goes through the Landlock launcher, so it could read the state root. Step 39 landed; step 42 waits behind this one. Rob ruled at this pause: D59 (acp-full-run-held) is now in the plan as section 2 words it, and step 40's seam and proof are widened to match. Nothing is built yet.
+
+  1. The three rules close every door to a full run under acp
+  2. The lean: a person asks and a sandbox holds the state root, both
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/integration/acp_t…` · exit 0 · 5.3s
+  decisions    drift: D11 (acp-asks) meets D55 (landlock-in-container)
+  constraints  8 of 8 honored
+  plumb        seam 5 · reach 3 · out 5
+               - src/build_copy.ts
+               - src/orchestrator.ts
+               - src/verifier/run.ts
+               - src/verifier/tools.ts
+               - test/integration/red_first.test.ts
+  plan         edited during the step: intent.md +3 -2
+  diff         +391 -34 across 13 files
+               - README.md +29 -0
+               - src/acp.ts +57 -10
+               - src/acp_progress.ts +42 -4
+               - src/acp_tools.ts +47 -6
+               - src/build_copy.ts +10 -0
+               - src/cli.ts +5 -0
+               - src/config.ts +13 -4
+               - and 6 more
+  spent        9h 5m · 3 turns · 53s gate · green first run
+  ```
+
+  **Verdict**: ✗ Not standing (decisions drifted)
+
+  **Recommendation**: Type `/plumbbob:run` to build step 40 under D59 (acp-full-run-held), then step 42, to the range's stop. The rule is in the plan now, so the step can be built as the widened proof says, and `looks good` here would land an empty step.
+
+  **1.** The three rules close every door to a full run under acp
+
+  - Host, tool-loop builder: `refuse_unheld_hidden_tests` in `src/config.ts` refuses it ("on the host only a claude_cli builder's shell is" held).
+  - Host, `claude_cli` builder: `refuse_unservable` in `src/acp.ts` refuses it under D11 (acp-asks).
+  - Container, tool-loop builder: config would accept it after the Landlock probe, but under acp the builder's commands run through `workspace_tools(session).run_command` (`src/acp_tools.ts`), not `landlock_argv` (`src/builder/tools.ts:456`). The state root would be in reach, which breaks C4 (nothing-hidden-leaks). So the step can't just turn the flag on.
+
+  The verifier half has the same gap. The proof's "a verifier command asks first as a builder's does" needs a tool-loop verifier whose shell asks through `session.approve`. On `claude_cli` the verifier runs under Claude Code's sandbox and never asks Zed. Off `claude_cli`, `refuse_uncontained_verifier` refuses it unless it's contained or opted out.
+
+  **2.** The lean: a person asks and a sandbox holds the state root, both
+
+  Proposed as a new decision, D59 (acp-full-run-held). Under `volley acp --verify always`, each command the builder, tester or verifier runs is asked for through the session, as D11 (acp-asks) already asks for the builder's. Once approved, it runs under the confinement the full run's gate check already uses: the `sandbox-exec` profile denying the state root on macOS (`src/seatbelt.ts`, D56 (check-holds-no-hidden)) and the Landlock launcher on Linux. The wrap goes around `execute` only, so Zed's card shows the command as written. On the host, the person asking stands in for the container, as `uncontained_builder: 'ask'` already does for the builder. A host or kernel where neither sandbox holds is refused at startup with exit 5, as step 49's check is. The step's seam would grow by `src/config.ts`, `src/seatbelt.ts`, `src/landlock.ts` and `src/verifier/run.ts`.
+
+  The alternatives:
+  - **Refuse `--verify always` under acp for now.** Name the reason, and move step 40 to a later range behind that ruling. Smallest change, but Zed doesn't reach the full run in v4.
+  - **Let a `claude_cli` builder run under acp when verify is on.** That reverses D11 (acp-asks), since its edits never reach Zed's prompts.
