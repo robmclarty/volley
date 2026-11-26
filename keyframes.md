@@ -12,12 +12,17 @@ volley is a build step that turns a goal into code and an evidence-backed verdic
 agent with autonomy over a workspace, makes the change. Other seats, each fresh and unable to
 change the build, say what the goal requires, write tests that fail first, and run the product
 against each item, recording the command and what they saw. The harness, not a seat, tallies
-the verdict, so a "satisfied" is usable without a person reviewing the diff.
+the verdict, so a "satisfied" is usable without a person reviewing the diff. The verdict also
+names any reason a person might want to look, and the caller decides whether to stop for one.
 
 It's a personal harness, not yet meant for broad use, and whether the full run beats a plain
 retry is still being measured; the builder/critic loop stays available meanwhile. It stands on
 fascicle for the loop and checkride for the check. It's opinionated about role separation and
 evidence, and nothing else: planning stays inside the builder's own autonomy.
+
+The aim is to be as autonomous as is reasonable. A person's attention goes to goals, designs
+and the few changes that matter most, and volley fills the in-betweens. How much a person is
+in the mix is chosen per task: run on for volume, or stop where it matters for accuracy.
 
 ## Principles
 
@@ -33,6 +38,9 @@ evidence, and nothing else: planning stays inside the builder's own autonomy.
 - **P4 (no-model-preference)**: No seat is tied to a model: any seat runs on any provider volley
   supports.
   - because: a seat's model is chosen by the outcome it gets, not by preference.
+- **P5 (attention-is-scarce)**: volley gives a person a reason to look only when it is a fact
+  the harness saw or a lead with a file and line, from a small fixed set.
+  - because: a signal that fires on most runs is noise, and a person learns to ignore it.
 
 ## Map
 
@@ -207,6 +215,15 @@ evidence, and nothing else: planning stays inside the builder's own autonomy.
 - **D12 (v0-no-promises)**: While volley is v0.x, flags, the config shape and `--json` output
   change without notice.
   - because: it's a personal research harness, not a product.
+- **D13 (caller-sets-the-threshold)**: volley reports its attention reasons on every full run
+  and never stops a run or changes its status for one. The caller chooses, per task, whether
+  to stop for a reason or run on.
+  - because: some work wants volume and some wants accuracy, and only the caller knows which.
+- **D14 (lessons-to-the-project)**: A lesson from a run belongs to the project. volley keeps it
+  with the run and proposes it as an item, and a person files it. volley never writes a
+  project's `keyframes.md` or `AGENTS.md`.
+  - because: every seat starts fresh, so an unfiled lesson is re-learned, and a rule no person
+    approved is one seat steering the next.
 
 ## Taste
 
