@@ -13,7 +13,7 @@ agent with autonomy over a workspace, makes the change. Other seats, each fresh 
 change the build, say what the goal requires, write tests that fail first, and run the product
 against each item, recording the command and what they saw. The harness, not a seat, tallies
 the verdict, so a "satisfied" is usable without a person reviewing the diff. The verdict also
-names any reason a person might want to look, and the caller decides whether to stop for one.
+lists any reason a person might want to look, and the caller decides whether to stop for one.
 
 It's a personal harness, not yet meant for broad use, and whether the full run beats a plain
 retry is still being measured; the builder/critic loop stays available meanwhile. It stands on
@@ -21,8 +21,8 @@ fascicle for the loop and checkride for the check. It's opinionated about role s
 evidence, and nothing else: planning stays inside the builder's own autonomy.
 
 The aim is to be as autonomous as is reasonable. A person's attention goes to goals, designs
-and the few changes that matter most, and volley fills the in-betweens. How much a person is
-in the mix is chosen per task: run on for volume, or stop where it matters for accuracy.
+and the few changes that matter most, and volley fills in the rest. Each task sets how closely
+a person follows it: run on for volume, or stop where accuracy matters.
 
 ## Principles
 
@@ -38,9 +38,9 @@ in the mix is chosen per task: run on for volume, or stop where it matters for a
 - **P4 (no-model-preference)**: No seat is tied to a model: any seat runs on any provider volley
   supports.
   - because: a seat's model is chosen by the outcome it gets, not by preference.
-- **P5 (attention-is-scarce)**: volley gives a person a reason to look only when it is a fact
-  the harness saw or a lead with a file and line, from a small fixed set.
-  - because: a signal that fires on most runs is noise, and a person learns to ignore it.
+- **P5 (attention-is-scarce)**: volley asks a person to look only for a fact the harness saw
+  or a finding with a file and line, from a short fixed list.
+  - because: a signal that fires on most runs gets ignored.
 
 ## Map
 
@@ -215,15 +215,15 @@ in the mix is chosen per task: run on for volume, or stop where it matters for a
 - **D12 (v0-no-promises)**: While volley is v0.x, flags, the config shape and `--json` output
   change without notice.
   - because: it's a personal research harness, not a product.
-- **D13 (caller-sets-the-threshold)**: volley reports its attention reasons on every full run
-  and never stops a run or changes its status for one. The caller chooses, per task, whether
-  to stop for a reason or run on.
-  - because: some work wants volume and some wants accuracy, and only the caller knows which.
-- **D14 (lessons-to-the-project)**: A lesson from a run belongs to the project. volley keeps it
-  with the run and proposes it as an item, and a person files it. volley never writes a
-  project's `keyframes.md` or `AGENTS.md`.
-  - because: every seat starts fresh, so an unfiled lesson is re-learned, and a rule no person
-    approved is one seat steering the next.
+- **D13 (caller-sets-the-threshold)**: volley lists its reasons to look on every full run and
+  never stops a run or changes its status for one. The caller chooses per task whether to stop
+  or run on.
+  - because: only the caller knows whether the work wants volume or accuracy.
+- **D14 (lessons-to-the-project)**: A lesson from a run belongs to the project. volley proposes
+  it as an item and a person files it. volley never writes a project's `keyframes.md` or
+  `AGENTS.md`.
+  - because: an unfiled lesson is learned again, and a rule no person approved is one seat
+    steering the next.
 
 ## Taste
 
@@ -244,10 +244,6 @@ in the mix is chosen per task: run on for volume, or stop where it matters for a
 
 From `research/agent-native-upgrades.md`, none built yet:
 
-- **I1 (required-findings)**: Findings the builder must answer, split into required and optional,
-  with the loop stopping once nothing changes.
-- **I2 (checked-evidence)**: Critic verdicts backed by checked evidence, with the critic's tool
-  calls kept in the archive.
 - **I3 (instructions-are-gate)**: Count agent-instruction files, such as `AGENTS.md`, as gate
   files.
 - **I4 (loop-breaker)**: A loop breaker for local builders.

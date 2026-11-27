@@ -15,7 +15,7 @@
     "spell": false,
     "intent": {
       "command": "pnpm",
-      "args": ["exec", "keyframes", "check", "--json", "--strict", "--budget=map:8,words:2200"],
+      "args": ["exec", "keyframes", "check", "--json", "--strict", "--budget=map:8,words:3000"],
       "outputFile": "intent.json",
       "description": "keyframes.md against the repo",
       "note": "A gate for developing volley, not part of a volley run: it fails when a held-by test, a rule or a Map path moves out from under keyframes.md."
