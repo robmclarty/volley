@@ -189,8 +189,11 @@ describe('create_worktree', () => {
 
       const handle = create_worktree({ workspace, branch: worktree_branch('run1') });
 
+      // A real directory of links, one per entry of the install (D76
+      // (worktree-root-install-mirrored)).
       const linked = join(handle.path, 'node_modules');
-      expect(lstatSync(linked).isSymbolicLink()).toBe(true);
+      expect(lstatSync(linked).isSymbolicLink()).toBe(false);
+      expect(lstatSync(join(linked, '.bin')).isSymbolicLink()).toBe(true);
       expect(existsSync(join(linked, '.bin', 'tool'))).toBe(true);
     } finally {
       cleanup();
@@ -547,7 +550,7 @@ describe('linked_modules_env (pnpm 11 in a worktree)', () => {
     const { workspace, handle, cleanup } = linked_worktree();
     const elsewhere = temp_workspace();
     try {
-      rmSync(join(handle.path, 'node_modules'), { force: true });
+      rmSync(join(handle.path, 'node_modules'), { recursive: true, force: true });
       symlinkSync(elsewhere.workspace, join(handle.path, 'node_modules'), 'dir');
       expect(linked_modules_env(workspace, true)).toEqual({});
     } finally {

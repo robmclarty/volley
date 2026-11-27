@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 61 — fix(verify): the gate's own command runs in a seat's copy, and an item that names it takes the gate's result
+**Current step:** 62 — fix(worktree): the root install a directory of links, so a sandboxed builder's tools write inside the build root
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -69,7 +69,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 58. feat(cli): a caller's line kept as a constraint
 - ☑ 59. fix(verifier): pnpm through corepack in the verifier's sandbox
 - ☑ 60. fix(worktree): a workspace package's node_modules linked too
-- ☐ 61. fix(verify): the gate's own command runs in a seat's copy, and an item that names it takes the gate's result
+- ☑ 61. fix(verify): the gate's own command runs in a seat's copy, and an item that names it takes the gate's result
 - ☐ 62. fix(worktree): the root install a directory of links, so a sandboxed builder's tools write inside the build root
 
 ## Park list
@@ -114,6 +114,8 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] range 19 stop run stop19-storium: the verifier's 'pnpm check' in its copy still can't pass with pnpm itself working: pnpm's verify-deps-before-run tries 'pnpm install' (the verifier's env lacks the pnpm_config_verify_deps_before_run=false the gate and builder get with linked modules), vitest can't write the read-only linked node_modules/.vite-temp (EPERM), and attw's 'npm pack' fails, so an item naming the gate command ends cannot_verify though the gate was green
 - [x] range 19 stop run stop19-storium: a claude_cli builder's sandbox (D42) denies ~/.cache/node/corepack as the verifier's did before step 59, so the builder can't run the project's own 'pnpm check' and worked around it with direct binaries; give the builder's sandbox the corepack read and the config-paths-to-nothing env of step 59
 - [x] rerun stop19b-storium: with the fixes in, the verifier's 'pnpm check' passes 16 of 17 slots and C1 still ends cannot_verify, on 9 of storium's own tests the sandbox refuses by design (a hard-coded /tmp/qa-registry-test, and tsx's Unix socket in TMPDIR, which needs sandbox.network.allowUnixSockets that fascicle has no key for); an item naming the gate's own command could instead be tallied from the gate's green, which the harness ran itself; and the sandboxed builder still can't load vitest's config (node_modules/.vite-temp through the worktree's root link)
+- [ ] step 62: test/integration/contract_seat.test.ts ('gets read-only tools on a checkout of the baseline') is flaky: it asserts the escape read's refusal does not contain '42', and the refusal names the random temp path, which can hold '42'; it failed one full check and passed the next; assert on the file's own text instead
+- [ ] step 62: the worktree's root mirror links each entry of the workspace's install as it stands (D76), so a root-level link to a workspace package (node_modules/@ws/pkg -> ../../packages/pkg) still resolves to the workspace's copy and not the build's, as it did through the whole-directory link; a package's mirror re-points such links (D72), the root's does not
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -2080,3 +2082,5 @@ folder, so it rides the branch into the PR.)*
   **4.** Step 58: one shared reader changed, so runciter's mapping needed no edit
 
   `items_from_lines` reads a line that opens with `C:` as `C1`, `C2` and so on, with the rest of the line as its text, in the caller's order. A full run on the mock engine shows a `C:` item whose pass also exits 0 on the seed kept as a guard, and the run ends `satisfied` rather than `satisfied_unverified`.
+
+- 2026-11-27 — step 61 checkpointed · b6eb71157 — fix(verify): the gate's own command runs in a seat's copy, and an item that names it takes the gate's result (3m)

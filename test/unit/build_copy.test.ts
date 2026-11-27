@@ -151,6 +151,56 @@ describe('with_build_copy', () => {
     }
   });
 
+  it("makes it from the install too when the build root's is volley's mirror, a real directory of links, and leaves the mirror's scratch behind", async () => {
+    const at = places();
+    try {
+      const install = linked_install(at);
+      // As `create_worktree` makes it (D76 (worktree-root-install-mirrored)),
+      // with what a builder's tool then wrote beside the links.
+      rmSync(join(at.root, 'node_modules'));
+      mkdirSync(join(at.root, 'node_modules'));
+      for (const name of ['.bin', '.modules.yaml', '.pnpm', '@scope', 'dep']) {
+        symlinkSync(join(install, name), join(at.root, 'node_modules', name));
+      }
+      mkdirSync(join(at.root, 'node_modules', '.vite-temp'));
+      writeFileSync(join(at.root, 'node_modules', '.vite-temp', 'built.mjs'), 'built\n');
+      const outcome = await with_build_copy(
+        { build_root: at.root, linked_modules: install, keep_out: [], temp_root: at.temp },
+        async (copy) => {
+          const modules = join(copy.root, 'node_modules');
+          expect(is_link(modules)).toBe(false);
+          expect(readdirSync(modules).toSorted()).toEqual(['.bin', '.modules.yaml', '.pnpm', '@scope', 'dep']);
+          for (const name of readdirSync(modules)) {
+            expect(readlinkSync(join(modules, name))).toBe(join(install, name));
+          }
+          mkdirSync(join(modules, '.vite-temp'));
+          writeFileSync(join(modules, '.vite-temp', 'new.mjs'), 'new\n');
+          return copy.left_out;
+        },
+      );
+      expect(outcome).toEqual({ ok: true, value: [] });
+      expect(readdirSync(join(install, '.vite-temp'))).toEqual(['old.mjs']);
+      expect(readdirSync(join(at.root, 'node_modules', '.vite-temp'))).toEqual(['built.mjs']);
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it("copies a real top-level node_modules as the build's own when no install is linked", async () => {
+    const at = places();
+    try {
+      mkdirSync(join(at.root, 'node_modules', 'own'), { recursive: true });
+      writeFileSync(join(at.root, 'node_modules', 'own', 'index.js'), 'own\n');
+      const outcome = await with_build_copy(
+        { build_root: at.root, linked_modules: null, keep_out: [], temp_root: at.temp },
+        async (copy) => readFileSync(join(copy.root, 'node_modules', 'own', 'index.js'), 'utf8'),
+      );
+      expect(outcome).toEqual({ ok: true, value: 'own\n' });
+    } finally {
+      at.cleanup();
+    }
+  });
+
   it("keeps a top-level node_modules link out when it isn't volley's link to the install", async () => {
     const at = places();
     try {

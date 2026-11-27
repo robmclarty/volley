@@ -29,9 +29,7 @@ import {
   constants,
   cpSync,
   lstatSync,
-  mkdirSync,
   mkdtempSync,
-  readdirSync,
   readlinkSync,
   realpathSync,
   rmSync,
@@ -42,7 +40,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { spawn_capture } from './check/checkride.js';
 import type { CheckLaunch } from './check/checkride.js';
-import { MODULES_SCRATCH, path_inside } from './workspace.js';
+import { link_install_entries, path_inside } from './workspace.js';
 
 /** The prefix of a copy's private directory, unless the caller names its own. */
 const DEFAULT_PREFIX = 'volley-copy-';
@@ -97,7 +95,8 @@ function link_text(path: string): string {
  *
  * - The top-level `node_modules` volley linked in under `--worktree`
  *   (`linked_modules`, its real path) becomes a directory of links to the
- *   workspace's install (`carry_install`), which the code may need.
+ *   workspace's install (`link_install_entries`), less its scratch
+ *   entries, which the code may need.
  * - A link whose real target lies inside the build root comes along as a
  *   relative link to that target's copy, so what is read or written through
  *   it stays in the copy. A workspace package's link to another package
@@ -123,7 +122,7 @@ function carry_link(
     return left_out;
   }
   if (path === 'node_modules' && roots.linked_modules !== null && realpathSync(source) === roots.linked_modules) {
-    carry_install(roots.linked_modules, dest);
+    link_install_entries(roots.linked_modules, dest);
     return null;
   }
   const within = relative(roots.from, target);
@@ -139,27 +138,22 @@ function carry_link(
   return left_out;
 }
 
-/** Make the copy's top-level `node_modules` at `dest`: a real directory with
- * one link for each entry of the workspace's install, a scope directory and
- * pnpm's `.pnpm` store each linked whole. The scratch entries a tool writes
- * into (`MODULES_SCRATCH`) are left out, so vitest's
- * `node_modules/.vite-temp`, say, is made in the copy, where the seat may
- * write, and nothing is written through a link into the user's install. */
-function carry_install(install: string, dest: string): void {
-  mkdirSync(dest);
-  for (const name of readdirSync(install)) {
-    if (MODULES_SCRATCH.has(name)) continue;
-    symlinkSync(join(install, name), join(dest, name));
-  }
-}
-
 /** Copy the build root, git state and ignored files included, cloning each
  * file where the filesystem can, and leaving out what a copy can't hold: a
  * socket, a pipe, a device. Links are made after, by `carry_link`; the ones it
- * leaves out are returned. */
+ * leaves out are returned.
+ *
+ * Under `--worktree` the build root's top-level `node_modules` is volley's
+ * mirror of the workspace's install, a real directory of links (D76
+ * (worktree-root-install-mirrored)), and `linked_modules` names that install.
+ * The copy's is then made from the install as it is from a link, and not
+ * from the mirror: what a tool wrote beside the mirror's links (vitest's
+ * `.vite-temp`) stays behind. */
 function copy_build(from: string, to: string, linked_modules: string | null): LeftOut[] {
   const real_from = realpathSync.native(from);
   const links: Array<{ source: string; dest: string }> = [];
+  const mirror = linked_modules === null ? null : join(real_from, 'node_modules');
+  let mirrored: string | null = null;
   cpSync(real_from, to, {
     recursive: true,
     mode: constants.COPYFILE_FICLONE,
@@ -170,9 +164,14 @@ function copy_build(from: string, to: string, linked_modules: string | null): Le
         links.push({ source, dest });
         return false;
       }
+      if (source === mirror && entry.isDirectory()) {
+        mirrored = dest;
+        return false;
+      }
       return entry.isFile() || entry.isDirectory();
     },
   });
+  if (mirrored !== null && linked_modules !== null) link_install_entries(linked_modules, mirrored);
   const roots = { from: real_from, to, linked_modules };
   return links.flatMap(({ source, dest }) => carry_link(source, dest, roots) ?? []);
 }

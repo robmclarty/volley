@@ -12,6 +12,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -130,17 +131,34 @@ export function path_inside(root: string, path: string, platform: NodeJS.Platfor
  * one into the install. */
 export const MODULES_SCRATCH: ReadonlySet<string> = new Set(['.vite', '.vite-temp', '.cache']);
 
+/** Make `dest` a `node_modules` of links to the install at `install`: a real
+ * directory with one link for each of the install's entries, a scope
+ * directory and pnpm's `.pnpm` store each linked whole, and none for the
+ * scratch entries (`MODULES_SCRATCH`). vitest's `node_modules/.vite-temp`,
+ * say, is then made in `dest`, where the one running it may write, and
+ * nothing is written through a link into the user's install. A worktree's
+ * root `node_modules` is made this way (D76 (worktree-root-install-mirrored))
+ * and so is a throwaway copy's (D73 (gate-command-in-the-copy)). Throws what
+ * the filesystem throws. */
+export function link_install_entries(install: string, dest: string): void {
+  mkdirSync(dest);
+  for (const name of readdirSync(install)) {
+    if (MODULES_SCRATCH.has(name)) continue;
+    symlinkSync(join(install, name), join(dest, name));
+  }
+}
+
 /**
  * The `node_modules` under `root` that are an install and never the run's
  * work, as paths from it (D71 (worktree-links-workspace-modules)): the
  * root's and each workspace package's when it is a link, and each directory
  * volley itself mirrored into a worktree (`record_mirrors`). A `--worktree`
- * run links the workspace's root install into the worktree and mirrors each
- * package's as a directory of links, and neither may reach a commit, the
- * change report or the patch. `.gitignore`'s `node_modules/` covers the
- * mirrored directory but not the root's link, which git doesn't see as a
- * directory, and a repo with no ignore rule covers neither, so the rule asks
- * the disk and the record and not the ignore file.
+ * run mirrors the workspace's root install and each package's into the
+ * worktree as a directory of links (D76 (worktree-root-install-mirrored)),
+ * and none may reach a commit, the change report or the patch.
+ * `.gitignore`'s `node_modules/` covers a mirrored directory but not a link,
+ * which git doesn't see as a directory, and a repo with no ignore rule covers
+ * neither, so the rule asks the disk and the record and not the ignore file.
  *
  * Any other real `node_modules` directory is the repo's own business, in a
  * plain run and in a worktree alike: what a builder writes there is left to
@@ -188,8 +206,8 @@ function directory_identity(path: string): { dev: string; ino: string } | null {
 }
 
 /**
- * Record the package `node_modules` volley mirrored into the worktree at
- * `root`, each a path from it, replacing any earlier record. Only what is
+ * Record the `node_modules` volley mirrored into the worktree at `root`, the
+ * root's and each package's, each a path from it, replacing any earlier record. Only what is
  * recorded here counts as a mirror (`install_paths`), so a run without
  * `--worktree` has none. Returns false when the record can't be written, in
  * which case the mirrors are judged by the repo's ignore rules alone.
@@ -207,6 +225,17 @@ export function record_mirrors(root: string, paths: readonly string[]): boolean 
   } catch {
     return false;
   }
+}
+
+/** Whether the directory at `path`, from the worktree's root, is the one
+ * volley made there and recorded (`record_mirrors`), by its identity on disk:
+ * a directory a build made in its place is not. */
+export function is_recorded_mirror(root: string, path: string): boolean {
+  const identity = directory_identity(join(root, path));
+  if (identity === null) return false;
+  return recorded_mirrors(root).some(
+    (entry) => entry.path === path && entry.dev === identity.dev && entry.ino === identity.ino,
+  );
 }
 
 /** The record `record_mirrors` wrote for the worktree at `root`; empty when

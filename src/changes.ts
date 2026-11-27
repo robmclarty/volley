@@ -75,12 +75,14 @@ export const DEFAULT_GATE_PATTERNS: string[] = [
 
 /** Harness state, toolchain, and VCS internals: never the builder's work, even
  * when they sit in the build root and show up dirty. `.volley/` is the control
- * plane, `.check/` is the check's own artifacts, `node_modules/` rides in on the
- * worktree symlink. */
+ * plane, `.check/` is the check's own artifacts, `node_modules/` is the
+ * install, which under `--worktree` is volley's directory of links to the
+ * workspace's (D76 (worktree-root-install-mirrored)), tool scratch and all. */
 const EXCLUDED_PREFIXES = ['.volley/', '.volley.bak.', '.check/', '.git/', 'node_modules/'];
 
 /** Paths excluded exactly. The prefixes above match a directory's contents; a
- * worktree's `node_modules` is a symbolic link, which git reports as a file
+ * `node_modules` that is a symbolic link (a workspace's own, or a worktree's
+ * where no mirror could be recorded) is one git reports as a file
  * named `node_modules` that no prefix with a slash matches, and which
  * `.gitignore`'s `node_modules/` doesn't ignore either (a link isn't a
  * directory to git). It would read as `added node_modules` in the change

@@ -1362,31 +1362,37 @@ volley's own commits (`--git` checkpoints, the squash merge, and the salvage
 commit) use your git identity. Where git has none, as in the sandbox image,
 they fall back to `volley <volley@volley.invalid>` rather than fail.
 
-The worktree gets the workspace's `node_modules` as a symbolic link, so the
-check and the builder can run the project's tools without an install. In a
+The worktree gets the workspace's `node_modules` as a real directory with one
+link for each entry of the install, so the check and the builder can run the
+project's tools without an install. The scratch directories a tool writes
+into (`.vite`, `.vite-temp`, `.cache`) get no link: vitest, say, makes its
+`node_modules/.vite-temp` in the worktree, where a sandboxed builder may
+write, and nothing is written through a link into your install. In a
 workspace of packages (pnpm, npm or yarn), each package with an install of its
 own gets its `node_modules` mirrored at the same path too, a package being a
-directory with a tracked `package.json`. The mirror is a real directory: a
-link to another package of the workspace points at that package in the
-worktree, so the build is what resolves, every other link points at the
-workspace's install, and `.bin` is copied. One that can't be mirrored is
-named in a warning before the seed gate runs. The link and the mirrors are
+directory with a tracked `package.json`. A package's mirror is a real
+directory as well: a link to another package of the workspace points at that
+package in the worktree, so the build is what resolves, every other link
+points at the workspace's install, and `.bin` is copied. One that can't be
+mirrored is named in a warning before the seed gate runs. The mirrors are
 volley's, not the builder's work: they are left out of the change report,
 the archived patch, `--git` checkpoints and the salvage commit, which would
-otherwise record links to the workspace's absolute path, and teardown
+otherwise record links to the workspace's absolute path, whether the repo
+ignores `node_modules` or not; a restart makes them again; and teardown
 removes them and nothing they point at. The same holds outside `--worktree`
 for a package's `node_modules` that holds no tracked file: it is an install,
 and no checkpoint commits it. Under pnpm 11 the
-link has a second cost. pnpm records the project's root in
+mirror has a second cost. pnpm records the project's root in
 `node_modules/.pnpm-workspace-state-v1.json`, so in the worktree `pnpm exec`
 judges the install out of date and tries to reinstall, which wants to remove
-the link and aborts without a terminal, so a check that runs through `pnpm exec`
+the directory and aborts without a terminal, so a check that runs through `pnpm exec`
 (checkride's does) fails before it starts. When the build root's `node_modules` is
-a link to the workspace's, volley sets `pnpm_config_verify_deps_before_run=false`
+volley's mirror of the workspace's, volley sets `pnpm_config_verify_deps_before_run=false`
 for the check and for the builder's shell, including a `claude_cli` builder's
 session, so `pnpm exec` runs against the install as it stands. Nothing is set
-without `--worktree`, or when the worktree has no link to the workspace's
-install (none to link, or an install of its own). It sets this one variable
+without `--worktree`, or when the worktree has no mirror of the workspace's
+install (none to mirror, an install of its own, or a directory a build made
+in the mirror's place). It sets this one variable
 only: a check that runs `pnpm install` itself still sees the worktree as another
 project. The critic is not given it.
 
@@ -1942,9 +1948,9 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   against the run's baseline commit as a unified diff, untracked files
   included, taken after the iteration's critic and so holding every build so
   far, not just that round's. It leaves out what the change report leaves out
-  (volley's own state, `.check/`, a top-level `node_modules` that is a
-  link, as `--worktree` makes one, and a package's `node_modules` that holds
-  no tracked file, as `--worktree` mirrors one; this holds in any run, so a
+  (volley's own state, `.check/`, a top-level `node_modules`, a link or the
+  directory of links `--worktree` makes, and a package's `node_modules` that
+  holds no tracked file, as `--worktree` mirrors one; this holds in any run, so a
   non-worktree workspace whose `node_modules` is itself a link leaves it out
   too). A patch is capped at 512 KB: past that it is cut at a line,
   its last line says it was truncated and at what size, and the iteration's

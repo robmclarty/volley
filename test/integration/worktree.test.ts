@@ -18,7 +18,15 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Tool } from 'fascicle';
 import { run_volley } from '../../src/orchestrator.js';
 import { create_renderer } from '../../src/render/renderer.js';
-import { create_worktree, reset_worktree, teardown_worktree, worktree_branch, worktree_path } from '../../src/worktree.js';
+import {
+  create_worktree,
+  linked_modules,
+  linked_modules_env,
+  reset_worktree,
+  teardown_worktree,
+  worktree_branch,
+  worktree_path,
+} from '../../src/worktree.js';
 import { git_checkpoint } from '../../src/workspace.js';
 import { collect_changes, collect_patch } from '../../src/changes.js';
 import { with_seed_checkout } from '../../src/contract/run.js';
@@ -646,8 +654,9 @@ describe("a workspace package's node_modules under --worktree (D71 (worktree-lin
       expect(readFileSync(join(handle.path, 'examples/a/node_modules/root/index.js'), 'utf8')).toBe('built\n');
 
       expect(existsSync(join(handle.path, 'examples/b/node_modules'))).toBe(false);
-      // The root is linked as it always was.
-      expect(is_link(join(handle.path, 'node_modules'))).toBe(true);
+      // The root's is a mirror too, one link per entry.
+      expect(is_real_dir(join(handle.path, 'node_modules'))).toBe(true);
+      expect(is_link(join(handle.path, 'node_modules/root-dep'))).toBe(true);
       expect(said).toContain('worktree: mirrored node_modules for 2 workspace package(s): examples/a, packages/core');
       expect(warned).toEqual([]);
 
@@ -694,7 +703,7 @@ describe("a workspace package's node_modules under --worktree (D71 (worktree-lin
         writeFileSync(join(mirror, 'root/index.js'), 'fake\n');
         writeFileSync(join(mirror, '.bin/dep'), '#!/bin/sh\nexit 0\n');
         rmSync(join(handle.path, 'packages/core/node_modules'), { recursive: true });
-        rmSync(join(handle.path, 'node_modules'));
+        rmSync(join(handle.path, 'node_modules'), { recursive: true });
 
         reset_worktree({ workspace: made.workspace, branch: handle.branch, seed });
 
@@ -709,7 +718,8 @@ describe("a workspace package's node_modules under --worktree (D71 (worktree-lin
           expect(readdirSync(join(again, '@ws'))).toEqual(['shared']);
           expect(readFileSync(join(again, 'dep/index.js'), 'utf8')).toBe('store\n');
         }
-        expect(is_link(join(handle.path, 'node_modules'))).toBe(true);
+        expect(is_real_dir(join(handle.path, 'node_modules'))).toBe(true);
+        expect(readFileSync(join(handle.path, 'node_modules/root-dep/index.js'), 'utf8')).toBe('root\n');
         // The mirrors made again are the ones left out of a commit.
         writeFileSync(join(handle.path, 'built.txt'), 'built\n');
         git_checkpoint(handle.path, 'volley: checkpoint');
@@ -796,8 +806,11 @@ describe("a workspace package's node_modules under --worktree (D71 (worktree-lin
       writeFileSync(join(handle.path, 'index.js'), 'built\n');
       for (const root of [handle.path, made.workspace]) {
         const checked = await with_seed_checkout({ workspace: made.workspace, baseline: seed }, async (seed_root) => {
-          const install = link_seed_modules(root, seed_root);
+          const install = link_seed_modules(root, seed_root, linked_modules(made.workspace, root === handle.path));
           expect(install).toBe(realpathSync(join(made.workspace, 'node_modules')));
+          // One link to the workspace's install, and never to the worktree's
+          // mirror, which a build can write into.
+          expect(realpathSync(join(seed_root, 'node_modules'))).toBe(install);
           const mirror = join(seed_root, 'examples/a/node_modules');
           expect(is_real_dir(mirror)).toBe(true);
           expect(readdirSync(mirror).toSorted()).toEqual(['.bin', '@types', '@ws', 'dep', 'own', 'root']);
@@ -912,12 +925,12 @@ describe("a workspace package's node_modules under --worktree (D71 (worktree-lin
     }
   });
 
-  it('links a workspace with only a root node_modules as today, and nothing else', () => {
+  it('links a workspace with only a root node_modules, and nothing else', () => {
     const made = monorepo({ with: [], without: ['examples/b'] });
     try {
       const said: string[] = [];
       const handle = create_worktree({ workspace: made.workspace, branch: 'volley/root-only', log: (m) => void said.push(m) });
-      expect(is_link(join(handle.path, 'node_modules'))).toBe(true);
+      expect(is_real_dir(join(handle.path, 'node_modules'))).toBe(true);
       expect(existsSync(join(handle.path, 'examples/b/node_modules'))).toBe(false);
       expect(said.filter((line) => /^worktree: (linked|mirrored)/.test(line))).toEqual([
         expect.stringMatching(/^worktree: linked node_modules from /),
@@ -925,6 +938,169 @@ describe("a workspace package's node_modules under --worktree (D71 (worktree-lin
       teardown_worktree({ workspace: made.workspace, branch: handle.branch });
     } finally {
       made.cleanup();
+    }
+  });
+});
+
+describe("the root install under --worktree (D76 (worktree-root-install-mirrored))", () => {
+  /** A workspace with a root install: a package, a scope, a store, a `.bin`
+   * and the three scratch directories a tool writes into; `ignore` says how
+   * the repo ignores it, if it does. */
+  function installed(ignore: string | null) {
+    const made = temp_git_workspace();
+    const ws = made.workspace;
+    const put = (path: string, text: string): void => {
+      mkdirSync(dirname(join(ws, path)), { recursive: true });
+      writeFileSync(join(ws, path), text);
+    };
+    if (ignore !== null) put('.gitignore', ignore);
+    put('index.js', 'workspace\n');
+    put('node_modules/dep/index.js', 'module.exports = 42;\n');
+    put('node_modules/@scope/pkg/index.js', 'scoped\n');
+    put('node_modules/.pnpm/dep@1.0.0/node_modules/dep/index.js', 'store\n');
+    put('node_modules/.bin/tool', '#!/bin/sh\necho tool\n');
+    chmodSync(join(ws, 'node_modules/.bin/tool'), 0o755);
+    put('node_modules/.modules.yaml', 'layoutVersion: 5\n');
+    for (const scratch of ['.vite', '.vite-temp', '.cache']) put(`node_modules/${scratch}/old.mjs`, 'old\n');
+    spawnSync('git', ['add', '-A', '--', '.', ':(exclude)node_modules'], { cwd: ws });
+    spawnSync('git', ['commit', '-q', '-m', 'seed'], { cwd: ws });
+    return made;
+  }
+
+  /** Every file under the workspace's install, with its text. */
+  function install_files(workspace: string): Record<string, string> {
+    const listed = readdirSync(join(workspace, 'node_modules'), { recursive: true, encoding: 'utf8' });
+    const files: Record<string, string> = {};
+    for (const path of listed.toSorted()) {
+      const at = join(workspace, 'node_modules', path);
+      if (lstatSync(at).isFile()) files[path] = readFileSync(at, 'utf8');
+    }
+    return files;
+  }
+
+  function committed_on(repo: string, branch: string): string {
+    return spawnSync('git', ['ls-tree', '-r', '--name-only', branch], { cwd: repo, encoding: 'utf8' }).stdout;
+  }
+
+  const LINKS = ['.bin', '.modules.yaml', '.pnpm', '@scope', 'dep'];
+
+  it("makes the root node_modules a real directory with one link per entry of the install, and none of its scratch", () => {
+    const made = installed('node_modules/\n');
+    try {
+      const handle = create_worktree({ workspace: made.workspace, branch: 'volley/root-mirror' });
+      const modules = join(handle.path, 'node_modules');
+      const install = join(made.workspace, 'node_modules');
+      expect(lstatSync(modules).isSymbolicLink()).toBe(false);
+      expect(lstatSync(modules).isDirectory()).toBe(true);
+      expect(readdirSync(modules).toSorted()).toEqual(LINKS);
+      for (const name of LINKS) expect(readlinkSync(join(modules, name))).toBe(join(install, name));
+
+      // The toolchain still runs at the build root, and the gate, the
+      // builder's shell and the seats are still told the install is linked.
+      const ran = spawnSync('sh', ['-c', `node -e "console.log(require('dep'))" && node_modules/.bin/tool`], {
+        cwd: handle.path,
+        encoding: 'utf8',
+      });
+      expect(ran.stdout).toBe('42\ntool\n');
+      expect(linked_modules(made.workspace, true)).toBe(realpathSync(install));
+      expect(linked_modules_env(made.workspace, true)).toEqual({ pnpm_config_verify_deps_before_run: 'false' });
+      teardown_worktree({ workspace: made.workspace, branch: handle.branch });
+    } finally {
+      made.cleanup();
+    }
+  });
+
+  it("lands a tool's scratch write in the worktree and never in the workspace's install, and teardown removes nothing there", () => {
+    const made = installed('node_modules/\n');
+    try {
+      const before = install_files(made.workspace);
+      const handle = create_worktree({ workspace: made.workspace, branch: 'volley/root-scratch' });
+      const modules = join(handle.path, 'node_modules');
+      // As vitest does to load its config.
+      mkdirSync(join(modules, '.vite-temp'));
+      writeFileSync(join(modules, '.vite-temp/vitest.config.ts.timestamp.mjs'), 'config\n');
+      writeFileSync(join(modules, 'marker'), 'worktree\n');
+      expect(install_files(made.workspace)).toEqual(before);
+      expect(readFileSync(join(modules, '.vite-temp/vitest.config.ts.timestamp.mjs'), 'utf8')).toBe('config\n');
+
+      teardown_worktree({ workspace: made.workspace, branch: handle.branch });
+      expect(existsSync(handle.path)).toBe(false);
+      expect(install_files(made.workspace)).toEqual(before);
+    } finally {
+      made.cleanup();
+    }
+  });
+
+  it("tells a directory a build made in the mirror's place from the mirror", () => {
+    const made = installed('node_modules/\n');
+    try {
+      const handle = create_worktree({ workspace: made.workspace, branch: 'volley/root-replaced' });
+      rmSync(join(handle.path, 'node_modules'), { recursive: true });
+      mkdirSync(join(handle.path, 'node_modules'));
+      expect(linked_modules(made.workspace, true)).toBeNull();
+      expect(linked_modules_env(made.workspace, true)).toEqual({});
+      teardown_worktree({ workspace: made.workspace, branch: handle.branch });
+    } finally {
+      made.cleanup();
+    }
+  });
+
+  it('makes the mirror again on a reset to the seed, without what the build wrote into it', () => {
+    const made = installed('node_modules/\n');
+    try {
+      const before = install_files(made.workspace);
+      const handle = create_worktree({ workspace: made.workspace, branch: 'volley/root-reset' });
+      const seed = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: handle.path, encoding: 'utf8' }).stdout.trim();
+      const modules = join(handle.path, 'node_modules');
+      mkdirSync(join(modules, '.vite-temp'));
+      writeFileSync(join(modules, '.vite-temp/left.mjs'), 'left\n');
+      rmSync(join(modules, 'dep'));
+      mkdirSync(join(modules, 'dep'));
+      writeFileSync(join(modules, 'dep/index.js'), 'module.exports = 0;\n');
+
+      reset_worktree({ workspace: made.workspace, branch: handle.branch, seed });
+
+      expect(lstatSync(modules).isDirectory()).toBe(true);
+      expect(readdirSync(modules).toSorted()).toEqual(LINKS);
+      expect(readFileSync(join(modules, 'dep/index.js'), 'utf8')).toBe('module.exports = 42;\n');
+      expect(linked_modules(made.workspace, true)).toBe(realpathSync(join(made.workspace, 'node_modules')));
+      expect(install_files(made.workspace)).toEqual(before);
+      teardown_worktree({ workspace: made.workspace, branch: handle.branch });
+    } finally {
+      made.cleanup();
+    }
+  });
+
+  it('keeps the mirror out of the change report, the patch, a --git checkpoint and a salvage, with an ignore rule and with none', () => {
+    for (const ignore of ['node_modules/\n', 'node_modules\n', null]) {
+      const made = installed(ignore);
+      try {
+        const handle = create_worktree({ workspace: made.workspace, branch: 'volley/root-commits' });
+        const seed = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: handle.path, encoding: 'utf8' }).stdout.trim();
+        writeFileSync(join(handle.path, 'built.txt'), 'built\n');
+        mkdirSync(join(handle.path, 'node_modules/.vite-temp'));
+        writeFileSync(join(handle.path, 'node_modules/.vite-temp/scratch.mjs'), 'scratch\n');
+
+        const options = { root: handle.path, baseline: seed, gate_patterns: [] };
+        expect(collect_changes(options)?.files.map((file) => file.path)).toEqual(['built.txt']);
+        const patch = collect_patch(options)?.text.toString() ?? '';
+        expect(patch).toContain('built.txt');
+        expect(patch).not.toContain('node_modules');
+
+        git_checkpoint(handle.path, 'volley: checkpoint');
+        expect(committed_on(made.workspace, handle.branch)).toContain('built.txt');
+        expect(committed_on(made.workspace, handle.branch)).not.toContain('node_modules');
+
+        writeFileSync(join(handle.path, 'more.txt'), 'more\n');
+        const outcome = teardown_worktree({ workspace: made.workspace, branch: handle.branch, salvage: true });
+        expect(outcome).toEqual({ salvaged_branch: handle.branch, kept_path: null });
+        expect(committed_on(made.workspace, handle.branch)).toContain('more.txt');
+        expect(committed_on(made.workspace, handle.branch)).not.toContain('node_modules');
+        expect(existsSync(handle.path)).toBe(false);
+        expect(existsSync(join(made.workspace, 'node_modules/dep/index.js'))).toBe(true);
+      } finally {
+        made.cleanup();
+      }
     }
   });
 });

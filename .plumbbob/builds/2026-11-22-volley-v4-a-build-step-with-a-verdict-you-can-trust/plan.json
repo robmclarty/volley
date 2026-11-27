@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "aeb32d93679f6b4d3046d62e9b5b96808dd496fb151d88e11cf62dd6cb5ecfe7"
+    "sha256": "58652ecb63fb7db17e39aec6bebd6e979ad0ff030bfd8d17ed88e30bb4b5602a"
   },
   "contract_paths": [],
   "decisions": [
@@ -1369,7 +1369,7 @@
       "context": [
         "built at range 19's stop on 2026-11-26, at Rob's word, by a workflow of six agents with an adversarial review, then proven on three live storium runs; the work is in the tree and lands as one commit, its files overlapping"
       ],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-62",

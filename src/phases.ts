@@ -939,27 +939,31 @@ async function with_seed<T>(deps: PhaseDeps, root: string, body: (seed: SeedOpti
   if (deps.baseline === null) return body({ refused: 'has no commit to check out, since the build root is not a git repository' });
   const checked_out = await with_seed_checkout(
     { workspace: config.workspace, baseline: deps.baseline, keep_out: [run_state_dir(config)] },
-    async (seed_root) => body({ root: seed_root, linked_modules: link_seed_modules(root, seed_root) }),
+    async (seed_root) =>
+      body({
+        root: seed_root,
+        linked_modules: link_seed_modules(root, seed_root, linked_modules(config.workspace, config.worktree)),
+      }),
   );
   return checked_out.ok ? checked_out.value : body({ refused: `checkout was refused: ${checked_out.reason}` });
 }
 
-/** Link the build root's `node_modules`, by its real path, into the seed's
- * checkout, and return that path for the copy to keep the link; null when
- * the build root has none. Each workspace package's own `node_modules` is
- * mirrored in beside it, as a worktree's is (`mirror_package_modules`): the
- * checkout holds tracked files only, and a command that reads a package's
- * install (a workspace's example typecheck) would otherwise exit non-zero on
- * the seed whatever the build did, and count as needing the build. A package
- * the seed doesn't hold gets none. */
-export function link_seed_modules(root: string, seed_root: string): string | null {
+/** Link the build root's install into the seed's checkout, and return its
+ * path for the copy to keep the link; null when the build root has none. The
+ * install is `linked`, the workspace's, when the build root's `node_modules`
+ * is volley's mirror of it under `--worktree` (`linked_modules`): the mirror
+ * is a directory in the build root, which a build can write into, and the
+ * seed holds nothing a build wrote. Otherwise it is the build root's own
+ * `node_modules`, by its real path. Each workspace package's own
+ * `node_modules` is mirrored in beside it, as a worktree's is
+ * (`mirror_package_modules`): the checkout holds tracked files only, and a
+ * command that reads a package's install (a workspace's example typecheck)
+ * would otherwise exit non-zero on the seed whatever the build did, and count
+ * as needing the build. A package the seed doesn't hold gets none. */
+export function link_seed_modules(root: string, seed_root: string, linked: string | null = null): string | null {
   let real: string;
   try {
-    real = realpathSync(join(root, 'node_modules'));
-  } catch {
-    return null;
-  }
-  try {
+    real = linked ?? realpathSync(join(root, 'node_modules'));
     symlinkSync(real, join(seed_root, 'node_modules'), 'dir');
   } catch {
     return null;
