@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "58652ecb63fb7db17e39aec6bebd6e979ad0ff030bfd8d17ed88e30bb4b5602a"
+    "sha256": "efc92ea413c1d5f7330c5f1d2acaf26667bb7ca4390987e68d57836b444d0f77"
   },
   "contract_paths": [],
   "decisions": [
@@ -1397,7 +1397,7 @@
         "text": "`pnpm exec vitest run test/integration/worktree.test.ts test/unit/worktree.test.ts test/unit/build_copy.test.ts test/unit/changes.test.ts` passes; under `--worktree` the worktree's root `node_modules` is a real directory with one link per entry of the workspace's install and none of `.vite`, `.vite-temp` or `.cache`, a write to `node_modules/.vite-temp` lands in the worktree and not in the workspace, the gate, the builder's shell and the seats still get the pnpm setting and the install's read path, a copy and the seed checkout are made from it as from a link, a restart makes it again, teardown removes nothing in the workspace, and volley's commits, the change report and the patch leave it out with an ignore rule and with none; the rule is D76 (worktree-root-install-mirrored)"
       },
       "context": [],
-      "landed": false
+      "landed": true
     }
   ]
 }

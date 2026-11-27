@@ -1681,10 +1681,28 @@ harness. The prompt is the task, and its contract takes the criteria's place.
   **Contract**, **Tests**, **Review** or **Verifier**, beside the **Round N**
   lines. The turn ends on how the run ended, then one line per item: its
   status, the command that showed it and what that showed.
-- **Limits.** The tester holds no shell, so nothing of its own asks. The
-  harness runs its tests to check them against the seed, then runs the hidden
-  ones after a green gate, and none of those runs asks, as on the CLI.
-  Without `--verify always` a turn is the one described above.
+- **The tester's tests ask too.** The tester holds no shell, so the harness
+  runs what it writes, and each of those runs is held as a builder's command
+  is. Each test's command asks before it runs on the seed, on a prompt showing
+  the command, and a rejected one is recorded as a test that can't run, so
+  its item goes untested. After a green gate each hidden test asks on a
+  prompt that names its item's id and nothing else: no command, path or file.
+  A rejected hidden test counts as failed, since it never ran. Nothing shown
+  on a prompt goes to a seat.
+- **Where a hidden test runs.** Here its copy of the build is made beside the
+  state root, in `<state root>-hidden-runs/`, and removed when the test ends.
+  The hidden test starts with the state root out of reach and its own copy in
+  reach. Every other command the run starts (the builder's, the verifier's,
+  the check and the seed check) is denied that directory as well as the state
+  root. `volley acp` makes the directory at startup and tries it from both
+  sides, and refuses with exit 5 where it can't be held. A folder opened
+  inside it, or holding it, fails the prompt before any model call.
+- **Limits.** A hidden test still runs the builder's code, and the sandbox
+  keeps it out of the state root alone: code written to copy the test's files
+  from its working directory to a place the next builder reads would carry
+  them over, as on the CLI. The harness's own re-runs of a verifier's commands
+  (the reproduction check) neither ask nor start confined. Without
+  `--verify always` a turn is the one described above.
 
 ### Where its state goes
 

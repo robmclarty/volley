@@ -41,6 +41,7 @@ import {
   run_hidden,
   split_hidden,
 } from './hidden_tests.js';
+import type { HiddenRunOptions } from './hidden_tests.js';
 import { archive_holdout_log, score_build } from './holdout.js';
 import {
   archive_contract,
@@ -68,6 +69,7 @@ import { write_run_summary } from './summary.js';
 import { run_red_first_tester, tester_model } from './tester/run.js';
 import type { RedFirstDeps } from './tester/run.js';
 import { check_on_seed, place_tests } from './tester/seed_check.js';
+import type { SeedCheckOptions } from './tester/seed_check.js';
 import { landlock_exec_argv, landlock_launcher } from './landlock.js';
 import { asked_share, hidden_tests_on_host, host_held_share, request_hidden, request_tests } from './hidden_host.js';
 import type { TestsReply } from './hidden_host.js';
@@ -180,6 +182,14 @@ export type CheckGate = {
    * before a gated tool runs. Anything short of an allow keeps the check from
    * running, and it's recorded as failed. */
   on_approval?: ToolApprovalHandler;
+  /** Under `volley acp --verify always`, the root a hidden test's copies are
+   * made in, beside the state root (D61 (hidden-copies-own-root)). Set, it
+   * holds the tester's tests as the builder's commands are held (D60
+   * (acp-tester-held)): each seed-check command and each hidden test asks
+   * through `on_approval` and starts confined, and the gate check is denied
+   * this root beside the state root. Left out, both start as they always
+   * have. */
+  hidden_root?: string;
 };
 
 /** What every step body closes over, fixed for the whole run. */
@@ -255,24 +265,43 @@ function check_env(deps: PhaseDeps): Record<string, string> {
  * already refused a host where neither holds. A run without the flag starts
  * its check as it always has (C2 (baseline-holds)), and so does one with no
  * state root of its own, which resolving the config refuses under the flag.
+ *
+ * `beside` names what else is out of reach: under `volley acp` the root of
+ * the hidden tests' copies, for every command but a hidden test's own (D61
+ * (hidden-copies-own-root)).
  */
 export function check_confinement(
   config: Pick<ResolvedConfig, 'verify' | 'state_dir'>,
   env: Readonly<Record<string, string | undefined>> = process.env,
   platform: NodeJS.Platform = process.platform,
+  beside: readonly string[] = [],
 ): CheckLaunch | undefined {
   if (config.verify !== 'always' || config.state_dir === null) return undefined;
   // Under the host half no hidden test is in the container to hold the
   // check away from (D57 (fallback-on-a-mac)), and Docker Desktop's share
   // would refuse the workspace under Landlock.
   if (hidden_tests_on_host(env)) return undefined;
-  const deny = [config.state_dir];
+  const deny = [config.state_dir, ...beside];
   if (detect_containment(env) || platform === 'linux') {
     const launcher = landlock_launcher();
     return (file, args) => landlock_exec_argv(launcher, deny, file, args);
   }
   if (platform === 'darwin') return (file, args) => seatbelt_argv(deny, file, args);
   throw config_error(unconfined_check_reason(platform));
+}
+
+/** What a full run's commands are denied beside the state root: under
+ * `volley acp`, the root of the hidden tests' copies. */
+function denied_beside(deps: PhaseDeps): string[] {
+  const root = deps.check?.hidden_root;
+  return root === undefined ? [] : [root];
+}
+
+/** How every command but a hidden test's own starts under a full run: the
+ * gate check's confinement, with the hidden copies' root out of reach too
+ * where the caller named one. */
+function command_confinement(deps: PhaseDeps): CheckLaunch | undefined {
+  return check_confinement(deps.config, process.env, process.platform, denied_beside(deps));
 }
 
 /** Run the configured check, checkride or a command, with `check_env`, and
@@ -282,7 +311,7 @@ async function execute_check(deps: PhaseDeps, abort: AbortSignal): Promise<Check
   // The check gates the tree the builder actually wrote: the worktree
   // under `--worktree`, else the workspace.
   const root = build_root(config.workspace, config.worktree);
-  const confine = check_confinement(config);
+  const confine = command_confinement(deps);
   const options = { abort, env: check_env(deps), ...(confine !== undefined ? { confine } : {}) };
   return config.check_resolved === 'checkride'
     ? run_checkride({ ...options, workspace: root })
@@ -300,17 +329,64 @@ async function check_allowed(
   command: string,
   abort: AbortSignal,
 ): Promise<boolean> {
+  return ask_first(deps, { title: command, input: { command }, id: CHECK_CALL.id }, abort);
+}
+
+/** Ask the caller's approval, when it set one, before the harness runs
+ * something of its own: `title` heads the prompt and `input` is all it
+ * shows. Yes with no approval set. A stop while it asks ends the run as a
+ * stop, not a rejection. */
+async function ask_first(
+  deps: PhaseDeps,
+  call: { title: string; input: Record<string, unknown>; id: string },
+  abort: AbortSignal,
+): Promise<boolean> {
   const approve = deps.check?.on_approval;
   if (approve === undefined) return true;
   const allowed = await approve({
-    tool_name: command,
-    input: { command },
-    tool_call_id: CHECK_CALL.id,
+    tool_name: call.title,
+    input: call.input,
+    tool_call_id: call.id,
     step_index: 0,
     abort,
   });
   if (abort.aborted) throw new aborted_error('check aborted');
   return allowed;
+}
+
+/** How the seed check holds the tester's tests under `volley acp` (D60
+ * (acp-tester-held)): each command asks first, as the gate check asks, on a
+ * prompt showing the command, and starts with the state root and the hidden
+ * copies' root out of reach. Nothing off acp, where the caller named no
+ * hidden root. */
+function held_seed_check(deps: PhaseDeps, abort: AbortSignal): Pick<SeedCheckOptions, 'allow' | 'confine'> {
+  if (deps.check?.hidden_root === undefined) return {};
+  const confine = command_confinement(deps);
+  return {
+    allow: (test) =>
+      ask_first(deps, { title: test.command, input: { command: test.command }, id: `seed_check:${test.item}` }, abort),
+    ...(confine !== undefined ? { confine } : {}),
+  };
+}
+
+/** How the hidden run is held under `volley acp`: each test asks first on a
+ * prompt that names its item's id and nothing else of it (D62
+ * (hidden-test-asks-by-id)), its copy is made in the root beside the state
+ * root, and its command starts with the state root out of reach and that
+ * copy in it (D61 (hidden-copies-own-root)). Off acp the copies stay under
+ * the state root and a test starts as it always has. */
+function held_hidden_run(
+  deps: PhaseDeps,
+  abort: AbortSignal,
+): Pick<HiddenRunOptions, 'temp_root' | 'allow' | 'confine'> {
+  const root = deps.check?.hidden_root;
+  if (root === undefined) return { temp_root: hidden_runs_root(deps.config) };
+  const confine = check_confinement(deps.config);
+  return {
+    temp_root: root,
+    allow: (item) => ask_first(deps, { title: `hidden test for ${item}`, input: { item }, id: `hidden_test:${item}` }, abort),
+    ...(confine !== undefined ? { confine } : {}),
+  };
 }
 
 /** Open the next iteration: advance the counter and clear every per-iteration
@@ -492,7 +568,12 @@ export async function red_first_phase(
   tester_ended(renderer, s, folded, record);
   notes.forEach((note) => renderer.warn(`tester: ${note.subject} ${note.reason}`));
 
-  const checked = await check_on_seed(plan.tests, { ...copy, env: check_env(deps), abort: ctx.abort });
+  const checked = await check_on_seed(plan.tests, {
+    ...copy,
+    env: check_env(deps),
+    abort: ctx.abort,
+    ...held_seed_check(deps, ctx.abort),
+  });
   checked.rejected.forEach((test) => renderer.warn(`tester: the test for ${test.item} was rejected: ${test.reason}`));
   const guards = checked.accepted.filter((test) => !test.seen_to_fail).map((test) => test.item);
   const archive = archive_seed_check(config, { ...checked, untested: plan.untested });
@@ -1529,9 +1610,9 @@ export async function hidden_phase(deps: PhaseDeps, s: LoopState, ctx: RunContex
       linked_modules: linked_modules(config.workspace, config.worktree),
       keep_out: [config.workspace, run_dir],
       run_dir,
-      temp_root: hidden_runs_root(config),
       env: check_env(deps),
       abort: ctx.abort,
+      ...held_hidden_run(deps, ctx.abort),
     });
   } catch (err) {
     if (ctx.abort.aborted) throw err;

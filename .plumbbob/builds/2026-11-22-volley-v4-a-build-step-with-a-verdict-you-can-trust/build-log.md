@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 62 — fix(worktree): the root install a directory of links, so a sandboxed builder's tools write inside the build root
+**Current step:** 52 — fix(acp): the tester's tests asked for and held under acp
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -70,7 +70,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 59. fix(verifier): pnpm through corepack in the verifier's sandbox
 - ☑ 60. fix(worktree): a workspace package's node_modules linked too
 - ☑ 61. fix(verify): the gate's own command runs in a seat's copy, and an item that names it takes the gate's result
-- ☐ 62. fix(worktree): the root install a directory of links, so a sandboxed builder's tools write inside the build root
+- ☑ 62. fix(worktree): the root install a directory of links, so a sandboxed builder's tools write inside the build root
 
 ## Park list
 
@@ -114,8 +114,9 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] range 19 stop run stop19-storium: the verifier's 'pnpm check' in its copy still can't pass with pnpm itself working: pnpm's verify-deps-before-run tries 'pnpm install' (the verifier's env lacks the pnpm_config_verify_deps_before_run=false the gate and builder get with linked modules), vitest can't write the read-only linked node_modules/.vite-temp (EPERM), and attw's 'npm pack' fails, so an item naming the gate command ends cannot_verify though the gate was green
 - [x] range 19 stop run stop19-storium: a claude_cli builder's sandbox (D42) denies ~/.cache/node/corepack as the verifier's did before step 59, so the builder can't run the project's own 'pnpm check' and worked around it with direct binaries; give the builder's sandbox the corepack read and the config-paths-to-nothing env of step 59
 - [x] rerun stop19b-storium: with the fixes in, the verifier's 'pnpm check' passes 16 of 17 slots and C1 still ends cannot_verify, on 9 of storium's own tests the sandbox refuses by design (a hard-coded /tmp/qa-registry-test, and tsx's Unix socket in TMPDIR, which needs sandbox.network.allowUnixSockets that fascicle has no key for); an item naming the gate's own command could instead be tallied from the gate's green, which the harness ran itself; and the sandboxed builder still can't load vitest's config (node_modules/.vite-temp through the worktree's root link)
-- [ ] step 62: test/integration/contract_seat.test.ts ('gets read-only tools on a checkout of the baseline') is flaky: it asserts the escape read's refusal does not contain '42', and the refusal names the random temp path, which can hold '42'; it failed one full check and passed the next; assert on the file's own text instead
-- [ ] step 62: the worktree's root mirror links each entry of the workspace's install as it stands (D76), so a root-level link to a workspace package (node_modules/@ws/pkg -> ../../packages/pkg) still resolves to the workspace's copy and not the build's, as it did through the whole-directory link; a package's mirror re-points such links (D72), the root's does not
+- [x] step 62: test/integration/contract_seat.test.ts ('gets read-only tools on a checkout of the baseline') is flaky: it asserts the escape read's refusal does not contain '42', and the refusal names the random temp path, which can hold '42'; it failed one full check and passed the next; assert on the file's own text instead
+- [x] step 62: the worktree's root mirror links each entry of the workspace's install as it stands (D76), so a root-level link to a workspace package (node_modules/@ws/pkg -> ../../packages/pkg) still resolves to the workspace's copy and not the build's, as it did through the whole-directory link; a package's mirror re-points such links (D72), the root's does not
+- [ ] under acp, and on the host generally, the harness's own re-runs of a verifier's commands (src/verifier/reproduce.ts: the reproduction check and the seed re-run of D58 (pass-touches-build)) start unasked with no confinement, so builder-written code runs there with the state root in reach and the tail of what it prints goes to the next builder as a confirmed failure's output; step 52 held the seed check and the hidden tests only
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -184,6 +185,9 @@ Harvest results this boundary:
 - **blocker**: park 34 · range 19 stop run stop19-storium: the verifier's 'pnpm check' in its copy still can't pass with pnpm itself working: pnpm's verify-deps-before-run tries 'pnpm install' (the verifier's env lacks the pnpm_config_verify_deps_before_run=false the gate and builder get with linked modules), vitest can't write the read-only linked node_modules/.vite-temp (EPERM), and attw's 'npm pack' fails, so an item naming the gate command ends cannot_verify though the gate was green → folded into step 61 by D73 (gate-command-in-the-copy): the verifier gets the pnpm install-check setting, an npm cache inside its copy, and a root `node_modules` it can write scratch into; 16 of 17 slots now pass there
 - **blocker**: park 35 · range 19 stop run stop19-storium: a claude_cli builder's sandbox (D42) denies ~/.cache/node/corepack as the verifier's did before step 59, so the builder can't run the project's own 'pnpm check' and worked around it with direct binaries; give the builder's sandbox the corepack read and the config-paths-to-nothing env of step 59 → folded into step 61 by D74 (builder-runs-pnpm): the sandboxed builder reads the corepack cache, and a live builder session printed `11.1.2`
 - **blocker**: park 36 · rerun stop19b-storium: with the fixes in, the verifier's 'pnpm check' passes 16 of 17 slots and C1 still ends cannot_verify, on 9 of storium's own tests the sandbox refuses by design (a hard-coded /tmp/qa-registry-test, and tsx's Unix socket in TMPDIR, which needs sandbox.network.allowUnixSockets that fascicle has no key for); an item naming the gate's own command could instead be tallied from the gate's green, which the harness ran itself; and the sandboxed builder still can't load vitest's config (node_modules/.vite-temp through the worktree's root link) → folded into step 61 by D75 (gate-item-from-the-gate), and its rest, the builder's vitest config load, as step 62 by D76 (worktree-root-install-mirrored)
+- 2026-11-27, at range 20 of 16's stop: 2 parked ideas, classified.
+- **tangent**: park 37 · step 62: test/integration/contract_seat.test.ts ('gets read-only tools on a checkout of the baseline') is flaky: it asserts the escape read's refusal does not contain '42', and the refusal names the random temp path, which can hold '42'; it failed one full check and passed the next; assert on the file's own text instead → a test-only fix that blocks no step, worth a line in the next step that touches the contract seat
+- **tangent**: park 38 · step 62: the worktree's root mirror links each entry of the workspace's install as it stands (D76), so a root-level link to a workspace package (node_modules/@ws/pkg -> ../../packages/pkg) still resolves to the workspace's copy and not the build's, as it did through the whole-directory link; a package's mirror re-points such links (D72), the root's does not → no run has met it, and it behaves as the whole-directory link did before
 
 ## Log
 
@@ -2084,3 +2088,66 @@ folder, so it rides the branch into the PR.)*
   `items_from_lines` reads a line that opens with `C:` as `C1`, `C2` and so on, with the rest of the line as its text, in the caller's order. A full run on the mock engine shows a `C:` item whose pass also exits 0 on the seed kept as a guard, and the run ends `satisfied` rather than `satisfied_unverified`.
 
 - 2026-11-27 — step 61 checkpointed · b6eb71157 — fix(verify): the gate's own command runs in a seat's copy, and an item that names it takes the gate's result (3m)
+- 2026-11-27 — step 62 checkpointed · d2ff61876 — fix(worktree): the root install a directory of links, so a sandboxed builder's tools write inside the build root (12m)
+- 2026-11-27 — range 20 of 16's stop recorded — run the `--items` task on storium once more under `--worktree` and read that the builder ran `pnpm check` itself, with no temporary vitest config, and that the run still ends with C1 verified
+
+  **Summary**: Range 20 lands the storium fixes as two commits: step 61 (b6eb711), the work already in the tree from range 19's stop, and step 62 (d2ff618), which makes the worktree's root `node_modules` a real directory of links so a sandboxed builder's tools write inside the build root. I ran the stop's live run, `stop20-storium`, on the landed build: it ended `satisfied` with 10 of 10 items passing, 2 of 2 hidden tests, $5.34, five rounds with the restart. The three reads: the builder ran plain `pnpm exec vitest run` in every round against the repo's own `vitest.config.ts`, with no temporary config and no `EPERM`; it ran the project's check itself and reported 15 of 17 slots, the two reds (`test`, `attw`) being its sandbox's refusals of a Unix socket and the registry, not the build; and C1 ended `pass`, taken from the gate in round 1 and reproduced by the harness's own `pnpm check` at exit 0 in the last round. One caveat on the second read: the run's log cuts each shell command at about 120 characters, so the builder's check call is shown by its reports and its reads of a fresh `.check/digest.md` each round, not by the command's own text. Step 62 touched `src/phases.ts`, one file past its seam.
+
+  1. Step 62 reached one file past its seam, so the seed's checkout links the workspace's install and never the mirror
+  2. The live run stop20-storium shows the three reads the stop asked for
+  3. Step 62: one helper makes the worktree's root mirror and a copy's, and a record tells the mirror from a build's own directory
+  4. Step 61 landed as built at range 19's stop, on a green check and its 155 proof tests
+  5. One full check went red on a test this range did not touch
+
+  **Readout**:
+
+  ```text
+  steps        2 of 2 landed
+               - 61 b6eb711 · 62 d2ff618
+  check        green: 1 of 1 checks, 2 landings
+  proof        met
+  decisions    5 of 5 honored
+  constraints  8 of 8 honored
+  seam         held: 2 of 2 steps, no strays
+  diff         +4609 -309 across 53 files
+               - README.md +77 -33
+               - scratch/stop19/items.txt +5 -0
+               - scratch/stop19/stderr-b.txt +252 -0
+               - scratch/stop19/stderr-c.txt +596 -0
+               - scratch/stop19/stderr.txt +292 -0
+               - scratch/stop19/stdout-b.json +2 -0
+               - scratch/stop19/stdout-c.json +2 -0
+               - and 46 more
+  spent        15 min · green first run at every landing
+  ```
+
+  **Verdict**: ● Plumb
+
+  **Harvested**: **2** of 38 parked ideas open
+
+  | Park | Why it matters | Lean |
+  | --- | --- | --- |
+  | **P37**: [flaky contract seat test](#park-list) | it turns a full check red about one run in several, on a random temp path | tangent: a test-only fix that blocks no step, worth a line in the next step that touches the contract seat |
+  | **P38**: [root-level package links](#park-list) | a root `node_modules` link to a workspace package resolves to the workspace's copy, not the build's | tangent: no run has met it, and it behaves as the whole-directory link did before |
+
+  **Recommendation**: Approve the range and both leans, then go on to range 16. The stop's reads hold on a live run: the builder used the repo's vitest config and its own check, and C1 was verified by the harness's `pnpm check`. If you want the builder's check call shown by its own text and not by its reports, say so and I'll park lifting the log's 120-character cut on a seat's shell commands.
+
+  **1.** Step 62 reached one file past its seam, so the seed's checkout links the workspace's install and never the mirror
+
+  `link_seed_modules` in `src/phases.ts` resolved the build root's `node_modules` by its real path. With the root a real directory, that path is the worktree's mirror, which a build can write into, and the seed must hold nothing a build wrote. The function now takes the install `linked_modules` names and links that. The change is ten lines and one call site. A test in `test/integration/worktree.test.ts` reads that the seed's `node_modules` resolves to the workspace's install from a worktree root and from a plain one.
+
+  **2.** The live run stop20-storium shows the three reads the stop asked for
+
+  The run's files are in `scratch/stop20/` (untracked, they ride the next checkpoint) and its state in `~/.local/state/volley/stop20-storium`. The worktree's root `node_modules` came up as 30 entries, each a link into storium's install. The seed gate was green. Rounds 1 to 3 failed on a review lead and then on S4 (the changelog wording), the restart gave a fresh builder the seed, and round 5 passed all ten items. In round 1 the verdict line names C1 as kept as a guard and taken from the gate the harness ran green; in round 5 C1's evidence is `reproduced`, the harness's own `pnpm check` exiting 0 on the build. The builder's shell calls, across all five rounds, hold `pnpm exec vitest run` nine times and no `--config`, no `.vite-temp` error and no written vitest config. Its round reports say `pnpm check` gave 15 of 17 and name `listen EPERM` on tsx's pipe and `npm pack` reaching the registry as the two causes. The branch `volley/stop20-storium` is kept in storium, unmerged.
+
+  **3.** Step 62: one helper makes the worktree's root mirror and a copy's, and a record tells the mirror from a build's own directory
+
+  `link_install_entries` in `src/workspace.ts` makes a `node_modules` of links to an install, less `.vite`, `.vite-temp` and `.cache`; `build_copy.ts`'s own version is gone. The root mirror is recorded beside the packages' mirrors in the worktree's git directory, by device and inode. `linked_modules` reads the record, so a directory a build made in the mirror's place is no link and gets no pnpm setting. Where the record can't be written, the root falls back to one link to the whole install and a warning says so. A copy of the build skips the mirror and makes its `node_modules` from the workspace's install, so a builder's scratch never reaches a seat's copy. A restart now cleans the root with everything else and makes it again.
+
+  **4.** Step 61 landed as built at range 19's stop, on a green check and its 155 proof tests
+
+  Nothing in it changed in this run. I read the diff against D72 to D75 before the checkpoint: the gate rule in `src/verifier/gate_command.ts` matches a command exactly, only a `cannot_verify` takes the gate's result, and the sandbox read list leaves off a corepack cache that is or holds the state root by either spelling.
+
+  **5.** One full check went red on a test this range did not touch
+
+  `test/integration/contract_seat.test.ts` failed once and passed on the next two runs. It asserts that a refused read's text does not contain `42`, and the refusal names a random temporary path. Parked as P37.

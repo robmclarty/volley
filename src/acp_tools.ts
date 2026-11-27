@@ -28,6 +28,14 @@
  * reach: `run_command`'s shell is started through the launcher, and the
  * verifier's `bash` is handed it. Only the execution is wrapped, so the
  * editor's card and prompt show the command as the seat wrote it.
+ *
+ * The tester has no shell, so the harness runs what it writes, and under
+ * `--verify always` the check's gate holds those runs too (D60
+ * (acp-tester-held)): handed the root of the hidden tests' copies, each
+ * seed-check command and each hidden test asks by the check's rule and
+ * starts confined (`./phases.ts`). The launcher here denies that root beside
+ * the state root, so no command a seat runs reaches a hidden test's copy
+ * (D61 (hidden-copies-own-root)).
  */
 import { workspace_tools } from 'fascicle/acp';
 import type { AcpSession } from 'fascicle/acp';
@@ -50,8 +58,12 @@ type AcpToolOptions = {
    * with, less the seats' keys; default: the process's. */
   env?: Env;
   /** Under `--verify always`, the launcher every approved command starts
-   * under, the state root out of reach (`check_confinement`). */
+   * under, the state root out of reach (`check_confinement`), and with it
+   * the root of the hidden tests' copies. */
   confine?: CheckLaunch;
+  /** Under `--verify always`, the root of the hidden tests' copies, which
+   * `confine` denies; the check's gate carries it to the run. */
+  hidden_root?: string;
 };
 
 /** One seat's tools, with the name of their set, which its prompt names. */
@@ -106,7 +118,7 @@ export function acp_seat_tools(
   const env = command_env(options.env ?? process.env);
   const tools = workspace_tools(session, { ignore: [...IGNORED_DIRS], command_env: env });
   const run_command = tools.find((tool) => tool.name === 'run_command');
-  const { confine } = options;
+  const { confine, hidden_root } = options;
   // A command asks exactly when the builder's `run_command` would ask
   // before the same command.
   const ask_as_run_command: ToolApprovalHandler = async (request) =>
@@ -121,7 +133,7 @@ export function acp_seat_tools(
       on_tool_approval: session.approve,
     },
     critic: { tools: tools.filter((tool) => CRITIC_READS.has(tool.name)), tool_set: 'acp' },
-    check: { env, on_approval: ask_as_run_command },
+    check: { env, on_approval: ask_as_run_command, ...(hidden_root !== undefined ? { hidden_root } : {}) },
     verifier: { on_tool_approval: ask_as_run_command, ...(confine !== undefined ? { confine } : {}) },
   };
 }

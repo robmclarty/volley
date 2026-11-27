@@ -26,14 +26,22 @@
  * (acp-full-run-held)): each command the builder or the verifier runs asks
  * first, and once allowed starts with the state root out of reach, under the
  * launcher the gate check starts under; each seat opens its own part of the
- * reply, and the turn ends on the verdict, item by item.
+ * reply, and the turn ends on the verdict, item by item. The tester's tests
+ * are held the same way, though the harness runs them (D60
+ * (acp-tester-held)): each seed-check command asks, and each hidden test
+ * asks on a prompt naming its item's id alone (D62
+ * (hidden-test-asks-by-id)). A hidden test's copy of the build sits in a
+ * root beside the state root that every other command is denied (D61
+ * (hidden-copies-own-root)), and a host where that can't be held is refused
+ * at startup.
  *
  * The flags are checked once at startup, and every config error exits 5
  * before serving, so it shows in the editor's agent log once rather than
  * failing every prompt. Stdout carries the protocol alone: the run's renderer
  * writes to stderr, and `--json` is refused.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { step } from 'fascicle';
@@ -48,6 +56,8 @@ import {
 } from './acp_progress.js';
 import { acp_seat_tools } from './acp_tools.js';
 import { resolve_config, unguarded_builder } from './config.js';
+import { command_env } from './engine.js';
+import { hidden_copies_root } from './hidden_tests.js';
 import { run_volley } from './orchestrator.js';
 import type { OrchestratorDeps } from './orchestrator.js';
 import { check_confinement } from './phases.js';
@@ -56,6 +66,7 @@ import type { CheckLaunch } from './check/checkride.js';
 import { create_renderer } from './render/renderer.js';
 import { build_run_summary } from './summary.js';
 import { config_error } from './types.js';
+import { path_inside } from './workspace.js';
 import type { ResolvedConfig, RunResult, VolleyConfig } from './types.js';
 
 type Env = Record<string, string | undefined>;
@@ -156,7 +167,7 @@ export function acp_base_config(raw: AcpFlags, env: Env = process.env): AcpFlags
     ...raw,
     max_iterations: raw.max_iterations ?? ACP_MAX_ITERATIONS,
   };
-  startup_config(base, env);
+  held_commands(base, env);
   return base;
 }
 
@@ -178,12 +189,60 @@ function startup_config(base: AcpFlags, env: Env): ResolvedConfig {
   }
 }
 
+/** How a full run's commands are held: the launcher every approved command
+ * but a hidden test's own starts under, and the root of the hidden tests'
+ * copies, which that launcher denies beside the state root. */
+type Held = { confine: CheckLaunch; hidden_root: string };
+
 /** Under `--verify always`, the launcher every approved command starts
- * under, the state root out of reach, as the gate check's does; resolving
- * the config already refused a host where none holds. Undefined otherwise. */
-function command_confinement(base: AcpFlags, env: Env): CheckLaunch | undefined {
-  if (base.verify !== 'always') return undefined;
-  return check_confinement(startup_config(base, env), env);
+ * under, the state root out of reach, as the gate check's does, and the
+ * hidden copies' root with it (D61 (hidden-copies-own-root)); resolving the
+ * config already refused a host where no launcher holds, and one where the
+ * copies' root can't be held is refused here. Undefined otherwise, and when
+ * a host half holds the hidden tests, where there is none to hold. */
+function held_commands(base: AcpFlags, env: Env): Held | undefined {
+  if (base.verify !== 'always') {
+    startup_config(base, env);
+    return undefined;
+  }
+  const config = startup_config(base, env);
+  const own = check_confinement(config, env);
+  if (own === undefined || config.state_dir === null) return undefined;
+  const hidden_root = hidden_copies_root(config.state_dir);
+  const confine = check_confinement(config, env, process.platform, [hidden_root]);
+  if (confine === undefined) return undefined;
+  const unheld = probe_hidden_root({ own, confine, hidden_root }, env);
+  if (unheld !== null) throw config_error(unheld_hidden_root(hidden_root, unheld));
+  return { confine, hidden_root };
+}
+
+/** Whether `launch` lets a shell list `path`. */
+function lists(launch: CheckLaunch, path: string, env: Env): boolean {
+  const { file, args } = launch('/bin/sh', ['-c', 'ls -A "$1" > /dev/null 2>&1', 'sh', path]);
+  return spawnSync(file, args, { env: command_env(env), encoding: 'utf8' }).status === 0;
+}
+
+/** Make the hidden copies' root and try it from both sides: a hidden test's
+ * own launcher must reach it, and every other command's must not. Null when
+ * both hold, else why not. */
+function probe_hidden_root(held: Held & { own: CheckLaunch }, env: Env): string | null {
+  try {
+    mkdirSync(held.hidden_root, { recursive: true, mode: 0o700 });
+  } catch (err) {
+    return `it could not be made (${err instanceof Error ? err.message : String(err)})`;
+  }
+  if (!lists(held.own, held.hidden_root, env)) return "a hidden test's own sandbox can't read it";
+  if (lists(held.confine, held.hidden_root, env)) return 'a command under the sandbox that should deny it could still list it';
+  return null;
+}
+
+/** The refusal for a host where a hidden test's copies can't be held. */
+function unheld_hidden_root(hidden_root: string, reason: string): string {
+  return (
+    "volley acp --verify always keeps each hidden test's copy of the build in a root of its own beside the " +
+    `state root, ${hidden_root}, out of reach of every other command the run starts, and that doesn't hold ` +
+    `here: ${reason}. Pass --state-dir a directory whose parent volley can write, or run without --verify always`
+  );
 }
 
 /** One prompt's run config: the base flags resolved against the session's
@@ -192,11 +251,30 @@ function command_confinement(base: AcpFlags, env: Env): CheckLaunch | undefined 
  * a file to load, and text typed in the editor is never that. A full run
  * takes the turn as its task alone: its contract takes the criteria's place,
  * and the contract seat would read the turn twice. */
-function turn_config(base: AcpFlags, workspace: string, task: string, env: Env): ResolvedConfig {
+function turn_config(
+  base: AcpFlags,
+  workspace: string,
+  task: string,
+  env: Env,
+  hidden_root: string | undefined,
+): ResolvedConfig {
   const resolved = resolve_config(
     { ...base, workspace, prompt: STAND_IN_TASK, criteria: STAND_IN_TASK },
     { env, uncontained_builder: 'ask' },
   );
+  // The builder's commands are denied the hidden copies' root, so a
+  // workspace inside it could run nothing, and one that holds it would have
+  // the copies made where the builder works.
+  if (
+    hidden_root !== undefined &&
+    (path_inside(hidden_root, resolved.workspace) || path_inside(resolved.workspace, hidden_root))
+  ) {
+    throw config_error(
+      `volley acp --verify always keeps its hidden tests' copies in ${hidden_root}, which the builder's commands ` +
+        `can't reach, and the workspace ${resolved.workspace} is inside it or holds it. Open a folder elsewhere, ` +
+        'or pass --state-dir a directory away from it',
+    );
+  }
   return { ...resolved, prompt: task, criteria: base.verify === 'always' ? '' : task };
 }
 
@@ -215,6 +293,8 @@ type TurnDeps = {
   workspace: string;
   seats: NonNullable<OrchestratorDeps['seats']>;
   check: CheckGate;
+  /** Under `--verify always`, the root of the hidden tests' copies. */
+  hidden_root?: string;
 };
 
 /** One prompt: a volley run on the session's workspace, its events flowing
@@ -226,7 +306,7 @@ type TurnDeps = {
 async function run_turn(deps: TurnDeps, turn: AcpTurn, ctx: RunContext): Promise<RunResult | null> {
   const rounds = follow_rounds(ctx.trajectory);
   try {
-    const config = turn_config(deps.base, deps.workspace, turn_task(turn), deps.env);
+    const config = turn_config(deps.base, deps.workspace, turn_task(turn), deps.env, deps.hidden_root);
     const result = await run_volley(config, {
       renderer: create_renderer({
         mode: 'quiet',
@@ -255,19 +335,17 @@ async function run_turn(deps: TurnDeps, turn: AcpTurn, ctx: RunContext): Promise
 function session_flow(
   base: AcpFlags,
   env: Env,
-  confine: CheckLaunch | undefined,
+  held: Held | undefined,
 ): (session: AcpSession) => Step<AcpTurn, RunResult | null> {
   return (session) => {
-    const { builder, critic, check, verifier } = acp_seat_tools(session, {
-      env,
-      ...(confine !== undefined ? { confine } : {}),
-    });
+    const { builder, critic, check, verifier } = acp_seat_tools(session, { env, ...held });
     const deps: TurnDeps = {
       base,
       env,
       workspace: session.cwd,
       seats: { builder, critic, ...(base.verify === 'always' ? { verifier: { shell: verifier } } : {}) },
       check,
+      ...(held !== undefined ? { hidden_root: held.hidden_root } : {}),
     };
     return step('acp_turn', (turn: AcpTurn, ctx) => run_turn(deps, turn, ctx), {
       description: "one volley run on the session's workspace, per prompt",
@@ -303,7 +381,7 @@ export function acp_serve_config(
     default_mode: 'manual',
     additional_directories: false,
     ...(unguarded_builder(base, env) ? { modes: HOST_MODES } : {}),
-    flow: session_flow(base, env, command_confinement(base, env)),
+    flow: session_flow(base, env, held_commands(base, env)),
     to_input: (turn) => turn,
     stream: stream_route,
     to_updates: progress_updates,

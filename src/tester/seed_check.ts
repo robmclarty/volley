@@ -33,12 +33,19 @@
  * the build root, the one write the harness makes there for the tester, so
  * only tests that passed this check reach the builder.
  *
+ * Under `volley acp` the caller holds each command as it holds the builder's
+ * (D60 (acp-tester-held)): `allow` asks a person before a test runs, and one
+ * they reject never ran, so it is rejected as unrunnable; `confine` starts
+ * each command with the state root out of reach. The tester's seat has no
+ * prompt of its own there, and the harness ran what it wrote unasked. Off
+ * acp neither is set, and a test starts as it always has.
+ *
  * Nothing here throws for what a test's command did. Only a stop of the run
  * itself propagates, as it does from the check.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { type CopyOptions, run_in_copy, with_build_copy } from '../build_copy.js';
+import { type CommandLaunch, type CopyOptions, run_in_copy, with_build_copy } from '../build_copy.js';
 import type { AcceptedTest, RejectedTest, SeedRun } from '../types.js';
 import { contain } from '../workspace_tools.js';
 import type { ItemTest, TestFile } from './schema.js';
@@ -66,7 +73,17 @@ export type SeedCheckOptions = Omit<CopyOptions, 'prefix' | 'build_root'> & {
   abort: AbortSignal;
   /** One test's limit; `SEED_CHECK_TIMEOUT_MS` unless the caller says. */
   timeout_ms?: number;
+  /** Asked before each test's command runs, as `volley acp` asks a person.
+   * Anything short of a yes keeps the test from running, and it is rejected
+   * as unrunnable. Absent, no test asks. */
+  allow?: (test: ItemTest) => Promise<boolean>;
+  /** Starts each test's command confined, the state root out of reach.
+   * Absent, it starts as it always has. */
+  confine?: CommandLaunch;
 };
+
+/** What a rejected test's record says of its run: it never started. */
+const REJECTED_WHEN_ASKED = 'it asked to run and was rejected';
 
 /** What the seed check made of the tester's tests, each list in the order
  * the tests came in. */
@@ -90,6 +107,9 @@ function write_new_files(root: string, files: readonly TestFile[]): void {
  * its command from the copy's root. */
 async function run_on_seed(test: ItemTest, options: SeedCheckOptions): Promise<SeedRun> {
   const timeout_ms = options.timeout_ms ?? SEED_CHECK_TIMEOUT_MS;
+  if (options.allow !== undefined && !(await options.allow(test))) {
+    return { kind: 'not_started', error: REJECTED_WHEN_ASKED, duration_ms: 0 };
+  }
   const ran = await with_build_copy(
     {
       build_root: options.seed_root,
@@ -110,6 +130,7 @@ async function run_on_seed(test: ItemTest, options: SeedCheckOptions): Promise<S
         env: options.env,
         abort: options.abort,
         timeout_ms,
+        ...(options.confine !== undefined ? { confine: options.confine } : {}),
       });
       if (run.kind !== 'exited') return run;
       const output = `${run.stdout}${run.stderr}`;

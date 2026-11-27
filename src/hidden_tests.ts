@@ -30,15 +30,25 @@
  *   made, or a hidden file whose copy no longer matches its hash, is the
  *   harness's failure, and throws.
  *
+ * Under `volley acp` a person stands where the container would, so each
+ * hidden test asks before it runs, on a prompt that names its item's id and
+ * nothing of its command, path or files (D62 (hidden-test-asks-by-id)); one
+ * they reject never ran, and fails as a test that couldn't start. Its copy
+ * is made in a root of its own beside the state root
+ * (`hidden_copies_root`), which every other command of the run is denied,
+ * and the test itself starts with the state root out of reach (D61
+ * (hidden-copies-own-root)): under the state root's deny it couldn't read
+ * its own working directory.
+ *
  * The commands run the builder's code, with the reach the check has. That is
  * the holdout's trust, and it is what keeps this module out of reach of a
  * seat, not out of reach of the builder's code at the moment it runs.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { run_in_copy, with_build_copy } from './build_copy.js';
-import type { CopyRun } from './build_copy.js';
+import type { CommandLaunch, CopyRun } from './build_copy.js';
 import { clear_way } from './changes.js';
 import type {
   AcceptedTest,
@@ -68,6 +78,21 @@ const ARCHIVED_SUFFIX = '.archived';
 /** Where the hidden runs' private directories go, under the state root, so
  * the builder's sandbox keeps them out of reach with the rest of it. */
 export const HIDDEN_RUNS_DIR = '.hidden-runs';
+
+/** What the root of the hidden copies under `volley acp` adds to the state
+ * root's name. */
+const HIDDEN_COPIES_SUFFIX = '-hidden-runs';
+
+/** Where a hidden test's copies are made under `volley acp`: a directory
+ * beside the state root, named after it, so it is outside the state root,
+ * which a hidden test is denied there, and one path every other command can
+ * be denied (D61 (hidden-copies-own-root)). */
+export function hidden_copies_root(state_root: string): string {
+  return join(dirname(state_root), `${basename(state_root)}${HIDDEN_COPIES_SUFFIX}`);
+}
+
+/** What a rejected hidden test's record says in place of its output. */
+const REJECTED_WHEN_ASKED = 'it asked to run and was rejected';
 
 /** The prefix of a hidden run's private directory, so a leftover says whose
  * it was. */
@@ -212,12 +237,21 @@ export type HiddenRunOptions = {
   keep_out: string[];
   /** The run's state directory, where the hidden files are kept. */
   run_dir: string;
-  /** Where each copy's private directory is made: under the state root. */
+  /** Where each copy's private directory is made: under the state root, or
+   * under `volley acp` in the root beside it (`hidden_copies_root`). */
   temp_root: string;
   /** The whole environment each command runs with: the check's. */
   env: Readonly<Record<string, string>>;
   abort: AbortSignal;
   timeout_ms?: number;
+  /** Asked before each test runs, with its item's id and nothing else of
+   * it, as `volley acp` asks a person. Anything short of a yes keeps the
+   * test from running, and it fails as one that couldn't start. Absent, no
+   * test asks. */
+  allow?: (item: string) => Promise<boolean>;
+  /** Starts each test's command confined, the state root out of reach and
+   * its own copy in it. Absent, it starts as it always has. */
+  confine?: CommandLaunch;
 };
 
 /** One hidden test's run, with what it printed, for the archive alone. */
@@ -256,6 +290,10 @@ export async function run_hidden(share: HiddenShare, options: HiddenRunOptions):
   mkdirSync(options.temp_root, { recursive: true });
   const runs: HiddenTestRun[] = [];
   for (const test of share.tests) {
+    if (options.allow !== undefined && !(await options.allow(test.item))) {
+      runs.push(outcome_of(test, { kind: 'not_started', error: REJECTED_WHEN_ASKED, duration_ms: 0 }));
+      continue;
+    }
     const files = kept_hidden_files(options.run_dir, test);
     const ran = await with_build_copy(
       {
@@ -278,6 +316,7 @@ export async function run_hidden(share: HiddenShare, options: HiddenRunOptions):
           env: options.env,
           abort: options.abort,
           timeout_ms,
+          ...(options.confine !== undefined ? { confine: options.confine } : {}),
         });
         return outcome_of(test, run);
       },
