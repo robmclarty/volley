@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "1d3929f18fb050b635af988bb3213a7644840be461563b0d600483da656deea0"
+    "sha256": "c4a255e65195b456c749703b86cc89db24998a6774a991bd2233f81a90e6f525"
   },
   "contract_paths": [],
   "decisions": [
@@ -1294,7 +1294,7 @@
         "text": "`pnpm exec vitest run test/unit/claude_cli_permissions.test.ts` passes; the step opens at its pause with `pnpm --version` run in a live verifier session before and after, then: a `claude_cli` verifier's sandbox lists the corepack cache among the paths it may read, the state root stays denied, and no other seat's permissions change; the rule is D70 (verifier-runs-pnpm)"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-60",

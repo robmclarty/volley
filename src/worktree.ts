@@ -19,7 +19,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { command_env } from './engine.js';
 import { check_error, config_error } from './types.js';
-import { backup_stamp, commit_identity, linked_modules_pathspec } from './workspace.js';
+import { backup_stamp, commit_identity, linked_modules_pathspec, package_dirs } from './workspace.js';
 
 /** A live worktree: the checked-out path and the branch it holds. */
 export type WorktreeHandle = {
@@ -244,6 +244,7 @@ export function create_worktree(options: {
   branch: string;
   base?: string;
   log?: (message: string) => void;
+  warn?: (message: string) => void;
 }): WorktreeHandle {
   const repo = resolve(options.workspace);
   if (!existsSync(join(repo, '.git'))) {
@@ -279,16 +280,64 @@ export function create_worktree(options: {
     symlinkSync(modules, join(path, 'node_modules'), 'dir');
     log(`worktree: linked node_modules from ${repo}`);
   }
+  link_package_modules(repo, path, log, options.warn ?? log);
 
   return { path, branch: options.branch };
 }
 
 /**
+ * Link each workspace package's own `node_modules` into the worktree, at the
+ * same path, beside the root's (D71 (worktree-links-workspace-modules)). In
+ * storium, a pnpm workspace, the `examples/*` packages each hold one, which a
+ * fresh checkout lacks, so the gate's example typecheck could not find the
+ * package and was red on the seed. A package with none is left alone, and so
+ * is one whose checkout already has one. One that can't be linked is named in
+ * a warning, before the seed gate runs; the run goes on, and the seed gate
+ * says what that leaves red. The links are the workspace's installs, not the
+ * run's work: a reset keeps them, a salvage leaves them out of its commit,
+ * and teardown removes them and nothing they point at.
+ */
+function link_package_modules(
+  repo: string,
+  path: string,
+  log: (message: string) => void,
+  warn: (message: string) => void,
+): void {
+  const linked: string[] = [];
+  for (const pkg of package_dirs(repo)) {
+    const modules = join(repo, pkg, 'node_modules');
+    if (!existsSync(modules)) continue;
+    const link = join(path, pkg, 'node_modules');
+    if (existsSync(link) || is_link(link)) continue;
+    try {
+      symlinkSync(modules, link, 'dir');
+      linked.push(pkg);
+    } catch (err) {
+      warn(`worktree: could not link ${pkg}/node_modules from ${repo}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  if (linked.length > 0) {
+    log(`worktree: linked node_modules for ${String(linked.length)} workspace package(s): ${linked.join(', ')}`);
+  }
+}
+
+function is_link(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+
+
+/**
  * Return the run's worktree to the seed: the commit `seed` checked out as it
  * was, with everything a build left since thrown away, tracked or not,
  * ignored or not, and any checkpoint commit dropped from the run branch. The
- * linked `node_modules` stays, since it is the workspace's install and not
- * the run's work. A full run's restart calls it, so a fresh builder starts
+ * linked `node_modules`, the root's and each package's (git's `-e` pattern
+ * matches at every depth), stay, since they are the workspace's installs and
+ * not the run's work. A full run's restart calls it, so a fresh builder starts
  * from what the first one did.
  *
  * Only ever the worktree: the harness never resets the caller's workspace
@@ -385,8 +434,9 @@ export function teardown_worktree(options: {
  */
 function salvage_worktree(repo: string, path: string, branch: string): TeardownOutcome {
   if (existsSync(path)) {
-    // The linked `node_modules` stays out of the commit, and out of the dirty
-    // check below: it's the workspace's install, not the run's work.
+    // The linked `node_modules`, the root's and each package's, stay out of
+    // the commit and out of the dirty check below: they're the workspace's
+    // installs, not the run's work.
     const linked = linked_modules_pathspec(path);
     git_quiet(path, ['add', '-A', ...(linked.length === 0 ? [] : ['--', ':/', ...linked])]);
     git_quiet(path, [
@@ -426,6 +476,9 @@ export type WorktreeOptions<T> = {
   workspace: string;
   branch: string;
   log?: (message: string) => void;
+  /** Where a package's `node_modules` that couldn't be linked is named;
+   * `log` unless given. */
+  warn?: (message: string) => void;
   /** Consulted with the body's value on a clean exit: `true` means this run's
    * work was never integrated, so teardown must salvage it onto the run branch
    * instead of discarding it. Never consulted when the body throws — a
@@ -459,6 +512,7 @@ export async function with_worktree<T>(
     workspace: options.workspace,
     branch: options.branch,
     ...(options.log !== undefined ? { log: options.log } : {}),
+    ...(options.warn !== undefined ? { warn: options.warn } : {}),
   });
   let discard_on_exit = true;
   try {

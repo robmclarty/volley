@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 59 — fix(verifier): pnpm through corepack in the verifier's sandbox
+**Current step:** 60 — fix(worktree): a workspace package's node_modules linked too
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -67,7 +67,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 56. feat(loop): the gate checked on the seed before any seat is called
 - ☑ 57. feat(loop): a red seed whose failure hasn't changed stops for a person
 - ☑ 58. feat(cli): a caller's line kept as a constraint
-- ☐ 59. fix(verifier): pnpm through corepack in the verifier's sandbox
+- ☑ 59. fix(verifier): pnpm through corepack in the verifier's sandbox
 - ☐ 60. fix(worktree): a workspace package's node_modules linked too
 
 ## Park list
@@ -108,6 +108,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] real run prep on storium: --worktree links only the root node_modules, so a pnpm workspace whose packages have node_modules of their own (storium's examples/*) has a red gate on the seed (typecheck-examples: Cannot find module 'storium') that no builder can fix; link each workspace package's node_modules, or name the limit and stop at preflight
 - [x] real run real-items-2: a claude_cli verifier can't run pnpm on this Mac, since pnpm is the corepack shim and the verifier's sandbox denies ~/.cache/node/corepack (EPERM on opendir), so the item 'pnpm check passes' ended cannot_verify though the gate itself was green; let the sandbox read the corepack cache, or tally the gate's own green for an item that names the gate command
 - [x] real run real-items-2: --items plain lines all become S items, so a caller's 'still does X' line is held to fail-on-seed and ends not verified by rule (S4, S5, S6), turning a clean run into satisfied_unverified; let a plain line be marked as a constraint, or read 'still'/'as today' lines as guards
+- [ ] step 60's ripple: the verifier's and tester's throwaway copies (src/build_copy.ts carry_link) keep only the root node_modules link and leave a package's linked node_modules out, and the claude_cli sandboxes read only the root install (linked_modules), so a verifier running the gate's own command (storium's 'pnpm check', its typecheck-examples) in its copy may still fail where the gate passed; carry each package link and add its real path to the seats' read paths, or report it as left out
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -2005,3 +2006,4 @@ folder, so it rides the branch into the PR.)*
 - 2026-11-27 — step 56 checkpointed · cf73ac676 — feat(loop): the gate checked on the seed before any seat is called (1 drift, 1 plan edit, 20m)
 - 2026-11-27 — step 57 checkpointed · c1cebddc4 — feat(loop): a red seed whose failure hasn't changed stops for a person (1 drift, 6m)
 - 2026-11-27 — step 58 checkpointed · 5bde6864e — feat(cli): a caller's line kept as a constraint (3m)
+- 2026-11-27 — step 59 checkpointed · 1df40486a — fix(verifier): pnpm through corepack in the verifier's sandbox (1 drift, 7m)

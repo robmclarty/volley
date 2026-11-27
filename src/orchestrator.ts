@@ -152,6 +152,7 @@ export async function run_volley(
         workspace: config.workspace,
         branch,
         log: (message) => renderer.info(message),
+        warn: (message) => renderer.warn(message),
         // The one case teardown must keep rather than force-delete: a converged run
         // that integrated nothing, whose only copy of its work is the worktree.
         salvage: (result) => fate === 'salvage' && converged_status(result.status),

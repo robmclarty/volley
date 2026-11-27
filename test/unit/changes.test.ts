@@ -295,6 +295,26 @@ describe('collect_changes and the linked node_modules', () => {
       cleanup();
     }
   });
+
+  it("leaves a workspace package's node_modules link out too (D71 (worktree-links-workspace-modules))", () => {
+    const { workspace, baseline, cleanup } = seeded_repo();
+    const install = temp_workspace();
+    try {
+      write(workspace, '.gitignore', 'node_modules/\n');
+      write(workspace, 'examples/a/package.json', '{"name":"a"}\n');
+      git(workspace, ['add', '-A']);
+      git(workspace, ['commit', '-q', '-m', 'a package']);
+      symlinkSync(install.workspace, join(workspace, 'examples/a/node_modules'), 'dir');
+      write(workspace, 'examples/a/index.mjs', 'export {};\n');
+
+      const found = changes_of(workspace, capture_baseline(workspace) ?? baseline);
+      expect(found?.files.map((file) => file.path)).toEqual(['examples/a/index.mjs']);
+      expect(patch_of(workspace, capture_baseline(workspace) ?? baseline)?.text.toString() ?? '').not.toContain('node_modules');
+    } finally {
+      install.cleanup();
+      cleanup();
+    }
+  });
 });
 
 /** The patch as text, with the repo it was taken in checked unchanged. */

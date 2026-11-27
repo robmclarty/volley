@@ -87,6 +87,13 @@ const EXCLUDED_PREFIXES = ['.volley/', '.volley.bak.', '.check/', '.git/', 'node
  * (`research/seat-tournament-spec.md`, found in run move1-r3-tester-volley). */
 const EXCLUDED_PATHS = ['node_modules'];
 
+/** A workspace package's linked `node_modules` under `--worktree` (D71
+ * (worktree-links-workspace-modules)), which git reports as a file named
+ * `<package>/node_modules` as it does the root's. A real `node_modules`
+ * directory there shows as its contents and is left to the repo's own
+ * ignore rules, as it always was. */
+const LINKED_PACKAGE_MODULES = /\/node_modules$/;
+
 /** How many changed paths the set carries. The cap bounds the critic prompt and
  * the archived summary on a sweeping refactor; `gate_edits` and `total` are
  * always computed over the full list, so nothing load-bearing is truncated. */
@@ -194,7 +201,7 @@ function parse_paths(stdout: string): string[] {
 }
 
 function excluded(path: string, excluded_dir: string | null): boolean {
-  if (EXCLUDED_PATHS.includes(path)) return true;
+  if (EXCLUDED_PATHS.includes(path) || LINKED_PACKAGE_MODULES.test(path)) return true;
   if (excluded_dir !== null && path.startsWith(`${excluded_dir}/`)) return true;
   return EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix));
 }

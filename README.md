@@ -1332,10 +1332,15 @@ commit) use your git identity. Where git has none, as in the sandbox image,
 they fall back to `volley <volley@volley.invalid>` rather than fail.
 
 The worktree gets the workspace's `node_modules` as a symbolic link, so the
-check and the builder can run the project's tools without an install. That
-link is volley's, not the builder's work: it is left out of the change report,
+check and the builder can run the project's tools without an install. In a
+workspace of packages (pnpm, npm or yarn), each package with an install of its
+own gets its `node_modules` linked at the same path too, a package being a
+directory with a tracked `package.json`; one that can't be linked is named in
+a warning before the seed gate runs. Those links are volley's, not the
+builder's work: it is left out of the change report,
 the archived patch, `--git` checkpoints and the salvage commit, which would
-otherwise record a link to the workspace's absolute path. Under pnpm 11 the
+otherwise record a link to the workspace's absolute path, and teardown
+removes them and nothing they point at. Under pnpm 11 the
 link has a second cost. pnpm records the project's root in
 `node_modules/.pnpm-workspace-state-v1.json`, so in the worktree `pnpm exec`
 judges the install out of date and tries to reinstall, which wants to remove

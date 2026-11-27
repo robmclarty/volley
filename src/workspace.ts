@@ -122,20 +122,53 @@ export function path_inside(root: string, path: string, platform: NodeJS.Platfor
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-/** The pathspec that keeps a linked `node_modules` out of volley's own
- * commits, or none when `root` has none. A `--worktree` run links the
- * workspace's install into the worktree; `.gitignore`'s `node_modules/` matches
- * a directory and git doesn't see a link as one, so `git add -A` would commit
- * a link to the workspace's absolute path. A real `node_modules` directory is
- * left to the repo's own ignore rules, as it always was. */
+/** The pathspec that keeps each linked `node_modules` out of volley's own
+ * commits, the root's and each workspace package's (D71
+ * (worktree-links-workspace-modules)), or none when `root` has none. A
+ * `--worktree` run links the workspace's installs into the worktree;
+ * `.gitignore`'s `node_modules/` matches a directory and git doesn't see a
+ * link as one, so `git add -A` would commit a link to the workspace's
+ * absolute path. A real `node_modules` directory is left to the repo's own
+ * ignore rules, as it always was. A package is a directory with a tracked
+ * `package.json`. */
 export function linked_modules_pathspec(root: string): string[] {
+  const candidates = ['node_modules', ...package_dirs(root).map((pkg) => `${pkg}/node_modules`)];
+  return candidates.filter((path) => is_symlink(join(root, path))).map((path) => `:(exclude,literal)${path}`);
+}
+
+function is_symlink(path: string): boolean {
   try {
-    return lstatSync(join(root, 'node_modules')).isSymbolicLink()
-      ? [':(exclude,literal)node_modules']
-      : [];
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The workspace's packages in the git tree at `root`, as paths from it: each
+ * directory below the root with a tracked `package.json`, outside any
+ * `node_modules`. A pnpm, npm or yarn workspace's packages are such
+ * directories whatever globs name them, so nothing reads the workspace's own
+ * config to find them. None when git can't list the tree.
+ */
+export function package_dirs(root: string): string[] {
+  let listed: ReturnType<typeof spawnSync>;
+  try {
+    listed = spawnSync('git', ['ls-files', '-z', '--', ':(glob)**/package.json'], {
+      cwd: root,
+      env: command_env(process.env),
+      encoding: 'utf8',
+    });
   } catch {
     return [];
   }
+  if (listed.status !== 0 || typeof listed.stdout !== 'string') return [];
+  const dirs = listed.stdout
+    .split('\0')
+    .filter((file) => file !== '')
+    .map((file) => dirname(file))
+    .filter((dir) => dir !== '.' && !dir.split('/').includes('node_modules'));
+  return [...new Set(dirs)].toSorted();
 }
 
 /** Filesystem-safe timestamp for `.bak.<stamp>` rotation names. Shared by the

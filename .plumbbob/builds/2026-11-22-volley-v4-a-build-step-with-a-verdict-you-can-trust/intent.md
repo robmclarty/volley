@@ -396,7 +396,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/contract/index.ts`, `src/contract/schema.ts`, `src/protocol/runciter_run.ts`, `README.md`, `test/integration/caller_items.test.ts`, `test/unit/protocol.test.ts`
     - proof: `pnpm exec vitest run test/integration/caller_items.test.ts test/unit/protocol.test.ts` passes; a plain `--items` line and a runciter criteria line that open with `C:` come back as C items with the rest of the line as their text, word for word, in the caller's order beside the S items, a C item's pass that also passes on the seed counts as a guard and not as 'not verified', and a file with no such line reads as today; the rule is D69 (caller-constraint-lines)
     - model: sonnet (a line prefix and its tests)
-59. [ ] fix(verifier): pnpm through corepack in the verifier's sandbox
+59. [x] fix(verifier): pnpm through corepack in the verifier's sandbox
     - seam: `src/claude_cli_permissions.ts`, `src/verifier/run.ts`, `README.md`, `test/unit/claude_cli_permissions.test.ts`
     - proof: `pnpm exec vitest run test/unit/claude_cli_permissions.test.ts` passes; the step opens at its pause with `pnpm --version` run in a live verifier session before and after, then: a `claude_cli` verifier's sandbox lists the corepack cache among the paths it may read, the state root stays denied, and no other seat's permissions change; the rule is D70 (verifier-runs-pnpm)
     - model: opus (a seat's sandbox)
