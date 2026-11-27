@@ -376,7 +376,14 @@ describe('volley run --protocol runciter.run/1 --verify always, on the mock engi
       const task = { ...(input['task'] as Record<string, unknown>), criteria: FULL_CRITERIA };
       const engine = full_run_engine(log);
       const served = await serve(JSON.stringify({ ...input, task }), engine, {
-        flags: { verify: 'always', critic_provider: 'lmstudio', critic_model: 'qwen', allow_unsandboxed_builder: true },
+        // The stage's verify is red until the build, by design (D67 (seed-gate-first)).
+        flags: {
+          verify: 'always',
+          seed_gate: 'red-ok',
+          critic_provider: 'lmstudio',
+          critic_model: 'qwen',
+          allow_unsandboxed_builder: true,
+        },
       });
       expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
 

@@ -133,6 +133,12 @@ export type CriticPreset = 'reviewer' | 'optimizer' | 'researcher';
  * `.plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/`). */
 export type VerifySetting = 'always' | 'never';
 
+/** `--seed-gate`: what a full run does when its gate is red on the seed,
+ * before any build. `stop` ends the run there, before a seat is called;
+ * `red-ok` goes on, for a goal that is to make the gate green (D67
+ * (seed-gate-first)). */
+export type SeedGateSetting = 'stop' | 'red-ok';
+
 /** `--tester`, retired (D22 (retire-tester-prefilter)): `on` is refused,
  * naming the full run that replaced it, and `off` is what an older run's
  * config records, read so that it resumes. */
@@ -299,6 +305,9 @@ export type VolleyConfig = {
    * the workspace and run only after a green gate, from 0 to 1. A third
    * unless set; only with `--verify always`. */
   hidden_share?: number;
+  /** `--seed-gate`: `stop` (the default) or `red-ok`; only with
+   * `--verify always`. */
+  seed_gate?: SeedGateSetting;
   /** `--contract-model`: the contract seat's model, where one runs. */
   contract_model?: string;
   /** `--verifier-model`: the verifier's model, where one runs. */
@@ -422,6 +431,10 @@ export type ResolvedConfig = {
    * accepted (D44 (share-rounds-down)). Absent on every other run, and on a
    * full run that leaves it at a third. */
   hidden_share?: number;
+  /** Set when a full run goes on from a gate that is red on the seed
+   * (`--seed-gate red-ok`). Absent on every other run, and on a full run that
+   * stops there, which is the default (D67 (seed-gate-first)). */
+  seed_gate?: 'red-ok';
   /** The contract seat's model (`--contract-model`); absent, the seat takes
    * the critic's. It is absent rather than null so that a run with no
    * contract seat resolves to the config it always did. */

@@ -282,6 +282,8 @@ describe('a full run from the editor, under volley acp --verify always', () => {
       critic_provider: 'openrouter',
       critic_model: 'vendor/critic-model',
       verify: 'always',
+      // The fixture's check is red until the build, by design (D67 (seed-gate-first)).
+      seed_gate: 'red-ok',
     } as const;
     expect(() => acp_base_config({ ...flags, verify_provider: 'claude_cli' }, env)).toThrow(
       /refuses a claude_cli verifier/,
@@ -328,20 +330,24 @@ describe('a full run from the editor, under volley acp --verify always', () => {
             critic_url: seats_server.url,
             check: `for f in test/*.test.sh; do sh "$f" || exit 1; done`,
             verify: 'always',
+            // The fixture's check is red until the build, by design (D67 (seed-gate-first)).
+            seed_gate: 'red-ok',
           },
           env,
         );
         const app = await acp_agent(acp_serve_config(base, { version: '1.2.3', env }));
-        const permissions = answer_in_order(Array(5).fill('allow_once'));
+        const permissions = answer_in_order(Array(6).fill('allow_once'));
         const session = await open_session(app, workspace, { on_permission: permissions.on_permission });
 
         await session.prompt('write hello.txt');
         const turn = await read_turn(session);
         expect(turn.stop_reason).toBe('end_turn');
 
-        // The builder's edit and command, the check, and the verifier's
-        // command each asked, the commands as the seats wrote them.
+        // The seed gate (D67 (seed-gate-first)), the builder's edit and
+        // command, the check, and the verifier's command each asked, the
+        // commands as the seats wrote them.
         expect(permissions.requests.map((request) => request.toolCall.rawInput)).toEqual([
+          { command: base.check },
           WRITE,
           peek,
           { command: base.check },

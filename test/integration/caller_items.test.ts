@@ -171,6 +171,8 @@ describe('a full run on the caller\'s items', () => {
         prompt: 'write the three files',
         criteria: '',
         verify: 'always',
+        // The fixture's check is red until the build, by design (D67 (seed-gate-first)).
+        seed_gate: 'red-ok',
         critic_preset: 'none',
         critic_provider: 'lmstudio',
         critic_model: 'qwen',

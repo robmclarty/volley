@@ -247,6 +247,7 @@ const CRITIQUE_REFUSED: ReadonlyArray<readonly [keyof VolleyConfig, string]> = [
   ['tester_model', '--tester-model'],
   ['verify', '--verify'],
   ['hidden_share', '--hidden-share'],
+  ['seed_gate', '--seed-gate'],
   ['verify_provider', '--verify-provider'],
   ['verify_url', '--verify-url'],
   ['verify_model', '--verify-model'],
@@ -619,6 +620,21 @@ function resolve_hidden_share(value: unknown, full_run: boolean): number | undef
     );
   }
   return share;
+}
+
+/** `--seed-gate` (`seed_gate`): what a full run does when its gate is red on
+ * the seed. `stop`, the default, is left absent, so a full run that doesn't
+ * name it resolves to the config it always did. */
+function resolve_seed_gate(value: unknown, full_run: boolean): 'red-ok' | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!full_run) {
+    throw config_error('--seed-gate (seed_gate) applies only with --verify always, which checks the gate on the seed');
+  }
+  if (value === 'stop') return undefined;
+  if (value === 'red-ok') return 'red-ok';
+  throw config_error(
+    `--seed-gate (seed_gate) takes stop or red-ok: stop ends a run whose gate is red before any build, red-ok goes on; got: ${JSON.stringify(value)}`,
+  );
 }
 
 /**
@@ -1310,6 +1326,7 @@ export function resolve_config(
     if (hidden_host_role(env) === 'builder') refuse_missing_handoff(env);
   }
   const hidden_share = resolve_hidden_share(raw.hidden_share, full_run);
+  const seed_gate = resolve_seed_gate(raw.seed_gate, full_run);
   // A critique refused it above, with the builder's settings.
   // The holdout runs with volley's own environment, as the check does.
   const holdout = resolve_holdout(raw.holdout, {
@@ -1347,6 +1364,7 @@ export function resolve_config(
     tester_model,
     ...(full_run ? { verify: 'always' as const } : {}),
     ...(hidden_share !== undefined ? { hidden_share } : {}),
+    ...(seed_gate !== undefined ? { seed_gate } : {}),
     ...(contract_model !== undefined ? { contract_model } : {}),
     ...(verifier_model !== undefined ? { verifier_model } : {}),
     ...(review_model !== undefined ? { review_model } : {}),

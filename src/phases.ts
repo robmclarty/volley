@@ -72,6 +72,7 @@ import { landlock_exec_argv, landlock_launcher } from './landlock.js';
 import { asked_share, hidden_tests_on_host, host_held_share, request_hidden, request_tests } from './hidden_host.js';
 import type { TestsReply } from './hidden_host.js';
 import { seatbelt_argv, unconfined_check_reason } from './seatbelt.js';
+import { archive_seed_gate, seed_gate_red_ok, seed_gate_refusal } from './seed_gate.js';
 import { config_error, error_kind, phase_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
 import type { CheckedReport } from './verdict.js';
@@ -1352,6 +1353,54 @@ export async function check_phase(
     if (error_kind(err) === 'check_error') throw err;
     throw phase_error('check', s.iteration, err);
   }
+}
+
+/**
+ * `seed_gate`: the full run's gate check on the seed, once, before any seat
+ * is called (D67 (seed-gate-first)). It starts as a round's check does, with
+ * its environment, its confinement and, under acp, its ask on the check's
+ * card. A green gate goes on. A red one stops the run by name as a config
+ * error, with its output kept under the run's `seed_gate/`, unless
+ * `--seed-gate red-ok` says the goal is to make it green. A run with no gate
+ * has nothing to check, a resumed run checked when it began, and a check the
+ * person rejects leaves the seed's gate unknown, so the run goes on and says
+ * so.
+ */
+export async function seed_gate_phase(
+  deps: PhaseDeps,
+  s: LoopState,
+  ctx: RunContext,
+  resumed: boolean,
+): Promise<LoopState> {
+  const { config, renderer } = deps;
+  if (resumed) return s;
+  const command = check_command(config);
+  if (command === null) return s;
+  renderer.info('seed gate: running the check on the seed, before any seat is called');
+  open_check_card(ctx, command);
+  let allowed: boolean;
+  let result: CheckResult;
+  try {
+    allowed = await check_allowed(deps, command, ctx.abort);
+    result = allowed ? await execute_check(deps, ctx.abort) : rejected_check(config.check_resolved);
+    close_check_card(ctx, allowed ? { result } : { error: CHECK_REJECTED });
+  } catch (err) {
+    close_check_card(ctx, { error: err });
+    if (error_kind(err) === 'check_error') throw err;
+    throw phase_error('check', s.iteration, err);
+  }
+  if (!allowed) {
+    renderer.warn("seed gate: the check was rejected, so the seed's gate is unknown; the run goes on");
+    return s;
+  }
+  if (result.ok) {
+    renderer.info('seed gate: green');
+    return s;
+  }
+  const dir = archive_seed_gate(config, result);
+  if (config.seed_gate !== 'red-ok') throw config_error(seed_gate_refusal(result, dir));
+  renderer.warn(seed_gate_red_ok(result, dir));
+  return s;
 }
 
 /** `critique`: the read-only critic's verdict, feedback, and unmet criteria. */

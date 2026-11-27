@@ -342,6 +342,29 @@ function archived_restart(recorded: unknown): LoopState['restart'] {
   return reason === 'round_cap' || reason === 'repeat_failure' ? { after_round, reason } : null;
 }
 
+/** Write what a check that ran left, into `dir`: checkride's summary, each
+ * slot's raw output and the digest, or a command's log and exit code. An
+ * iteration's archive keeps it under `check/`, and the seed gate keeps its own
+ * under the run's `seed_gate/`. */
+export function archive_check(dir: string, check: CheckResult): void {
+  mkdirSync(dir, { recursive: true });
+  if (check.runner === 'checkride') {
+    if (check.summary !== undefined) write_json(join(dir, 'summary.json'), check.summary);
+    for (const artifact of check.detail) {
+      if (artifact.path !== null && existsSync(artifact.path)) {
+        writeFileSync(join(dir, basename(artifact.path)), readFileSync(artifact.path));
+      }
+    }
+    if (check.digest !== undefined) writeFileSync(join(dir, 'digest.md'), check.digest);
+    // A checkride check has a log only when it was rejected, and the log
+    // says so.
+    if (check.log !== undefined) writeFileSync(join(dir, 'check.log'), check.log);
+    return;
+  }
+  writeFileSync(join(dir, 'check.log'), check.log ?? '');
+  writeFileSync(join(dir, 'check.exit'), `${String(check.exit_code)}\n`);
+}
+
 /** Archive one completed iteration: verdict files, check artifacts, the
  * build root's patch against the run's baseline (`changes.patch`, when the
  * build root is a git repository), and the per-iteration summary. */
@@ -361,29 +384,7 @@ export function archive_iteration(
   }
 
   const check = state.check;
-  if (check !== null && check.ran) {
-    if (check.runner === 'checkride') {
-      if (check.summary !== undefined) {
-        write_json(join(dir, 'check', 'summary.json'), check.summary);
-      }
-      for (const artifact of check.detail) {
-        if (artifact.path !== null && existsSync(artifact.path)) {
-          writeFileSync(join(dir, 'check', basename(artifact.path)), readFileSync(artifact.path));
-        }
-      }
-      if (check.digest !== undefined) {
-        writeFileSync(join(dir, 'check', 'digest.md'), check.digest);
-      }
-      // A checkride check has a log only when it was rejected, and the log
-      // says so.
-      if (check.log !== undefined) {
-        writeFileSync(join(dir, 'check', 'check.log'), check.log);
-      }
-    } else {
-      writeFileSync(join(dir, 'check', 'check.log'), check.log ?? '');
-      writeFileSync(join(dir, 'check', 'check.exit'), `${String(check.exit_code)}\n`);
-    }
-  }
+  if (check !== null && check.ran) archive_check(join(dir, 'check'), check);
 
   const completed_at = new Date().toISOString();
   write_json(join(dir, 'summary.json'), {

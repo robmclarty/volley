@@ -294,6 +294,7 @@ const VOLLEY_CONFIG_KEYS: Readonly<Record<Exclude<keyof VolleyConfig, ArmlessKey
   verify_url: 'string',
   verify_model: 'string',
   hidden_share: 'number',
+  seed_gate: 'string',
   verifier_allow_hosts: 'strings',
   critic_prefilter: 'string',
   lean_seats: 'boolean',

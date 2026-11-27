@@ -65,6 +65,7 @@
  *
  *   volley_full                           sequence
  *   ├─ open                               the run's state: fresh, or the resumed run's
+ *   ├─ seed_gate                          the gate check on the seed, before any seat is called (no model call): a red one stops the run unless --seed-gate red-ok; a resumed run skips it
  *   ├─ contract                           model call drafting the contract over a throwaway copy of the seed
  *   ├─ tests                              model call writing one test per contract item in a copy of the seed, then each test alone on the seed: rejected and archived, or written into the build root
  *   └─ halves                             loop: the rounds from the seed, then under --worktree once more from the seed with a fresh builder
@@ -166,6 +167,7 @@ import {
   measure_phase,
   record_phase,
   red_first_phase,
+  seed_gate_phase,
   skip_verify_phase,
   regress_phase,
   restart_phase,
@@ -482,7 +484,8 @@ export type FullFlowDeps = FlowDeps & {
 const MAX_HALVES = 2;
 
 /**
- * The full run (`--verify always`): the contract seat over a copy of the
+ * The full run (`--verify always`): the gate check on the seed (D67
+ * (seed-gate-first)), the contract seat over a copy of the
  * seed, the red-first tests from that contract, then the run's rounds, each
  * a fresh builder, the check, the hidden tests and the verifier, with no
  * critic (D39 (verify-seat-flags)). The contract and the tests are each
@@ -504,6 +507,14 @@ export function build_full_flow(deps: FullFlowDeps, resume_from: LoopState | nul
       : step('contract', (s: LoopState, ctx) => contract_run_phase(deps, deps.seed_engine, s, ctx), {
           description: 'model call drafting the contract over a throwaway copy of the seed',
         });
+  const seed_gate: Step<LoopState, LoopState> = step(
+    'seed_gate',
+    (s: LoopState, ctx) => seed_gate_phase(deps, s, ctx, resume_from !== null),
+    {
+      description:
+        'the gate check on the seed, before any seat is called (no model call): a red one stops the run unless --seed-gate red-ok; a resumed run skips it',
+    },
+  );
   const tests: Step<LoopState, LoopState> =
     (resume_from?.red_first ?? null) !== null
       ? step('kept_tests', (s: LoopState) => s, { description: 'the resumed run kept its tests: no tester' })
@@ -549,6 +560,7 @@ export function build_full_flow(deps: FullFlowDeps, resume_from: LoopState | nul
       step('open', (input: RunInput) => input.resume_from ?? initial_state(), {
         description: "the run's state: fresh, or the resumed run's",
       }),
+      seed_gate,
       contract,
       tests,
       loop<LoopState, LoopOutcome, LoopOutcome>({

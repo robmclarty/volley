@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "406031a07976aefd172abeab261e07e3a0c84b2ac0e7453be2feb09cf64eb400"
+    "sha256": "bb208c1e24d0f91a01f492beaa037d5a84cace16968f41c151bc62dc0143980d"
   },
   "contract_paths": [],
   "decisions": [
@@ -1191,17 +1191,26 @@
       ],
       "seam": [
         "src/seed_gate.ts",
-        "src/orchestrator.ts",
         "src/phases.ts",
+        "src/flow.ts",
+        "src/iteration.ts",
         "src/config.ts",
         "src/types.ts",
         "src/cli.ts",
-        "src/acp.ts",
+        "src/matrix.ts",
         "README.md",
         "CHANGELOG.md",
         "test/integration/seed_gate.test.ts",
         "test/integration/cli.test.ts",
-        "test/unit/config.test.ts"
+        "test/integration/acp_turn.test.ts",
+        "test/integration/full_run.test.ts",
+        "test/integration/round_cap.test.ts",
+        "test/integration/narrow_rounds.test.ts",
+        "test/integration/leads.test.ts",
+        "test/integration/pass_on_seed.test.ts",
+        "test/integration/use_ledger.test.ts",
+        "test/integration/caller_items.test.ts",
+        "test/integration/protocol_cli.test.ts"
       ],
       "like": [],
       "stop": "none",

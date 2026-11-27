@@ -83,6 +83,8 @@ function fixture(options: { worktree: boolean; run_id?: string }): Fixture {
     prompt: 'write src/alpha.txt and src/beta.txt',
     criteria: '',
     verify: 'always',
+    // The fixture's check is red until the build, by design (D67 (seed-gate-first)).
+    seed_gate: 'red-ok',
     critic_preset: 'none',
     critic_provider: 'lmstudio',
     critic_model: 'qwen',

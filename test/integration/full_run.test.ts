@@ -88,6 +88,8 @@ function fixture(overrides: Partial<ResolvedConfig> = {}): Fixture {
     prompt: 'write the three files',
     criteria: '',
     verify: 'always',
+    // The fixture's check is red until the build, by design (D67 (seed-gate-first)).
+    seed_gate: 'red-ok',
     critic_preset: 'none',
     critic_provider: 'lmstudio',
     critic_model: 'qwen',
@@ -229,7 +231,9 @@ describe('the full run under --verify always', () => {
       const check = order.indexOf('check', after_build);
       const hidden_run = order.indexOf(`ran ${String(hidden)}`, check);
       const verifier = order.indexOf('verifier');
-      expect(order.indexOf('contract')).toBe(0);
+      // The gate runs on the seed before any seat is called (D67 (seed-gate-first)).
+      expect(order[0]).toBe('check');
+      expect(order.indexOf('contract')).toBe(1);
       expect(order.indexOf('tester')).toBeGreaterThan(order.indexOf('contract'));
       expect(after_build).toBeGreaterThan(order.indexOf('tester'));
       expect(check).toBeGreaterThan(after_build);
@@ -419,6 +423,8 @@ describe('the full run in config', () => {
           workspace: workspace ?? made.workspace,
           check: 'true',
           verify: 'always',
+          // The fixture's check is red until the build, by design (D67 (seed-gate-first)).
+          seed_gate: 'red-ok',
           ...overrides,
         } as VolleyConfig,
         { env: {}, state_dir },

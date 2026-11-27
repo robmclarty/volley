@@ -318,6 +318,14 @@ build by running it, and the harness, not a seat, tallies the verdict. It is
 opt-in: `--verify never`, the default, is the run described above, and
 `--verify auto` is refused until there is data for what it should key on.
 
+- **The seed gate.** Before any seat is called, the harness runs the check
+  once on the workspace as it stands, started as every later check is. A gate
+  that is red there stops the run with exit 5, naming what failed and where
+  its output is kept (`seed_gate/` in the run's state directory), so a gate no
+  builder can fix costs nothing. When making the gate green is the goal, as
+  with a failing test you want fixed, pass `--seed-gate red-ok` and the run
+  goes on. A run with `--check none` has no gate to check, and a resumed run
+  checked when it began.
 - **The contract.** Before anything is built, a contract seat reads the goal
   (and `--criteria`, which is optional here) and a throwaway copy of the
   workspace, and drafts at most 12 items in keyframes form. They are written
@@ -493,8 +501,9 @@ holdout, they gate the run.
   run without `--verify always` runs its check as it always has.
 - **Refused (exit 5).** A builder off `claude_cli` on the host outside
   `volley acp`, whose shell nothing holds away from the state root; a host where the gate check can't
-  be held away from it; a run whose state root is inside the workspace; and
-  `--hidden-share` without `--verify always`.
+  be held away from it; a run whose state root is inside the workspace; a
+  gate that is red on the seed without `--seed-gate red-ok`; and
+  `--hidden-share` or `--seed-gate` without `--verify always`.
 - **Limits.** Outside `volley contain` the hidden tests themselves run the
   builder's code with the check's environment and no confinement, since their
   copies sit under the state root, as the holdout does. Code written to copy

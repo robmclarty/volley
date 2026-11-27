@@ -81,6 +81,8 @@ function fixture(): Fixture {
     prompt: 'write count_words',
     criteria: '',
     verify: 'always',
+    // The fixture's check is red until the build, by design (D67 (seed-gate-first)).
+    seed_gate: 'red-ok',
     critic_preset: 'none',
     critic_provider: 'lmstudio',
     critic_model: 'qwen',

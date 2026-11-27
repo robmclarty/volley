@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** none (at the boundary)
+**Current step:** 56 — feat(loop): the gate checked on the seed before any seat is called
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -60,6 +60,15 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 49. feat(check): the full run's gate check with the state root out of reach
 - ☑ 50. feat(sandbox): D55's fallback, the hidden tests held on the host and run in a second container
 - ☑ 51. feat(verifier): a pass counts only when its command fails on the seed
+- ☐ 52. fix(acp): the tester's tests asked for and held under acp
+- ☐ 53. feat(verdict): a standing test the builder changed, re-run in its seed form
+- ☐ 54. feat(verdict): attention reasons in the verdict, the threshold left to the caller
+- ☐ 55. feat(ledger): a lesson kept with a marked run, printed as a proposed item
+- ☐ 56. feat(loop): the gate checked on the seed before any seat is called
+- ☐ 57. feat(loop): a red seed whose failure hasn't changed stops for a person
+- ☐ 58. feat(cli): a caller's line kept as a constraint
+- ☐ 59. fix(verifier): pnpm through corepack in the verifier's sandbox
+- ☐ 60. fix(worktree): a workspace package's node_modules linked too
 
 ## Park list
 
@@ -158,6 +167,7 @@ Harvest results this boundary:
 - **blocker**: park 30 · real run prep on storium: --worktree links only the root node_modules, so a pnpm workspace whose packages have node_modules of their own (storium's examples/*) has a red gate on the seed (typecheck-examples: Cannot find module 'storium') that no builder can fix; link each workspace package's node_modules, or name the limit and stop at preflight → a pnpm workspace's gate is red on the seed under --worktree; step 60 by D71 (worktree-links-workspace-modules)
 - **blocker**: park 31 · real run real-items-2: a claude_cli verifier can't run pnpm on this Mac, since pnpm is the corepack shim and the verifier's sandbox denies ~/.cache/node/corepack (EPERM on opendir), so the item 'pnpm check passes' ended cannot_verify though the gate itself was green; let the sandbox read the corepack cache, or tally the gate's own green for an item that names the gate command → any item naming pnpm ends cannot_verify on this Mac; step 59 by D70 (verifier-runs-pnpm)
 - **blocker**: park 32 · real run real-items-2: --items plain lines all become S items, so a caller's 'still does X' line is held to fail-on-seed and ends not verified by rule (S4, S5, S6), turning a clean run into satisfied_unverified; let a plain line be marked as a constraint, or read 'still'/'as today' lines as guards → a clean run read satisfied_unverified; step 58 by D69 (caller-constraint-lines)
+
 ## Log
 
 *(The build's history, oldest first. `plumbbob checkpoint` appends an entry here
@@ -1986,3 +1996,5 @@ folder, so it rides the branch into the PR.)*
   **3.** The docs now describe v4, limits included
 
   The README opens on keyframes' Intent, then names the two runs, the full run's six parts and `volley verify`. It gains the review seat, the rounds and restart, and a "What it proves" limit. "Run volley from plumbbob" joins the runciter and Zed sections. Status says the full run is unproven against a plain retry. The CHANGELOG's Unreleased section says what v4 adds and why. `package.json` stays at 0.12.0 for this stop's ruling.
+
+- 2026-11-26 — plan committed · 2b28ab47b

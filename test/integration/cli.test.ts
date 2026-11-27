@@ -294,6 +294,7 @@ describe('volley --help', () => {
       '--review-model',
       '--verifier-allow-host',
       '--hidden-share',
+      '--seed-gate',
       '--critic-prefilter',
       '--lean-seats',
       '--max-iterations',

@@ -62,6 +62,7 @@ import type {
   EffortRung,
   ResolvedConfig,
   RunResult,
+  SeedGateSetting,
   VerifySetting,
   VolleyConfig,
 } from './types.js';
@@ -98,6 +99,7 @@ export type CliFlags = {
   verifyModel?: string;
   /** A number when cac coerced it, as it does `runId`. */
   hiddenShare?: string | number;
+  seedGate?: string;
   contractModel?: string;
   verifierModel?: string;
   reviewModel?: string;
@@ -382,6 +384,7 @@ const CRITIQUE_REFUSED_OPTIONS = [
   '--verify-url <url>',
   '--verify-model <model>',
   '--hidden-share <share>',
+  '--seed-gate <mode>',
   '--critic-prefilter <model[@effort]>',
   '--holdout <command>',
   '--builder-permission-mode <mode>',
@@ -502,6 +505,7 @@ export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
     ...(flags.verifyUrl !== undefined ? { verify_url: String(flags.verifyUrl) } : {}),
     ...(flags.verifyModel !== undefined ? { verify_model: String(flags.verifyModel) } : {}),
     ...(flags.hiddenShare !== undefined ? { hidden_share: Number(flags.hiddenShare) } : {}),
+    ...(flags.seedGate !== undefined ? { seed_gate: String(flags.seedGate) as SeedGateSetting } : {}),
     ...(flags.contractModel !== undefined ? { contract_model: String(flags.contractModel) } : {}),
     ...(flags.verifierModel !== undefined ? { verifier_model: String(flags.verifierModel) } : {}),
     ...(flags.reviewModel !== undefined ? { review_model: String(flags.reviewModel) } : {}),
@@ -661,6 +665,7 @@ async function main(argv: string[]): Promise<number> {
     .option('--review-model <model>', "With --verify always, the review seat's model (default: --verify-model)")
     .option('--verifier-allow-host <host>', "With --verify always, a LAN host (a private or link-local IP, or a .local name) a claude_cli verifier's shell may reach, beside the run's seat URLs; repeat it or separate with commas (default: none)")
     .option('--hidden-share <share>', "With --verify always, the share of the accepted tests, 0 to 1, kept out of the workspace and run only after a green gate, rounded down with one hidden once three are accepted (default: a third)")
+    .option('--seed-gate <mode>', 'With --verify always, what a gate that is red on the seed does, before any seat is called: stop ends the run there by name; red-ok goes on, for a goal that is to make the gate green (default: stop)')
     .option('--critic-prefilter <model[@effort]>', 'Retired: refused. --verify always has a verifier run the build and the harness re-run its claims instead')
     .option('--lean-seats', 'Run the read-mostly seats (the critic, and the contract, tester and review seats of --verify always) in a smaller Claude Code session, claude_cli only (default: off)')
     .option('--max-iterations <n>', 'Iteration cap (default: 10). With --verify always, the rounds from the seed (default: 3); under --worktree a run that uses them all, or sees the same failure twice running, restarts once from the seed with a fresh builder for as many again')
