@@ -21,6 +21,8 @@
  * Under `--lean-seats`, a read-mostly seat also holds only the tools its job
  * uses (`lean_seat_call`).
  */
+import { homedir } from 'node:os';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ResolvedConfig } from './types.js';
 
 /** Whether a seat this run drives runs on the Claude CLI. A critique or a
@@ -66,6 +68,54 @@ export const REVIEW_DISALLOWED_TOOLS = 'Write,Edit,MultiEdit,NotebookEdit,Bash';
  * seat's call passes no `settings_args()` of its own (fascicle refuses a
  * second `--settings` under the sandbox). */
 export const VERIFIER_ALLOWED_TOOLS = ['Read(/**)', 'Edit(/**)', 'Bash'] as const;
+
+/**
+ * Where corepack keeps the package managers it has fetched, as corepack
+ * reads it: `COREPACK_HOME`, else `node/corepack` under `XDG_CACHE_HOME`
+ * (or `LOCALAPPDATA` on Windows), else under `~/.cache`. The `pnpm` and
+ * `yarn` shims corepack installs read the pinned version from there, so a
+ * verifier's sandbox that can't read it can't run `pnpm` at all: in the real
+ * run real-items-2, the item '`pnpm check` passes' ended `cannot_verify` on
+ * `EPERM` opening `~/.cache/node/corepack` while the gate itself was green
+ * (D70 (verifier-runs-pnpm)). A relative setting is no path corepack reads
+ * the same from every directory, so it falls through as corepack's own
+ * reader does not, to the next.
+ */
+export function corepack_cache(
+  env: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir(),
+): string {
+  const set = (name: string): string | null => {
+    const value = env[name];
+    return value !== undefined && value !== '' && isAbsolute(value) ? value : null;
+  };
+  const own = set('COREPACK_HOME');
+  if (own !== null) return resolve(own);
+  const cache = set('XDG_CACHE_HOME') ?? (platform === 'win32' ? set('LOCALAPPDATA') : null) ?? join(home, '.cache');
+  return resolve(cache, 'node', 'corepack');
+}
+
+/** Whether `path` is `root` or under it. */
+function covers(path: string, root: string): boolean {
+  const rel = relative(resolve(path), resolve(root));
+  return rel === '' || (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel));
+}
+
+/** The paths outside its copy a `claude_cli` verifier's shell may read: the
+ * corepack cache, so a command that starts with the `pnpm` shim runs (D70
+ * (verifier-runs-pnpm)), unless it is or holds the run's state root, which
+ * no seat may read (keyframes C12 (hidden-holdout)). Read only: the seat
+ * writes nowhere but its copy. No other seat's list changes. */
+export function verifier_read_paths(
+  env: Readonly<Record<string, string | undefined>>,
+  state_root: string | null,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir(),
+): string[] {
+  const cache = corepack_cache(env, platform, home);
+  return state_root !== null && covers(cache, state_root) ? [] : [cache];
+}
 
 /** Refused to the verifier outright: the two tools that reach the network
  * from the CLI's own process, where the sandbox doesn't bind them, and

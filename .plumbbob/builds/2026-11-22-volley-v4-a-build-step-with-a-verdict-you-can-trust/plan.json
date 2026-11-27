@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "c7148fcb7c6037d9bf09ebb7f14974c4dc632ea75cd1ea8ef2c2b632c6d1bfb7"
+    "sha256": "1d3929f18fb050b635af988bb3213a7644840be461563b0d600483da656deea0"
   },
   "contract_paths": [],
   "decisions": [
@@ -1271,7 +1271,7 @@
         "text": "`pnpm exec vitest run test/integration/caller_items.test.ts test/unit/protocol.test.ts` passes; a plain `--items` line and a runciter criteria line that open with `C:` come back as C items with the rest of the line as their text, word for word, in the caller's order beside the S items, a C item's pass that also passes on the seed counts as a guard and not as 'not verified', and a file with no such line reads as today; the rule is D69 (caller-constraint-lines)"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-59",

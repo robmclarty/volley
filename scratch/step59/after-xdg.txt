@@ -1,0 +1,3 @@
+[WARN] Issue while reading "/Users/robmclarty/.npmrc". EPERM: operation not permitted, open '/Users/robmclarty/.npmrc'
+11.1.2
+exit=0

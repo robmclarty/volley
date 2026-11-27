@@ -168,8 +168,21 @@ type VerifierStepDeps = {
  * only with `NODE_USE_ENV_PROXY=1`, so without it a Node product the seat runs
  * can't reach an allowlisted LAN host, the model server it calls included
  * (D53 (verifier-lan-only)). Outside the sandbox no proxy is named and the
- * setting does nothing. */
-const VERIFIER_SEAT_ENV: Readonly<Record<string, string>> = { NODE_USE_ENV_PROXY: '1' };
+ * setting does nothing.
+ *
+ * The two config paths point at nothing: the sandbox refuses every read in
+ * the home directory, and `pnpm` stops on an `EPERM` opening its global
+ * config (`~/Library/Preferences/pnpm/config.yaml` on macOS, beside its
+ * `auth.ini`) and warns on `~/.npmrc`, where a path that isn't there reads as
+ * no config. A live session on 2026-11-26 ran `pnpm --version` to exit 1 on
+ * the corepack cache, then on the global config, and to `11.1.2` and exit 0
+ * with both set and the cache readable (D70 (verifier-runs-pnpm)). It grants
+ * no read: the user's own npm and pnpm settings were never the seat's. */
+const VERIFIER_SEAT_ENV: Readonly<Record<string, string>> = {
+  NODE_USE_ENV_PROXY: '1',
+  XDG_CONFIG_HOME: '/var/empty/volley-verifier-config',
+  NPM_CONFIG_USERCONFIG: '/var/empty/volley-verifier-npmrc',
+};
 
 function verifier_tool_options(
   deps: VerifierStepDeps,
@@ -443,6 +456,8 @@ export async function run_verifier(
               linked_modules: deps.linked_modules,
               network_allowlist: verifier_network_allowlist(verifier_network(config), env),
               env,
+              // The corepack cache it may read is never the state root (D70 (verifier-runs-pnpm)).
+              state_root: config.state_dir,
             })
           : null;
       try {

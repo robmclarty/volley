@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { run } from 'fascicle';
 import {
   BUILDER_ALLOWED_TOOLS,
+  corepack_cache,
   CONTRACT_ALLOWED_TOOLS,
   CONTRACT_DISALLOWED_TOOLS,
   CRITIC_ALLOWED_TOOLS,
@@ -16,7 +17,9 @@ import {
   tester_allowed_tools,
   TESTER_DISALLOWED_TOOLS,
   version_below,
+  verifier_read_paths,
 } from '../../src/claude_cli_permissions.js';
+import { builder_claude_cli_config, verifier_claude_cli_config } from '../../src/engine.js';
 import { DEFAULT_GATE_PATTERNS } from '../../src/changes.js';
 import { make_contract_step } from '../../src/contract/run.js';
 import { writable_gate_patterns } from '../../src/tester/tools.js';
@@ -138,5 +141,60 @@ describe('version_below', () => {
     expect(version_below([2, 2, 0], MIN_CLAUDE_WRITE_BLOCK)).toBe(false);
     expect(version_below([1, 9, 999], MIN_CLAUDE_READ_BLOCK)).toBe(true);
     expect(version_below([3, 0, 0], MIN_CLAUDE_READ_BLOCK)).toBe(false);
+  });
+});
+
+describe("a claude_cli verifier's read paths (D70 (verifier-runs-pnpm))", () => {
+  it("finds corepack's cache as corepack does: COREPACK_HOME, then XDG_CACHE_HOME, then LOCALAPPDATA on Windows, then ~/.cache", () => {
+    expect(corepack_cache({}, 'darwin', '/Users/u')).toBe('/Users/u/.cache/node/corepack');
+    expect(corepack_cache({}, 'linux', '/home/u')).toBe('/home/u/.cache/node/corepack');
+    expect(corepack_cache({ XDG_CACHE_HOME: '/xdg/cache' }, 'linux', '/home/u')).toBe('/xdg/cache/node/corepack');
+    expect(corepack_cache({ COREPACK_HOME: '/opt/corepack', XDG_CACHE_HOME: '/xdg' }, 'linux', '/home/u')).toBe(
+      '/opt/corepack',
+    );
+    expect(corepack_cache({ LOCALAPPDATA: '/c/AppData/Local' }, 'win32', '/c/u')).toBe('/c/AppData/Local/node/corepack');
+    expect(corepack_cache({ LOCALAPPDATA: '/c/AppData/Local' }, 'linux', '/home/u')).toBe('/home/u/.cache/node/corepack');
+    // A relative or empty setting is passed over for the next.
+    expect(corepack_cache({ COREPACK_HOME: 'rel/path', XDG_CACHE_HOME: '' }, 'linux', '/home/u')).toBe(
+      '/home/u/.cache/node/corepack',
+    );
+  });
+
+  it('lists the corepack cache among the paths the sandbox may read, and leaves the state root denied', () => {
+    const entry = verifier_claude_cli_config({
+      copy_root: '/tmp/volley-verify-abc/build',
+      linked_modules: null,
+      platform: 'darwin',
+      home: '/Users/u',
+      env: {},
+      state_root: '/Users/u/.local/state/volley',
+    });
+    const sandbox = entry.sandbox as { additional_read_paths?: readonly string[]; additional_write_paths?: readonly string[] } | undefined;
+    expect(sandbox?.additional_read_paths).toEqual(['/Users/u/.cache/node/corepack']);
+    // Read only: the seat writes nowhere but its copy.
+    expect(sandbox?.additional_write_paths).toBeUndefined();
+    // No path it may read is the state root or holds it.
+    for (const path of sandbox?.additional_read_paths ?? []) {
+      expect('/Users/u/.local/state/volley'.startsWith(path)).toBe(false);
+    }
+  });
+
+  it('leaves the cache off when it is the state root or holds it, so the state root is never readable', () => {
+    expect(verifier_read_paths({ COREPACK_HOME: '/Users/u/state' }, '/Users/u/state/volley', 'darwin', '/Users/u')).toEqual([]);
+    expect(verifier_read_paths({ COREPACK_HOME: '/Users/u/state' }, '/Users/u/state', 'darwin', '/Users/u')).toEqual([]);
+    expect(verifier_read_paths({}, '/Users/u/.local/state/volley', 'darwin', '/Users/u')).toEqual([
+      '/Users/u/.cache/node/corepack',
+    ]);
+    expect(verifier_read_paths({}, null, 'darwin', '/Users/u')).toEqual(['/Users/u/.cache/node/corepack']);
+  });
+
+  it("changes no other seat's sandbox: the builder's reads no corepack cache", () => {
+    const entry = builder_claude_cli_config({
+      build_root: '/w',
+      state_root: '/Users/u/.local/state/volley',
+      linked_modules: null,
+      env: {},
+    });
+    expect(JSON.stringify(entry.sandbox)).not.toContain('corepack');
   });
 });

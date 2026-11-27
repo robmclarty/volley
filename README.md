@@ -1082,7 +1082,12 @@ volley verify --workspace ./build --baseline <seed-rev> \
   `claude_cli` verifier runs under Claude Code's own sandbox, and is refused
   where that isn't available.
 - **What a `claude_cli` verifier's shell can reach.** It writes and reads
-  only its copy. On macOS its commands may bind ports on localhost
+  only its copy, and beyond it reads corepack's cache alone (`COREPACK_HOME`,
+  else `node/corepack` under `XDG_CACHE_HOME` or `~/.cache`), so a command
+  that starts with the `pnpm` shim runs; a cache that is or holds the state
+  root is left off. Its `XDG_CONFIG_HOME` and `NPM_CONFIG_USERCONFIG` point at
+  nothing, since your own pnpm and npm config (and the `auth.ini` beside it)
+  are not the seat's to read. On macOS its commands may bind ports on localhost
   (`allow_local_binding`), so it can start a web product and try it; that
   also opens *every* port on localhost to them, so a local service that takes
   no authentication (a local Ollama, a dev database) can be used by the

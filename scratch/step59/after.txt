@@ -1,0 +1,3 @@
+[ERROR] EPERM: operation not permitted, open '/Users/robmclarty/Library/Preferences/pnpm/config.yaml'
+For help, run: pnpm help
+exit=1

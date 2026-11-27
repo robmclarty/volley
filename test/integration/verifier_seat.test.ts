@@ -490,8 +490,13 @@ describe('a claude_cli verifier', () => {
         claude_cli: {
           allowed_tools: ['Read(/**)', 'Edit(/**)', 'Bash'],
           extra_args: ['--disallowedTools', 'WebFetch,WebSearch,NotebookEdit'],
-          // Node's fetch takes the sandbox's proxy, the one way to an allowlisted host.
-          env: { NODE_USE_ENV_PROXY: '1' },
+          // Node's fetch takes the sandbox's proxy, the one way to an allowlisted host,
+          // and pnpm's and npm's user configs, which the sandbox refuses, point at nothing.
+          env: {
+            NODE_USE_ENV_PROXY: '1',
+            XDG_CONFIG_HOME: '/var/empty/volley-verifier-config',
+            NPM_CONFIG_USERCONFIG: '/var/empty/volley-verifier-npmrc',
+          },
         },
       });
       expect([...VERIFIER_ALLOWED_TOOLS]).toEqual(['Read(/**)', 'Edit(/**)', 'Bash']);
@@ -523,39 +528,50 @@ describe('a claude_cli verifier', () => {
       copy_root: '/private/tmp/volley-verify-abc/build',
       linked_modules: null,
       platform: 'darwin',
+      home: '/Users/u',
       env: { VOLLEY_AUTH_MODE: 'oauth', ANTHROPIC_API_KEY: 'sk-ant-secret' },
     });
     expect(entry.default_cwd).toBe('/private/tmp/volley-verify-abc/build');
-    expect(entry.sandbox).toEqual({ kind: 'claude_code', allow_local_binding: true });
+    expect(entry.sandbox).toEqual({
+      kind: 'claude_code',
+      allow_local_binding: true,
+      additional_read_paths: ['/Users/u/.cache/node/corepack'],
+    });
     expect(entry.setting_sources).toEqual([]);
     expect(entry.auth_mode).toBe('oauth');
     expect(entry.omit_env).toEqual(['OPENROUTER_API_KEY', 'ANTHROPIC_API_KEY']);
     expect('api_key' in entry).toBe(false);
   });
 
-  it("may read the workspace's install when its copy links to it, and nothing else outside", () => {
+  it("may read the workspace's install when its copy links to it, and corepack's cache, and nothing else outside", () => {
     const entry = verifier_claude_cli_config({
       copy_root: '/private/tmp/volley-verify-abc/build',
       linked_modules: '/work/repo/node_modules',
       platform: 'darwin',
+      home: '/Users/u',
       env: {},
     });
     expect(entry.sandbox).toEqual({
       kind: 'claude_code',
       allow_local_binding: true,
-      additional_read_paths: ['/work/repo/node_modules'],
+      additional_read_paths: ['/work/repo/node_modules', '/Users/u/.cache/node/corepack'],
     });
   });
 
   it('binds localhost on macOS alone, where the key does something, and reaches its allowlist and no other host', () => {
-    const on = (platform: NodeJS.Platform, network_allowlist?: string[]) =>
-      verifier_claude_cli_config({
+    const on = (platform: NodeJS.Platform, network_allowlist?: string[]) => {
+      const sandbox = verifier_claude_cli_config({
         copy_root: '/tmp/volley-verify-abc/build',
         linked_modules: null,
         platform,
         env: {},
         ...(network_allowlist !== undefined ? { network_allowlist } : {}),
       }).sandbox;
+      // The read paths are their own test's; this one is the network's.
+      if (sandbox === undefined) return sandbox;
+      const { additional_read_paths: _reads, ...rest } = sandbox as typeof sandbox & { additional_read_paths?: string[] };
+      return rest;
+    };
     expect(on('darwin')).toEqual({ kind: 'claude_code', allow_local_binding: true });
     // On Linux and WSL2 each command has its own loopback already.
     expect(on('linux')).toEqual({ kind: 'claude_code' });

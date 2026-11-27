@@ -1,0 +1,15 @@
+```
+node:internal/process/promises:394
+    triggerUncaughtException(err, true /* fromPromise */);
+    ^
+
+[Error: EPERM: operation not permitted, opendir '/Users/robmclarty/.cache/node/corepack/v1/pnpm'] {
+  errno: -1,
+  code: 'EPERM',
+  syscall: 'opendir',
+  path: '/Users/robmclarty/.cache/node/corepack/v1/pnpm'
+}
+
+Node.js v24.22.3
+exit=1
+```

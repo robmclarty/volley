@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { isIP } from 'node:net';
 import { create_engine } from 'fascicle';
 import type { Engine, ProviderConfigMap, PricingTable } from 'fascicle';
+import { verifier_read_paths } from './claude_cli_permissions.js';
 import { config_error } from './types.js';
 import type { BuilderProvider, CriticProvider, ResolvedConfig } from './types.js';
 
@@ -369,6 +370,13 @@ export type VerifierSandboxOptions = {
    * binding is set on macOS alone. */
   platform?: NodeJS.Platform;
   env?: Record<string, string | undefined>;
+  /** The run's state root, which the shell may never read: a corepack cache
+   * that is it or holds it is left off the read paths. Null or absent when
+   * the run keeps its state in the workspace. */
+  state_root?: string | null;
+  /** The home directory the corepack cache defaults under, `os.homedir()`
+   * unless a test says. */
+  home?: string;
 };
 
 /**
@@ -396,6 +404,10 @@ export type VerifierSandboxOptions = {
  *   other port on localhost too, a local model server included. On Linux and
  *   WSL2 each command has a loopback of its own already, and the key does
  *   nothing there, so it is left off.
+ * - `additional_read_paths` holds corepack's cache, so the `pnpm` shim can
+ *   read the version it pins (D70 (verifier-runs-pnpm)), and the
+ *   workspace's `node_modules` when the copy links to it. Neither is ever
+ *   the state root (`verifier_read_paths`).
  * - No `additional_write_paths`: the copy is the working directory.
  * - No setting sources: the copy holds the builder's files, and a
  *   `.claude/settings.json` among them must not configure the seat that
@@ -405,14 +417,20 @@ export function verifier_claude_cli_config(
   options: VerifierSandboxOptions,
 ): NonNullable<ProviderConfigMap['claude_cli']> {
   const allowlist = [...(options.network_allowlist ?? [])];
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const reads = [
+    ...(options.linked_modules !== null ? [options.linked_modules] : []),
+    ...verifier_read_paths(env, options.state_root ?? null, platform, options.home),
+  ];
   return {
-    ...claude_cli_config(options.copy_root, options.env ?? process.env),
+    ...claude_cli_config(options.copy_root, env),
     setting_sources: [],
     sandbox: {
       kind: 'claude_code',
       ...(allowlist.length > 0 ? { network_allowlist: allowlist } : {}),
-      ...((options.platform ?? process.platform) === 'darwin' ? { allow_local_binding: true } : {}),
-      ...(options.linked_modules !== null ? { additional_read_paths: [options.linked_modules] } : {}),
+      ...(platform === 'darwin' ? { allow_local_binding: true } : {}),
+      ...(reads.length > 0 ? { additional_read_paths: reads } : {}),
     },
   };
 }

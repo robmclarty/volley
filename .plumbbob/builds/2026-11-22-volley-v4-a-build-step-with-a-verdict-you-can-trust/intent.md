@@ -392,7 +392,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/seed_gate.ts`, `src/loop_state.ts`, `src/phases.ts`, `src/flow.ts`, `src/summary.ts`, `README.md`, `test/integration/seed_gate.test.ts`
     - proof: `pnpm exec vitest run test/integration/seed_gate.test.ts` passes; under `--seed-gate red-ok`, two rounds from the seed that each end on a failed check with exactly the seed's failed checks end the run `needs_person` with exit 9 and a line that says the gate was red before the build, a round that changes which checks fail keeps the run going, and a run whose seed gate was green is as today; the rule is D68 (red-seed-unchanged-stops)
     - model: opus (a stopping rule)
-58. [ ] feat(cli): a caller's line kept as a constraint
+58. [x] feat(cli): a caller's line kept as a constraint
     - seam: `src/contract/index.ts`, `src/contract/schema.ts`, `src/protocol/runciter_run.ts`, `README.md`, `test/integration/caller_items.test.ts`, `test/unit/protocol.test.ts`
     - proof: `pnpm exec vitest run test/integration/caller_items.test.ts test/unit/protocol.test.ts` passes; a plain `--items` line and a runciter criteria line that open with `C:` come back as C items with the rest of the line as their text, word for word, in the caller's order beside the S items, a C item's pass that also passes on the seed counts as a guard and not as 'not verified', and a file with no such line reads as today; the rule is D69 (caller-constraint-lines)
     - model: sonnet (a line prefix and its tests)

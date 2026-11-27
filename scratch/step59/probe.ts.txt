@@ -1,0 +1,40 @@
+// Step 59 probe: a live verifier-shaped claude_cli session under volley's own
+// verifier sandbox config runs `pnpm --version` in a throwaway copy that pins
+// pnpm through packageManager, as storium and volley do.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { create_engine } from 'fascicle';
+import { VERIFIER_ALLOWED_TOOLS, VERIFIER_DISALLOWED_TOOLS } from '../../src/claude_cli_permissions.ts';
+import { verifier_claude_cli_config } from '../../src/engine.ts';
+
+const label = process.argv[2] ?? 'probe';
+const copy = mkdtempSync(join(tmpdir(), 'volley-verify-probe-'));
+writeFileSync(join(copy, 'package.json'), JSON.stringify({ name: 'probe', packageManager: 'pnpm@11.1.2' }) + '\n');
+const entry = verifier_claude_cli_config({ copy_root: copy, linked_modules: null, env: process.env });
+console.log('sandbox:', JSON.stringify(entry.sandbox));
+const engine = create_engine({ providers: { claude_cli: entry } });
+let content = '';
+try {
+  const result = await engine.generate({
+    provider: 'claude_cli',
+    model: 'haiku',
+    prompt: 'Run exactly `pnpm --version 2>&1; echo "exit=$?"` with Bash once, then reply with its whole output verbatim and nothing else.',
+    provider_options: {
+      claude_cli: {
+        allowed_tools: [...VERIFIER_ALLOWED_TOOLS],
+        extra_args: ['--disallowedTools', VERIFIER_DISALLOWED_TOOLS],
+        env: { NODE_USE_ENV_PROXY: '1', ...(JSON.parse(process.argv[3] ?? '{}') as Record<string, string>) },
+      },
+    },
+  });
+  content = String(result.content);
+} catch (err) {
+  content = `ERROR: ${String(err)}`;
+} finally {
+  await engine.dispose();
+  rmSync(copy, { recursive: true, force: true });
+}
+mkdirSync('scratch/step59', { recursive: true });
+writeFileSync(`scratch/step59/${label}.txt`, content + '\n');
+console.log(`--- ${label} ---\n${content}`);
