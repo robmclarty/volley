@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "bb208c1e24d0f91a01f492beaa037d5a84cace16968f41c151bc62dc0143980d"
+    "sha256": "00a279d1f18ed70c2b5f272451c69b7f055317625559faac2ce412487e0dc315"
   },
   "contract_paths": [],
   "decisions": [
@@ -1220,7 +1220,7 @@
         "text": "`pnpm exec vitest run test/integration/seed_gate.test.ts` passes; the step opens at its pause with the mechanism shown on real-items-1's workspace, then: under `--verify always` a gate that is red on the seed stops the run before any model call with exit 5, naming the failed checks and the archive of their output under the run's state directory, a green one goes on to the contract seat, `--seed-gate red-ok` goes on from a red one and says so on stderr, a run with `--check none`, a resumed run and a run without `--verify always` run no seed gate (C2 (baseline-holds)), and under acp the seed gate asks as the check does; the rule is D67 (seed-gate-first)"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-57",

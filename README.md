@@ -324,8 +324,12 @@ opt-in: `--verify never`, the default, is the run described above, and
   its output is kept (`seed_gate/` in the run's state directory), so a gate no
   builder can fix costs nothing. When making the gate green is the goal, as
   with a failing test you want fixed, pass `--seed-gate red-ok` and the run
-  goes on. A run with `--check none` has no gate to check, and a resumed run
-  checked when it began.
+  goes on. It keeps which checks failed on the seed, and when the first two
+  rounds each end on a failed check with exactly those, the builds haven't
+  moved the gate, so the run stops as `needs_person` (exit 9), saying the gate
+  was red before the build and the same checks are still red; a round that
+  changes which checks fail keeps the run going. A run with `--check none`
+  has no gate to check, and a resumed run checked when it began.
 - **The contract.** Before anything is built, a contract seat reads the goal
   (and `--criteria`, which is optional here) and a throwaway copy of the
   workspace, and drafts at most 12 items in keyframes form. They are written
@@ -388,7 +392,9 @@ opt-in: `--verify never`, the default, is the run described above, and
   conflicting with the goal, or two items as contradicting each other (both
   ids on the first line of `VOLLEY_TEST_CONFLICT.md`), or the same failure
   came back in the last two rounds after the restart (or with no restart to
-  take, without `--worktree`). A gate edit and the cost cap end it as they end any run.
+  take, without `--worktree`), or under `--seed-gate red-ok` the first two
+  rounds left the seed's failed checks red; its summary's first line after
+  the status, and `needs_person` in `--json`, say why. A gate edit and the cost cap end it as they end any run.
 - **The seats.** `--verify-provider`, `--verify-url` and `--verify-model`
   set the contract, tester and verifier seats, each defaulting to the
   critic's value; `--contract-model`, `--tester-model`, `--verifier-model`
@@ -725,7 +731,7 @@ checkride.
 | 6 | Critic, contract seat or verifier error (schema validation failed after repair attempts, or the seat's report was refused). |
 | 7 | Cost cap reached. |
 | 8 | The builder edited the gate and `--fail-on-gate-edit` was set. |
-| 9 | Under `--verify always`, `needs_person`: the builder flagged a test as conflicting with the goal or two items as contradicting each other, or the same failure came back in the last two rounds with no restart left to take. The run stops for a person to rule on what it names. |
+| 9 | Under `--verify always`, `needs_person`: the builder flagged a test as conflicting with the goal or two items as contradicting each other, or the same failure came back in the last two rounds with no restart left to take, or under `--seed-gate red-ok` the first two rounds failed exactly the checks that failed on the seed. The run stops for a person to rule on what it names. |
 | 130 | Interrupted (SIGINT); resumable. |
 
 Under `--protocol runciter.run/1` volley exits by the protocol's own table

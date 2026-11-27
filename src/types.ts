@@ -93,8 +93,10 @@ export type RunVerdictStatus = 'satisfied' | 'satisfied_unverified' | 'not_conve
 /** Why a full run stopped for a person: a build flagged a test as conflicting
  * with the goal, the same failure came back (after the restart, or in two
  * rounds running where there was no restart to take), or two items
- * contradict. */
-export type NeedsPersonReason = 'test_conflict' | 'same_failure_again' | 'items_contradict';
+ * contradict, or under `--seed-gate red-ok` the gate that was red on the
+ * seed was red the same way after the half's first two rounds (D68
+ * (red-seed-unchanged-stops)). */
+export type NeedsPersonReason = 'test_conflict' | 'same_failure_again' | 'items_contradict' | 'red_seed_unchanged';
 
 /** A `needs_person` ending, and what it names: the item or file a conflict
  * flagged, the failures' subjects that came back, or the two items. */
@@ -678,7 +680,12 @@ export type BuilderStepRecord = {
   tool_calls: Array<{ name: string; output_chars: number }>;
 };
 
-export type HaltReason = 'cost_cap' | 'gate_edit' | 'test_conflict' | null;
+export type HaltReason = 'cost_cap' | 'gate_edit' | 'test_conflict' | 'red_seed_unchanged' | null;
+
+/** The checks that failed on the seed, as a full run under `--seed-gate
+ * red-ok` keeps them to compare each round's against: checkride's failing
+ * slots by name, or a command's exit code when it names none. */
+export type SeedRed = { failing_slots: string[]; exit_code: number | null };
 
 /** A build's flag that a test conflicts with the goal: the contract item it
  * named, or null when it named none the run has a test for, and where the
@@ -808,6 +815,16 @@ export type LoopState = {
    * fresh builder; null before it, in a run that never restarts, and on
    * every other run. Kept for the whole run, and read back on resume. */
   restart: RestartRecord | null;
+  /** The checks that failed on the seed when the full run went on from a
+   * red seed gate under `--seed-gate red-ok`; null when the seed gate was
+   * green, didn't run, or the run isn't the full one. Kept for the whole
+   * run, and read back on resume. */
+  seed_red: SeedRed | null;
+  /** How many of the current half's opening rounds, in a row from its
+   * first, ended on a failed check with exactly the seed's failed checks
+   * (D68 (red-seed-unchanged-stops)). Two stops the run for a person. Back
+   * to 0 at the restart; 0 on every run with no red seed. */
+  seed_unchanged: number;
 };
 
 /** Why a full run's first rounds ended with a restart: the round cap came
@@ -994,6 +1011,12 @@ export type RunResult = {
    * ran: no gate went green, or too few tests to hide one (D46
    * (first-green-hidden)). Absent on every other run. Additive. */
   hidden_first_green?: FirstGreenHidden | null;
+  /** Why a full run that ended `needs_person` stopped for a person: the
+   * reason, what it names, and the line that says so, as the run's verdict
+   * reads it (a red seed the rounds left red, D68
+   * (red-seed-unchanged-stops), says the gate was red before the build).
+   * Absent on every other ending and every other run. Additive. */
+  needs_person?: NeedsPerson & { line: string };
   /** Where this run keeps its config, summary, trajectory, feedback, verdict,
    * and iterations: `<state_dir>/<run_id>/` under a state root, else the
    * workspace's `.volley/`. Inside the sandbox container it is the container's

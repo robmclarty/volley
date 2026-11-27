@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 56 — feat(loop): the gate checked on the seed before any seat is called
+**Current step:** 57 — feat(loop): a red seed whose failure hasn't changed stops for a person
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -64,7 +64,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☐ 53. feat(verdict): a standing test the builder changed, re-run in its seed form
 - ☐ 54. feat(verdict): attention reasons in the verdict, the threshold left to the caller
 - ☐ 55. feat(ledger): a lesson kept with a marked run, printed as a proposed item
-- ☐ 56. feat(loop): the gate checked on the seed before any seat is called
+- ☑ 56. feat(loop): the gate checked on the seed before any seat is called
 - ☐ 57. feat(loop): a red seed whose failure hasn't changed stops for a person
 - ☐ 58. feat(cli): a caller's line kept as a constraint
 - ☐ 59. fix(verifier): pnpm through corepack in the verifier's sandbox
@@ -99,12 +99,12 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] live run step50-live-2: a glm-4.7-flash tester named a test file per item but never called write_file, so all 11 items stood untested and the full run went on with no red-first tests; consider stopping the run (or warning loudly) when the tester leaves every item untested
 - [x] volley verify (src/flow.ts, outside step 51's seam) still counts a pass on the build alone; it has --baseline, so the same seed re-run could hold its passes to the build too
 - [x] Under acp --verify always, run the seed check and the hidden tests under check_confinement, and make the seed check's commands ask in Zed like the check (security review of step 40's tester relaxation; Rob chose this over reverting it)
-- [ ] a contained full run never reaches the real-use ledger: the container binds only the run's own directory over a tmpfs state root (src/sandbox.ts run_state), so record_use_run's ledger.jsonl is written in the tmpfs and lost with the container; step50-live-3 ended satisfied under --verify always and left no entry. Host runs on Claude seats are unaffected. Fix before any local-builder run is counted in volley ledger
-- [ ] a runciter run's ledger line lands in <run_dir>/volley/ledger.jsonl, since protocol mode sets the state root there, so plain volley ledger never counts it and the false-pass count is split across roots; decide whether protocol mode also appends to the default root's ledger
+- [x] a contained full run never reaches the real-use ledger: the container binds only the run's own directory over a tmpfs state root (src/sandbox.ts run_state), so record_use_run's ledger.jsonl is written in the tmpfs and lost with the container; step50-live-3 ended satisfied under --verify always and left no entry. Host runs on Claude seats are unaffected. Fix before any local-builder run is counted in volley ledger
+- [x] a runciter run's ledger line lands in <run_dir>/volley/ledger.jsonl, since protocol mode sets the state root there, so plain volley ledger never counts it and the false-pass count is split across roots; decide whether protocol mode also appends to the default root's ledger
 - [x] real run real-items-1: the full run never runs the gate check on the seed under its own confinement before spending, so a gate that is red for a reason no builder can fix (here volley's test/setup.ts listing the real state root, EPERM under the Seatbelt profile, 106 of 106 test files failing at setup) burned six rounds and a restart; check the seed's gate under check_confinement at preflight and stop by name (P1 fail-before-spend)
 - [x] real run real-items-1: the gate failed identically six rounds running (same slot, same 106 files, same error) and the run went to the cap and the restart; the same-failure-twice rule reads verifier items only, so an unchanged gate failure could end needs_person after two rounds
 - [x] test/setup.ts lists the real state root to guard it, which the full run's gate confinement denies, so volley can't be the workspace of its own full run on a Mac; treat EPERM there as the root being out of reach
-- [ ] volley's own suite can't be green under the full run's gate confinement on a Mac even with test/setup.ts fixed: 19 files still fail, some because their tests resolve a config under the real state root (not writable there), the rest because they start sandbox-exec themselves and macOS refuses a nested sandbox (sandbox_apply: Operation not permitted); any workspace whose tests start sandbox-exec hits the second
+- [x] volley's own suite can't be green under the full run's gate confinement on a Mac even with test/setup.ts fixed: 19 files still fail, some because their tests resolve a config under the real state root (not writable there), the rest because they start sandbox-exec themselves and macOS refuses a nested sandbox (sandbox_apply: Operation not permitted); any workspace whose tests start sandbox-exec hits the second
 - [x] real run prep on storium: --worktree links only the root node_modules, so a pnpm workspace whose packages have node_modules of their own (storium's examples/*) has a red gate on the seed (typecheck-examples: Cannot find module 'storium') that no builder can fix; link each workspace package's node_modules, or name the limit and stop at preflight
 - [x] real run real-items-2: a claude_cli verifier can't run pnpm on this Mac, since pnpm is the corepack shim and the verifier's sandbox denies ~/.cache/node/corepack (EPERM on opendir), so the item 'pnpm check passes' ended cannot_verify though the gate itself was green; let the sandbox read the corepack cache, or tally the gate's own green for an item that names the gate command
 - [x] real run real-items-2: --items plain lines all become S items, so a caller's 'still does X' line is held to fail-on-seed and ends not verified by rule (S4, S5, S6), turning a clean run into satisfied_unverified; let a plain line be marked as a constraint, or read 'still'/'as today' lines as guards
@@ -167,6 +167,10 @@ Harvest results this boundary:
 - **blocker**: park 30 · real run prep on storium: --worktree links only the root node_modules, so a pnpm workspace whose packages have node_modules of their own (storium's examples/*) has a red gate on the seed (typecheck-examples: Cannot find module 'storium') that no builder can fix; link each workspace package's node_modules, or name the limit and stop at preflight → a pnpm workspace's gate is red on the seed under --worktree; step 60 by D71 (worktree-links-workspace-modules)
 - **blocker**: park 31 · real run real-items-2: a claude_cli verifier can't run pnpm on this Mac, since pnpm is the corepack shim and the verifier's sandbox denies ~/.cache/node/corepack (EPERM on opendir), so the item 'pnpm check passes' ended cannot_verify though the gate itself was green; let the sandbox read the corepack cache, or tally the gate's own green for an item that names the gate command → any item naming pnpm ends cannot_verify on this Mac; step 59 by D70 (verifier-runs-pnpm)
 - **blocker**: park 32 · real run real-items-2: --items plain lines all become S items, so a caller's 'still does X' line is held to fail-on-seed and ends not verified by rule (S4, S5, S6), turning a clean run into satisfied_unverified; let a plain line be marked as a constraint, or read 'still'/'as today' lines as guards → a clean run read satisfied_unverified; step 58 by D69 (caller-constraint-lines)
+- 2026-11-27, at the step 56 boundary: 3 parked ideas, classified.
+- **tangent**: park 24 · a contained full run never reaches the real-use ledger: the container binds only the run's own directory over a tmpfs state root (src/sandbox.ts run_state), so record_use_run's ledger.jsonl is written in the tmpfs and lost with the container; step50-live-3 ended satisfied under --verify always and left no entry. Host runs on Claude seats are unaffected. Fix before any local-builder run is counted in volley ledger → no local-builder run is counted yet, and host runs on Claude seats reach the ledger
+- **tangent**: park 25 · a runciter run's ledger line lands in <run_dir>/volley/ledger.jsonl, since protocol mode sets the state root there, so plain volley ledger never counts it and the false-pass count is split across roots; decide whether protocol mode also appends to the default root's ledger → no runciter full run is on disk yet to show whether a split ledger matters in use
+- **tangent**: park 29 · volley's own suite can't be green under the full run's gate confinement on a Mac even with test/setup.ts fixed: 19 files still fail, some because their tests resolve a config under the real state root (not writable there), the rest because they start sandbox-exec themselves and macOS refuses a nested sandbox (sandbox_apply: Operation not permitted); any workspace whose tests start sandbox-exec hits the second → it blocks only volley as its own full-run workspace on a Mac, and touches about 19 test files
 
 ## Log
 
@@ -1998,3 +2002,4 @@ folder, so it rides the branch into the PR.)*
   The README opens on keyframes' Intent, then names the two runs, the full run's six parts and `volley verify`. It gains the review seat, the rounds and restart, and a "What it proves" limit. "Run volley from plumbbob" joins the runciter and Zed sections. Status says the full run is unproven against a plain retry. The CHANGELOG's Unreleased section says what v4 adds and why. `package.json` stays at 0.12.0 for this stop's ruling.
 
 - 2026-11-26 — plan committed · 2b28ab47b
+- 2026-11-27 — step 56 checkpointed · cf73ac676 — feat(loop): the gate checked on the seed before any seat is called (1 drift, 1 plan edit, 20m)

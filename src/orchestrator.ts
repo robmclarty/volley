@@ -40,7 +40,8 @@ import { build_critique_flow, build_flow, build_full_flow, build_verify_flow, in
 import type { BuilderSeat, CriticSeat, HeldEngine, VerifyState } from './flow.js';
 import type { CheckGate, VerifierRoundSeat } from './phases.js';
 import { run_result_from_state } from './iteration.js';
-import { full_run, initial_state, status_of } from './loop_state.js';
+import { full_run, initial_state, run_verdict_of, status_of } from './loop_state.js';
+import type { RunVerdict } from './verdict.js';
 import { verifier_sandbox_refusal } from './preflight.js';
 import { verify_summary_of, write_run_summary } from './summary.js';
 import { trust_key_path } from './trust.js';
@@ -289,7 +290,10 @@ async function run_loop(
   try {
     const { value, converged } = await execute_flow(config, deps, flow, { resume_from });
     const status = status_of(value, converged, config);
-    const result = run_result_from_state(config, value, status, new Date().toISOString());
+    const result = with_needs_person(
+      run_result_from_state(config, value, status, new Date().toISOString()),
+      status === 'needs_person' && config.verify === 'always' ? run_verdict_of(value, converged) : null,
+    );
     write_run_summary(config, result);
     return result;
   } catch (err) {
@@ -562,4 +566,11 @@ export async function run_verify(config: ResolvedConfig, deps: VerifyDeps): Prom
   } finally {
     await verifier_engine.dispose();
   }
+}
+
+/** A full run's `needs_person` ending on its result: why it stopped for a
+ * person, as the run's verdict reads it. Every other ending is as it was. */
+function with_needs_person(result: RunResult, ending: RunVerdict | null): RunResult {
+  if (ending?.needs_person === null || ending?.needs_person === undefined) return result;
+  return { ...result, needs_person: { ...ending.needs_person, line: ending.reasons[0] ?? '' } };
 }

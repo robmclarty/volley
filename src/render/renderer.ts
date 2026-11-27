@@ -217,6 +217,8 @@ export function create_renderer(options: RendererOptions): Renderer {
       }
       line('');
       line(`run ${result.run_id}: ${result.status}`);
+      // A full run that stopped for a person says why, first.
+      if (result.needs_person !== undefined) line(`needs a person: ${result.needs_person.line}`);
       const verify = result.verify;
       // A full run (`--verify always`) carries its first-green hidden count,
       // null or not; no other run does.

@@ -5,6 +5,7 @@
  * flow (`./flow.ts`) plugs them in.
  */
 import { cost_cap_hit, EMPTY_USAGE } from './cost.js';
+import { SEED_UNCHANGED_ROUNDS } from './seed_gate.js';
 import { run_verdict } from './verdict.js';
 import type { RunVerdict } from './verdict.js';
 import type {
@@ -63,6 +64,8 @@ export function initial_state(): LoopState {
     regression: null,
     repeats: [],
     restart: null,
+    seed_red: null,
+    seed_unchanged: 0,
   };
 }
 
@@ -213,6 +216,17 @@ function gate_edit_halt(config: ResolvedConfig, state: LoopState): boolean {
   return config.fail_on_gate_edit && (state.changes?.gate_edits.length ?? 0) > 0;
 }
 
+/** Whether a full run that went on from a red seed under `--seed-gate
+ * red-ok` has ended its half's first two rounds each on a failed check with
+ * exactly the seed's failed checks (D68 (red-seed-unchanged-stops)). The
+ * gate was red before the build and the builds haven't moved it, so the
+ * failure may be the workspace's, and a person looks before more is spent.
+ * It stops the run even with a restart left: a fresh builder starts from
+ * the same seed. */
+function red_seed_unchanged(config: ResolvedConfig, state: LoopState): boolean {
+  return full_run(config) && state.seed_red !== null && state.seed_unchanged >= SEED_UNCHANGED_ROUNDS;
+}
+
 /** What the guard rules on one iteration's state, the round budget aside:
  * whether its work is accepted, and what halts the run.
  * Success wins when it and the cap land on the same iteration.
@@ -231,9 +245,11 @@ function ruling(config: ResolvedConfig, state: LoopState, options: GateOptions):
     ? 'test_conflict'
     : gate_edit
       ? 'gate_edit'
-      : !success && cost_cap_hit(config, state)
-        ? 'cost_cap'
-        : null;
+      : !success && red_seed_unchanged(config, state)
+        ? 'red_seed_unchanged'
+        : !success && cost_cap_hit(config, state)
+          ? 'cost_cap'
+          : null;
   return { success, halt };
 }
 
@@ -264,7 +280,8 @@ export function rounds_remain(config: ResolvedConfig, s: LoopState): boolean {
 /** All stopping conditions live here: acceptance (`accepted`), cost cap, the gate
  * edit refusal, a build's flag that
  * a test conflicts with the goal (`ruling`), and the iteration budget:
- * implicitly via `max_rounds`, or, where the flow verifies, the half the run
+ * implicitly via `max_rounds`, a red seed that two rounds left red the same
+ * way (`red_seed_unchanged`), or, where the flow verifies, the half the run
  * is in running out (`ran_out`), which stops the rounds with nothing
  * accepted and no halt. */
 export function gate(
@@ -284,7 +301,7 @@ export function gate(
  * edit, the cost cap), which keeps its status. A conflict file that named two
  * items is the build's flag that they contradict. */
 export function run_verdict_of(value: LoopState, converged: boolean): RunVerdict | null {
-  if (value.halt !== null && value.halt !== 'test_conflict') return null;
+  if (value.halt !== null && value.halt !== 'test_conflict' && value.halt !== 'red_seed_unchanged') return null;
   const contradicts = value.test_conflict?.contradicts ?? null;
   return run_verdict({
     converged,
@@ -294,6 +311,7 @@ export function run_verdict_of(value: LoopState, converged: boolean): RunVerdict
     failures: value.failures,
     repeats: value.repeats,
     restart_after: value.restart?.after_round ?? null,
+    seed_unchanged: value.halt === 'red_seed_unchanged' ? value.seed_red : null,
   });
 }
 
@@ -306,7 +324,7 @@ export function status_of(
   converged: boolean,
   config?: Pick<ResolvedConfig, 'verify'>,
 ): RunStatus {
-  if (value.halt === 'test_conflict') return 'needs_person';
+  if (value.halt === 'test_conflict' || value.halt === 'red_seed_unchanged') return 'needs_person';
   if (value.halt === 'gate_edit') return 'gate_edit_blocked';
   if (value.halt === 'cost_cap') return 'cost_cap_reached';
   if (config?.verify === 'always') {

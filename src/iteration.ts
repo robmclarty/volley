@@ -309,6 +309,8 @@ function archived_full_run(
   | 'verified_hashes'
   | 'repeats'
   | 'restart'
+  | 'seed_red'
+  | 'seed_unchanged'
 > {
   const contract = read_json(state_path(run, CONTRACT_FILE)) as Contract | null;
   const red_first = read_json(state_path(run, RED_FIRST_FILE)) as RedFirstRecord | null;
@@ -330,7 +332,22 @@ function archived_full_run(
       ? recorded['repeats'].filter((key): key is string => typeof key === 'string')
       : [],
     restart: archived_restart(recorded?.['restart']),
+    seed_red: archived_seed_red(recorded?.['seed_red']),
+    seed_unchanged:
+      typeof recorded?.['seed_unchanged'] === 'number' && Number.isInteger(recorded['seed_unchanged'])
+        ? recorded['seed_unchanged']
+        : 0,
   };
+}
+
+/** An archived red seed, or null for none: a seed gate that was green or
+ * didn't run, or an archive from before a run kept one. */
+function archived_seed_red(recorded: unknown): LoopState['seed_red'] {
+  if (typeof recorded !== 'object' || recorded === null) return null;
+  const { failing_slots, exit_code } = recorded as Record<string, unknown>;
+  if (!Array.isArray(failing_slots) || !failing_slots.every((slot) => typeof slot === 'string')) return null;
+  if (exit_code !== null && typeof exit_code !== 'number') return null;
+  return { failing_slots: failing_slots as string[], exit_code };
 }
 
 /** An archived restart, or null for none: a run that hasn't taken it, or an
@@ -477,6 +494,11 @@ export function archive_iteration(
           // resumed run reads both back, to land in the half it stopped in.
           repeats: state.repeats,
           restart: state.restart,
+          // The seed's failed checks under --seed-gate red-ok, and how many
+          // of the half's opening rounds left them red the same way (D68
+          // (red-seed-unchanged-stops)), which a resumed run reads back.
+          seed_red: state.seed_red,
+          seed_unchanged: state.seed_unchanged,
         }
       : {}),
     iteration_cost_usd: state.iteration_cost_usd,
@@ -1027,6 +1049,8 @@ export function load_resume_state(
           verified_hashes: {},
           repeats: [],
           restart: null,
+          seed_red: null,
+          seed_unchanged: 0,
         }),
     regression: null,
   };

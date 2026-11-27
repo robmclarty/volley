@@ -32,6 +32,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { print_items } from './contract/index.js';
+import { seed_red_subjects, seed_unchanged_line } from './seed_gate.js';
 import type { reproduce_report } from './verifier/index.js';
 import type {
   Contract,
@@ -40,6 +41,7 @@ import type {
   FailureSource,
   NeedsPerson,
   RunVerdictStatus,
+  SeedRed,
   TestConflict,
   VerdictStatus,
 } from './types.js';
@@ -234,6 +236,10 @@ export type RunVerdictInput = {
   repeats: readonly string[];
   /** The round the one restart came after, or null with no restart. */
   restart_after: number | null;
+  /** The seed's failed checks when the run stopped because its half's first
+   * two rounds left them red the same way (D68 (red-seed-unchanged-stops)),
+   * else null or absent. */
+  seed_unchanged?: SeedRed | null;
 };
 
 /** A full run's ending: its status, what a `needs_person` names, and why,
@@ -256,7 +262,8 @@ function person(reason: NeedsPerson['reason'], subjects: string[], line: string)
 
 /**
  * The tally of a whole full run, with no model call: `needs_person` on a
- * flagged test, two items that contradict, or the same failure again (in two
+ * flagged test, two items that contradict, a red seed two rounds left red
+ * the same way (D68 (red-seed-unchanged-stops)), or the same failure again (in two
  * last two rounds, with the restart taken or none to take);
  * else the last round's `satisfied` or `satisfied_unverified` when the guard
  * accepted it; else `not_converged`, the rounds spent on failures that kept
@@ -270,6 +277,10 @@ export function run_verdict(input: RunVerdictInput): RunVerdict {
   if (input.contradiction !== null) {
     const [a, b] = input.contradiction;
     return person('items_contradict', [a, b], `two items contradict: ${a} and ${b}`);
+  }
+  if (input.seed_unchanged !== undefined && input.seed_unchanged !== null) {
+    const seed = input.seed_unchanged;
+    return person('red_seed_unchanged', seed_red_subjects(seed), seed_unchanged_line(seed));
   }
   if (input.converged && input.last !== null && input.last !== 'failed') {
     return { status: input.last, needs_person: null, reasons: [] };

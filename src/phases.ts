@@ -72,7 +72,7 @@ import { landlock_exec_argv, landlock_launcher } from './landlock.js';
 import { asked_share, hidden_tests_on_host, host_held_share, request_hidden, request_tests } from './hidden_host.js';
 import type { TestsReply } from './hidden_host.js';
 import { seatbelt_argv, unconfined_check_reason } from './seatbelt.js';
-import { archive_seed_gate, seed_gate_red_ok, seed_gate_refusal } from './seed_gate.js';
+import { archive_seed_gate, seed_gate_red_ok, seed_gate_refusal, seed_red_of, seed_unchanged_after } from './seed_gate.js';
 import { config_error, error_kind, phase_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
 import type { CheckedReport } from './verdict.js';
@@ -1103,7 +1103,8 @@ export function restart_phase(deps: PhaseDeps, s: LoopState): LoopState {
     `restart: ${restart_cause(s, reason)}; the worktree is back at the seed with the locked tests, and a fresh ` +
       `builder gets up to ${String(config.max_iterations)} more round(s), told nothing of the first ${String(n)}`,
   );
-  return { ...s, feedback: null, verified_hashes: {}, restart: { after_round: n, reason } };
+  // The half from the restart is read by the red-seed rule afresh.
+  return { ...s, feedback: null, verified_hashes: {}, restart: { after_round: n, reason }, seed_unchanged: 0 };
 }
 
 /** `build`: one builder session at the build's rung edits the build root, then
@@ -1347,6 +1348,10 @@ export async function check_phase(
       ...s,
       check: result,
       check_duration_ms: s.check_duration_ms + result.duration_ms,
+      // Under --seed-gate red-ok, whether this round is one more from the
+      // half's first that failed exactly as the seed did (D68
+      // (red-seed-unchanged-stops)); the guard stops at two.
+      seed_unchanged: seed_unchanged_after(s.seed_red, s.seed_unchanged, s.iteration - half_start(s), result),
     };
   } catch (err) {
     close_check_card(ctx, { error: err });
@@ -1364,7 +1369,9 @@ export async function check_phase(
  * `--seed-gate red-ok` says the goal is to make it green. A run with no gate
  * has nothing to check, a resumed run checked when it began, and a check the
  * person rejects leaves the seed's gate unknown, so the run goes on and says
- * so.
+ * so. A red seed the run goes on from is kept on the state, which checks
+ * failed there, for the rule that stops a half whose first two rounds end
+ * red the same way (D68 (red-seed-unchanged-stops)).
  */
 export async function seed_gate_phase(
   deps: PhaseDeps,
@@ -1400,7 +1407,9 @@ export async function seed_gate_phase(
   const dir = archive_seed_gate(config, result);
   if (config.seed_gate !== 'red-ok') throw config_error(seed_gate_refusal(result, dir));
   renderer.warn(seed_gate_red_ok(result, dir));
-  return s;
+  // Kept for the rounds to compare against: a half whose first two end red
+  // the same way stops for a person (D68 (red-seed-unchanged-stops)).
+  return { ...s, seed_red: seed_red_of(result) };
 }
 
 /** `critique`: the read-only critic's verdict, feedback, and unmet criteria. */

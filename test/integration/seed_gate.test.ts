@@ -16,11 +16,11 @@ import { aborted_error } from 'fascicle';
 import type { RunContext } from 'fascicle';
 import { describe, expect, it } from 'vitest';
 import { resolve_config } from '../../src/config.js';
-import { exit_code_for_error, EXIT_CONFIG_ERROR } from '../../src/exit_codes.js';
+import { exit_code_for_error, exit_code_for_status, EXIT_CONFIG_ERROR, EXIT_NEEDS_PERSON } from '../../src/exit_codes.js';
 import { initial_state } from '../../src/loop_state.js';
 import { run_volley } from '../../src/orchestrator.js';
 import { seed_gate_phase } from '../../src/phases.js';
-import { SEED_GATE_DIR } from '../../src/seed_gate.js';
+import { same_as_seed, SEED_GATE_DIR, seed_red_of, seed_unchanged_after } from '../../src/seed_gate.js';
 import type { Renderer } from '../../src/render/renderer.js';
 import { error_kind } from '../../src/types.js';
 import type { ResolvedConfig } from '../../src/types.js';
@@ -234,3 +234,160 @@ describe('the seed gate under --verify always', () => {
     }
   });
 });
+
+/** The seats a full run calls, read off each call's system prompt. */
+function seat_of(call: MockCall): 'contract' | 'tester' | 'review' | 'verifier' | 'builder' {
+  const system = typeof call.opts.system === 'string' ? call.opts.system : '';
+  if (system.startsWith('You are the contract writer')) return 'contract';
+  if (system.startsWith('You are the tester')) return 'tester';
+  if (system.startsWith('You are the verifier')) return 'verifier';
+  if (system.startsWith('You are the reviewer')) return 'review';
+  return 'builder';
+}
+
+/** What build `n` leaves: nothing that moves the gate, a file that makes it
+ * fail another way, or the fix. */
+type Leaves = 'nothing' | 'other_failure' | 'fix';
+
+/**
+ * A whole full run on a scripted engine: one item, no red-first test, and a
+ * builder that leaves what `leaves` says for each build. The gate exits 3 on
+ * the seed, 4 once `other.txt` is there, 0 once `fixed.txt` is, so a build
+ * that leaves nothing fails exactly as the seed did.
+ */
+function red_seed_run(f: Fixture, leaves: (build: number) => Leaves): ReturnType<typeof mock_engine> {
+  let build = 0;
+  return mock_engine((call) => {
+    const seat = seat_of(call);
+    if (seat === 'contract') {
+      return { content: { items: [{ kind: 'S', slug: 'fixed', text: 'FIXED-0f1: the build writes fixed.txt.' }] } };
+    }
+    if (seat === 'tester') return { content: { tests: [], untested: [{ item: 'S1', reason: 'the verifier tries it' }] } };
+    if (seat === 'review') return { content: { leads: [] } };
+    if (seat === 'verifier') {
+      return { content: { results: [{ item: 'S1', status: 'pass', command: 'test -f fixed.txt', saw: 'there' }], findings: [] } };
+    }
+    build += 1;
+    const left = leaves(build);
+    return {
+      content: 'built it',
+      effect: () => {
+        if (left === 'other_failure') writeFileSync(join(f.workspace, 'other.txt'), 'other\n');
+        if (left === 'fix') writeFileSync(join(f.workspace, 'fixed.txt'), 'fixed\n');
+      },
+    };
+  });
+}
+
+const RED_SEED_CHECK = 'if [ -f fixed.txt ]; then exit 0; elif [ -f other.txt ]; then exit 4; else exit 3; fi';
+
+function builds_of(engine: ReturnType<typeof mock_engine>): number {
+  return engine.calls.filter((call) => seat_of(call) === 'builder').length;
+}
+
+describe('a red seed the rounds leave red the same way, under --seed-gate red-ok (D68 (red-seed-unchanged-stops))', () => {
+  it('stops for a person after two rounds that each fail exactly as the seed did, with exit 9 and a line that says the gate was red before the build', async () => {
+    const f = fixture({ seed_gate: 'red-ok', check: RED_SEED_CHECK, max_iterations: 3 });
+    try {
+      const engine = red_seed_run(f, () => 'nothing');
+      const heard = listening_renderer();
+      const result = await run_volley(f.config, { renderer: heard.renderer, engine, install_signal_handlers: false }, null);
+
+      expect(result.status).toBe('needs_person');
+      expect(exit_code_for_status(result.status)).toBe(EXIT_NEEDS_PERSON);
+      expect(EXIT_NEEDS_PERSON).toBe(9);
+      // Two rounds, not the three the cap allows.
+      expect(result.iterations_completed).toBe(2);
+      expect(builds_of(engine)).toBe(2);
+      expect(result.needs_person?.reason).toBe('red_seed_unchanged');
+      expect(result.needs_person?.line).toContain('the gate was red before the build');
+      expect(result.needs_person?.line).toContain('the same checks are still red');
+      expect(result.needs_person?.line).toContain('the check, exit 3');
+      // The run's summary keeps it, for a reader of summary.json.
+      const summary = JSON.parse(readFileSync(join(run_state_dir(f.config), 'summary.json'), 'utf8')) as typeof result;
+      expect(summary.needs_person?.reason).toBe('red_seed_unchanged');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('keeps going when a round changes which checks fail, and ends as the rounds do', async () => {
+    const f = fixture({ seed_gate: 'red-ok', check: RED_SEED_CHECK, max_iterations: 3 });
+    try {
+      // Round 1 fails as the seed did, round 2 fails another way, round 3 as the seed again.
+      const engine = red_seed_run(f, (build) => (build === 2 ? 'other_failure' : 'nothing'));
+      const result = await run_volley(f.config, { renderer: silent_renderer(), engine, install_signal_handlers: false }, null);
+
+      expect(builds_of(engine)).toBe(3);
+      expect(result.iterations_completed).toBe(3);
+      expect(result.status).toBe('not_converged');
+      expect(result.needs_person).toBeUndefined();
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('lets a run that goes green finish as it would have', async () => {
+    const f = fixture({ seed_gate: 'red-ok', check: RED_SEED_CHECK, max_iterations: 3 });
+    try {
+      const engine = red_seed_run(f, (build) => (build === 2 ? 'fix' : 'nothing'));
+      const result = await run_volley(f.config, { renderer: silent_renderer(), engine, install_signal_handlers: false }, null);
+
+      expect(builds_of(engine)).toBe(2);
+      expect(result.status).toBe('satisfied');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('is as today when the seed gate was green: rounds that fail the same way run to the cap', async () => {
+    // Green on the seed, and every build breaks it the same way.
+    const f = fixture({ check: 'if [ -f broken.txt ]; then exit 3; fi', max_iterations: 3 });
+    try {
+      let build = 0;
+      const engine = mock_engine((call) => {
+        const seat = seat_of(call);
+        if (seat === 'contract') return { content: { items: [{ kind: 'S', slug: 'fixed', text: 'FIXED-0f1: the build writes fixed.txt.' }] } };
+        if (seat === 'tester') return { content: { tests: [], untested: [{ item: 'S1', reason: 'the verifier tries it' }] } };
+        if (seat === 'review') return { content: { leads: [] } };
+        if (seat === 'verifier') return { content: { results: [], findings: [] } };
+        build += 1;
+        return { content: 'built it', effect: () => writeFileSync(join(f.workspace, 'broken.txt'), String(build)) };
+      });
+      const result = await run_volley(f.config, { renderer: silent_renderer(), engine, install_signal_handlers: false }, null);
+
+      expect(builds_of(engine)).toBe(3);
+      expect(result.status).toBe('not_converged');
+      expect(result.needs_person).toBeUndefined();
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('reads two runs of slots: the same failing slots in any order are the seed, one more or one fewer is a change', () => {
+    const seed = seed_red_of({ ...red_check, failing_slots: ['test', 'intent'] });
+    expect(seed.failing_slots).toEqual(['intent', 'test']);
+    expect(same_as_seed({ ...red_check, failing_slots: ['test', 'intent'] }, seed)).toBe(true);
+    expect(same_as_seed({ ...red_check, failing_slots: ['test'] }, seed)).toBe(false);
+    expect(same_as_seed({ ...red_check, failing_slots: ['test', 'intent', 'lint'] }, seed)).toBe(false);
+    expect(same_as_seed({ ...red_check, ok: true, failing_slots: [] }, seed)).toBe(false);
+    expect(same_as_seed(null, seed)).toBe(false);
+    // The count runs only from the half's first round, and only to two.
+    const same = { ...red_check, failing_slots: ['intent', 'test'] };
+    expect(seed_unchanged_after(seed, 0, 1, same)).toBe(1);
+    expect(seed_unchanged_after(seed, 1, 2, same)).toBe(2);
+    expect(seed_unchanged_after(seed, 0, 2, same)).toBe(0);
+    expect(seed_unchanged_after(seed, 2, 3, same)).toBe(2);
+    expect(seed_unchanged_after(null, 0, 1, same)).toBe(0);
+  });
+});
+
+const red_check = {
+  ran: true,
+  runner: 'checkride' as const,
+  ok: false,
+  exit_code: 1,
+  duration_ms: 1,
+  failing_slots: [] as string[],
+  detail: [],
+};
