@@ -163,11 +163,19 @@ function slug_of(text: string, taken: ReadonlySet<string>): string {
   return `${base}-${String(n)}`;
 }
 
+/** A plain line that opens with `C:`, the caller's mark of a constraint
+ * (D69 (caller-constraint-lines)). */
+const CONSTRAINT_MARK = /^C:\s*/;
+
 /**
- * Plain lines as scenario items, one per non-blank line, in order: `S1`,
- * `S2` and on, each line's text as it is but for its list marker and the
- * space around it, and a slug from its first words, longer or numbered where
- * two would match. A line is a statement the caller wrote (each
+ * Plain lines as items, one per non-blank line, in order: a line that opens
+ * with `C:` is a constraint (`C1`, `C2` and on), its text the rest of the
+ * line, and any other line a scenario (`S1`, `S2` and on), each line's text
+ * as it is but for its list marker (and its `C:`) and the space around it,
+ * and a slug from its first words, longer or numbered where two would match.
+ * A constraint is held as a keyframes C item is: its pass may also pass on
+ * the seed, as a guard (D38 (constraint-guards), D69
+ * (caller-constraint-lines)). A line is a statement the caller wrote (each
  * line of runciter's criteria), so nothing in it is reworded or dropped; a
  * text the schema refuses is refused by line, and the cap is the contract's
  * to hold.
@@ -175,13 +183,17 @@ function slug_of(text: string, taken: ReadonlySet<string>): string {
 export function items_from_lines(text: string, source: ContractItemSource): ContractResult<ContractItem[]> {
   const items: ContractItem[] = [];
   const slugs = new Set<string>();
+  const counts = { S: 0, C: 0 };
   for (const [index, line] of text.split(/\r?\n/).entries()) {
-    const statement = line.trim().replace(LIST_MARKER, '').trim();
+    const marked = line.trim().replace(LIST_MARKER, '').trim();
+    const kind = CONSTRAINT_MARK.test(marked) ? 'C' : 'S';
+    const statement = kind === 'C' ? marked.replace(CONSTRAINT_MARK, '') : marked;
     if (statement === '') continue;
     const slug = slug_of(statement, slugs);
     slugs.add(slug);
-    const id = `S${String(items.length + 1)}`;
-    const checked = contract_item_schema.safeParse({ id, kind: 'S', slug, text: statement, source });
+    counts[kind] += 1;
+    const id = `${kind}${String(counts[kind])}`;
+    const checked = contract_item_schema.safeParse({ id, kind, slug, text: statement, source });
     if (!checked.success) {
       return { ok: false, reason: `line ${String(index + 1)}: ${checked.error.issues[0]?.message ?? 'not a valid item'}` };
     }

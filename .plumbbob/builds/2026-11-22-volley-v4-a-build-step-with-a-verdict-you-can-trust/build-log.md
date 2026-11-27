@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 57 — feat(loop): a red seed whose failure hasn't changed stops for a person
+**Current step:** 58 — feat(cli): a caller's line kept as a constraint
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -65,7 +65,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☐ 54. feat(verdict): attention reasons in the verdict, the threshold left to the caller
 - ☐ 55. feat(ledger): a lesson kept with a marked run, printed as a proposed item
 - ☑ 56. feat(loop): the gate checked on the seed before any seat is called
-- ☐ 57. feat(loop): a red seed whose failure hasn't changed stops for a person
+- ☑ 57. feat(loop): a red seed whose failure hasn't changed stops for a person
 - ☐ 58. feat(cli): a caller's line kept as a constraint
 - ☐ 59. fix(verifier): pnpm through corepack in the verifier's sandbox
 - ☐ 60. fix(worktree): a workspace package's node_modules linked too
@@ -2003,3 +2003,4 @@ folder, so it rides the branch into the PR.)*
 
 - 2026-11-26 — plan committed · 2b28ab47b
 - 2026-11-27 — step 56 checkpointed · cf73ac676 — feat(loop): the gate checked on the seed before any seat is called (1 drift, 1 plan edit, 20m)
+- 2026-11-27 — step 57 checkpointed · c1cebddc4 — feat(loop): a red seed whose failure hasn't changed stops for a person (1 drift, 6m)

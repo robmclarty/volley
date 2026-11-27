@@ -250,6 +250,16 @@ describe('the criteria as caller items, under --verify always', () => {
     expect(config.criteria).toBe(input.task.criteria);
   });
 
+  it('keeps a criteria line that opens with C: as a constraint item, word for word, in the order runciter gave (D69 (caller-constraint-lines))', () => {
+    const items = criteria_items('Totals print\nC: pnpm check still passes\n- [ ] C: the README is unchanged\nA task with no runs shows none\n');
+    expect(items.map((item) => [item.id, item.kind, item.text])).toEqual([
+      ['S1', 'S', 'Totals print'],
+      ['C1', 'C', 'pnpm check still passes'],
+      ['C2', 'C', 'the README is unchanged'],
+      ['S2', 'S', 'A task with no runs shows none'],
+    ]);
+  });
+
   it('reads plain lines, numbered lines and task boxes alike, skips blank ones, and keeps two slugs apart', () => {
     const items = criteria_items('1. Totals print\n\n* [ ] Totals print\n   plain line, no marker  \n');
     expect(items.map((item) => [item.id, item.slug, item.text])).toEqual([

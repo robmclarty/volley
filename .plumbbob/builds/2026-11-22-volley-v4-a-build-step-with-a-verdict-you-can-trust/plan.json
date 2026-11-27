@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "00a279d1f18ed70c2b5f272451c69b7f055317625559faac2ce412487e0dc315"
+    "sha256": "c7148fcb7c6037d9bf09ebb7f14974c4dc632ea75cd1ea8ef2c2b632c6d1bfb7"
   },
   "contract_paths": [],
   "decisions": [
@@ -1246,7 +1246,7 @@
         "text": "`pnpm exec vitest run test/integration/seed_gate.test.ts` passes; under `--seed-gate red-ok`, two rounds from the seed that each end on a failed check with exactly the seed's failed checks end the run `needs_person` with exit 9 and a line that says the gate was red before the build, a round that changes which checks fail keeps the run going, and a run whose seed gate was green is as today; the rule is D68 (red-seed-unchanged-stops)"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-58",

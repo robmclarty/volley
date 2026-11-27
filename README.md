@@ -339,7 +339,11 @@ opt-in: `--verify never`, the default, is the run described above, and
   and C items with their ids and slugs, and its headings and other items are
   passed over; any other file gives one scenario item per non-blank line
   (`S1`, `S2` and on), such as a plumbbob step's `proof:` lines, less each
-  line's list marker. Every item keeps its text word for word and comes first,
+  line's list marker. A plain line that opens with `C:` is a constraint
+  instead (`C1`, `C2` and on, its text the rest of the line): something that
+  must keep working, such as `C: pnpm check still passes`, whose pass may
+  pass on the seed too and is kept as a guard rather than left not verified.
+  Every item keeps its text word for word and comes first,
   in your order, and the contract seat drafts only what the goal still lacks,
   up to the cap of 12 counting yours. `--json`'s `verify.items` then holds a
   result for each of your items in that order, the seat's after them. Refused
@@ -1480,7 +1484,8 @@ volley run --verify always --items items.md --prompt @step.md --worktree
 
 A keyframes-form file keeps its S and C items with their ids and slugs and
 passes over everything else; any other file gives one scenario item per line,
-so the step's `proof:` lines can go in as they are. Each item comes back in
+so the step's `proof:` lines can go in as they are, and a line that opens with
+`C:` gives a constraint, for what must keep working. Each item comes back in
 `--json`'s `verify.items`, in your order, with its status, the command that
 showed it and what that showed ([Your items](#the-full-run---verify-always)).
 volley never commits or resets in your workspace, so the restart needs
@@ -1733,7 +1738,7 @@ as it does on the command line.
 | From the `RunInput` | Becomes |
 |---|---|
 | `agent.prompt`, then the text of `context.md` | The prompt. `context.md` carries the task and, on a retry, the feedback on the last attempt, so a retried task knows why it failed. |
-| `task.criteria` | The criteria. Under `--verify always` in the argv, each non-blank line is also one of the caller's items (`S1`, `S2` and on, its text as runciter gave it but for a list marker), which the contract keeps first and as they are, the contract seat drafting only what they lack. More lines than a contract holds (12) is a bad input, exit 2, before any seat is called. |
+| `task.criteria` | The criteria. Under `--verify always` in the argv, each non-blank line is also one of the caller's items (`S1`, `S2` and on, its text as runciter gave it but for a list marker; a line that opens with `C:` is a constraint, `C1` and on, its text the rest of the line), which the contract keeps first and as they are, the contract seat drafting only what they lack. More lines than a contract holds (12) is a bad input, exit 2, before any seat is called. |
 | `workspace.path` | The workspace. |
 | `stage.verify` | The check, read as runciter's own verify reads it, so volley converges on the gate runciter checks afterwards: `none` and a command as they are, and `auto` as `pnpm check` when `package.json` has a `check` script, else no check. A `--check` in the argv wins. |
 | `budget.max_cost_usd` | The cost cap, over any `--max-cost-usd` in the argv, which stands when runciter gives no budget. |

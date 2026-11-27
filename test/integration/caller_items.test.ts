@@ -103,6 +103,30 @@ describe('load_items_file', () => {
     expect(items.every((item) => item.source === 'caller')).toBe(true);
   });
 
+  it('keeps a plain line that opens with C: as a constraint, its text the rest of the line, in the caller\'s order beside the S items (D69 (caller-constraint-lines))', () => {
+    const items = load_items_file(
+      items_file(
+        'mixed.txt',
+        [
+          '- the totals print, one per line',
+          '- C: `pnpm check` still passes',
+          'C:the README still reads `the seed`',
+          '- the summary names every item',
+          '',
+        ].join('\n'),
+      ),
+    );
+    expect(items.map((item) => [item.id, item.kind, item.text])).toEqual([
+      ['S1', 'S', 'the totals print, one per line'],
+      ['C1', 'C', '`pnpm check` still passes'],
+      ['C2', 'C', 'the README still reads `the seed`'],
+      ['S2', 'S', 'the summary names every item'],
+    ]);
+    expect(new Set(items.map((item) => item.slug)).size).toBe(4);
+    // A file with no such line reads as it did: every line a scenario.
+    expect(load_items_file(items_file('plain.txt', PROOF_LINES)).every((item) => item.kind === 'S')).toBe(true);
+  });
+
   it('refuses a file that holds no item, a keyframes file with no S or C item, and a file that cannot be read', () => {
     expect(() => load_items_file(items_file('blank.txt', '\n  \n'))).toThrow(/--items .*blank\.txt holds no item/);
     expect(() => load_items_file(items_file('decisions.md', '- **D1 (one)**: a decision.\n'))).toThrow(
@@ -278,6 +302,89 @@ describe('a full run on the caller\'s items', () => {
         ['S1', 'alpha-written', 'pass'],
         ['S3', 'gamma-written', 'pass'],
       ]);
+    } finally {
+      rmSync(state_dir, { recursive: true, force: true });
+      made.cleanup();
+    }
+  });
+});
+
+describe('a caller\'s constraint line in a full run (D69 (caller-constraint-lines))', () => {
+  it('counts a C line\'s pass that also passes on the seed as a guard, not as not verified', async () => {
+    const made = temp_git_workspace();
+    const state_dir = realpathSync(mkdtempSync(join(tmpdir(), 'volley-items-state-')));
+    try {
+      const workspace = made.workspace;
+      writeFileSync(join(workspace, 'README.md'), 'the seed\n');
+      spawnSync('git', ['add', '-A'], { cwd: workspace });
+      spawnSync('git', ['commit', '-q', '-m', 'seed'], { cwd: workspace });
+
+      const caller = load_items_file(
+        items_file('items.txt', '- running the tool writes src/alpha.txt\n- C: the README still reads the seed\n'),
+      );
+      expect(caller.map((item) => item.id)).toEqual(['S1', 'C1']);
+      const config = test_config({
+        workspace,
+        state_dir,
+        prompt: 'write src/alpha.txt',
+        criteria: '',
+        verify: 'always',
+        seed_gate: 'red-ok',
+        critic_preset: 'none',
+        critic_provider: 'lmstudio',
+        critic_model: 'qwen',
+        allow_unsandboxed_builder: true,
+        check: 'test -f src/alpha.txt',
+        check_resolved: 'command',
+        max_iterations: 2,
+        caller_items: caller,
+      });
+      mkdirSync(run_state_dir(config), { recursive: true });
+
+      const engine = mock_engine((call): MockReply => {
+        const seat = seat_of(call);
+        if (seat === 'contract writer') return { content: { items: [] } };
+        if (seat === 'tester') {
+          return {
+            content: {
+              tests: [],
+              untested: [
+                { item: 'S1', reason: 'the verifier tries it' },
+                { item: 'C1', reason: 'the verifier tries it' },
+              ],
+            },
+          };
+        }
+        if (seat === 'reviewer') return { content: { leads: [] } };
+        if (seat === 'verifier') {
+          return {
+            content: {
+              results: [
+                { item: 'S1', status: 'pass', command: 'test -f src/alpha.txt', saw: 'there' },
+                // Exits 0 on the seed too: what a constraint says keeps working.
+                { item: 'C1', status: 'pass', command: 'grep -q "the seed" README.md', saw: 'it does' },
+              ],
+              findings: [],
+            },
+          };
+        }
+        return {
+          content: 'built it',
+          effect: () => {
+            mkdirSync(join(workspace, 'src'), { recursive: true });
+            writeFileSync(join(workspace, 'src/alpha.txt'), 'alpha\n');
+          },
+        };
+      });
+
+      const result = await run_volley(config, { renderer: silent_renderer(), engine, install_signal_handlers: false });
+      expect(result.status).toBe('satisfied');
+      expect(result.verify?.items.map((item) => [item.id, item.status])).toEqual([
+        ['S1', 'pass'],
+        ['C1', 'pass'],
+      ]);
+      expect(result.verify?.unverified).toEqual([]);
+      expect(result.verify?.reasons).toContain("a constraint's pass that exits 0 on the seed too, kept as a guard: C1");
     } finally {
       rmSync(state_dir, { recursive: true, force: true });
       made.cleanup();
