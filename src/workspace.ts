@@ -6,6 +6,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   readlinkSync,
   realpathSync,
@@ -122,18 +123,198 @@ export function path_inside(root: string, path: string, platform: NodeJS.Platfor
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-/** The pathspec that keeps each linked `node_modules` out of volley's own
- * commits, the root's and each workspace package's (D71
- * (worktree-links-workspace-modules)), or none when `root` has none. A
- * `--worktree` run links the workspace's installs into the worktree;
- * `.gitignore`'s `node_modules/` matches a directory and git doesn't see a
- * link as one, so `git add -A` would commit a link to the workspace's
- * absolute path. A real `node_modules` directory is left to the repo's own
- * ignore rules, as it always was. A package is a directory with a tracked
- * `package.json`. */
-export function linked_modules_pathspec(root: string): string[] {
+/** The entries of a `node_modules` that a tool writes its own scratch into
+ * (vitest's `.vite-temp`, vite's `.vite`, the `.cache` many tools share).
+ * Where volley makes a `node_modules` of links to an install, these are left
+ * out, so a tool that writes there writes beside the links and never through
+ * one into the install. */
+export const MODULES_SCRATCH: ReadonlySet<string> = new Set(['.vite', '.vite-temp', '.cache']);
+
+/**
+ * The `node_modules` under `root` that are an install and never the run's
+ * work, as paths from it (D71 (worktree-links-workspace-modules)): the
+ * root's and each workspace package's when it is a link, and each directory
+ * volley itself mirrored into a worktree (`record_mirrors`). A `--worktree`
+ * run links the workspace's root install into the worktree and mirrors each
+ * package's as a directory of links, and neither may reach a commit, the
+ * change report or the patch. `.gitignore`'s `node_modules/` covers the
+ * mirrored directory but not the root's link, which git doesn't see as a
+ * directory, and a repo with no ignore rule covers neither, so the rule asks
+ * the disk and the record and not the ignore file.
+ *
+ * Any other real `node_modules` directory is the repo's own business, in a
+ * plain run and in a worktree alike: what a builder writes there is left to
+ * the repo's ignore rules, as it always was. So is a mirror that holds a
+ * tracked file. A package is a directory with a tracked `package.json`.
+ */
+export function install_paths(root: string): string[] {
   const candidates = ['node_modules', ...package_dirs(root).map((pkg) => `${pkg}/node_modules`)];
-  return candidates.filter((path) => is_symlink(join(root, path))).map((path) => `:(exclude,literal)${path}`);
+  const linked = candidates.filter((path) => is_symlink(join(root, path)));
+  return [...new Set([...linked, ...mirrored_paths(root)])];
+}
+
+/** The file, in a worktree's own git directory, that lists the package
+ * `node_modules` volley mirrored into it. It sits outside the build root, so
+ * a build can't add a directory of its own to the list. */
+const MIRROR_RECORD = 'volley-mirrors.json';
+
+/** One mirrored `node_modules`: where it was made, from the worktree's root,
+ * and the directory's identity on disk, which a rename keeps. */
+type MirrorEntry = { path: string; dev: string; ino: string };
+
+/** The git directory of the linked worktree at `root`, read from its `.git`
+ * file, or null when `root` is not one: a plain repository, whose `.git` is a
+ * directory, or no repository at all. */
+function worktree_git_dir(root: string): string | null {
+  try {
+    const dot_git = join(root, '.git');
+    if (!lstatSync(dot_git).isFile()) return null;
+    const named = /^gitdir: (.+)$/m.exec(readFileSync(dot_git, 'utf8'));
+    return named?.[1] === undefined ? null : resolve(root, named[1].trim());
+  } catch {
+    return null;
+  }
+}
+
+/** The identity of the real directory at `path`, or null when there is none
+ * there: nothing, a file, or a link. */
+function directory_identity(path: string): { dev: string; ino: string } | null {
+  try {
+    const entry = lstatSync(path, { bigint: true });
+    return entry.isDirectory() ? { dev: String(entry.dev), ino: String(entry.ino) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Record the package `node_modules` volley mirrored into the worktree at
+ * `root`, each a path from it, replacing any earlier record. Only what is
+ * recorded here counts as a mirror (`install_paths`), so a run without
+ * `--worktree` has none. Returns false when the record can't be written, in
+ * which case the mirrors are judged by the repo's ignore rules alone.
+ */
+export function record_mirrors(root: string, paths: readonly string[]): boolean {
+  const git_dir = worktree_git_dir(root);
+  if (git_dir === null) return false;
+  const entries: MirrorEntry[] = paths.flatMap((path) => {
+    const identity = directory_identity(join(root, path));
+    return identity === null ? [] : [{ path, ...identity }];
+  });
+  try {
+    write_atomic(join(git_dir, MIRROR_RECORD), `${JSON.stringify(entries, null, 2)}\n`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The record `record_mirrors` wrote for the worktree at `root`; empty when
+ * there is none or it can't be read. */
+function recorded_mirrors(root: string): MirrorEntry[] {
+  const git_dir = worktree_git_dir(root);
+  if (git_dir === null) return [];
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(git_dir, MIRROR_RECORD), 'utf8'));
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (entry): entry is MirrorEntry =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        typeof (entry as MirrorEntry).path === 'string' &&
+        typeof (entry as MirrorEntry).dev === 'string' &&
+        typeof (entry as MirrorEntry).ino === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Where each recorded mirror is now, as paths from `root`. A mirror is the
+ * directory volley made, known by its identity on disk and not by its path:
+ * one whose package the build renamed or moved is found where it went, among
+ * the untracked `node_modules` git lists, so its links to the workspace's
+ * install stay out of the report and out of a commit there too. A directory
+ * made in a mirror's place is not the mirror and is not named. Neither is a
+ * mirror with a tracked file under it.
+ */
+function mirrored_paths(root: string): string[] {
+  const recorded = recorded_mirrors(root);
+  if (recorded.length === 0) return [];
+  const same = (path: string, entry: MirrorEntry): boolean => {
+    const identity = directory_identity(join(root, path));
+    return identity !== null && identity.dev === entry.dev && identity.ino === entry.ino;
+  };
+  const found: string[] = [];
+  const moved: MirrorEntry[] = [];
+  for (const entry of recorded) {
+    if (same(entry.path, entry)) found.push(entry.path);
+    else moved.push(entry);
+  }
+  if (moved.length > 0) {
+    for (const path of untracked_modules_dirs(root)) {
+      if (moved.some((entry) => same(path, entry))) found.push(path);
+    }
+  }
+  const tracked = tracked_under(root, found);
+  return found.filter((path) => !tracked.some((file) => file.startsWith(`${path}/`)));
+}
+
+/** Each `node_modules` below the top level of `root` that holds an untracked
+ * file the repo doesn't ignore, as paths from it. None when git can't list
+ * them. */
+function untracked_modules_dirs(root: string): string[] {
+  try {
+    const listed = spawnSync('git', ['ls-files', '-z', '--others', '--exclude-standard'], {
+      cwd: root,
+      env: command_env(process.env),
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (listed.status !== 0 || typeof listed.stdout !== 'string') return [];
+    const dirs = new Set<string>();
+    for (const file of listed.stdout.split('\0')) {
+      const parts = file.split('/');
+      const at = parts.indexOf('node_modules');
+      if (at > 0 && at < parts.length - 1) dirs.add(parts.slice(0, at + 1).join('/'));
+    }
+    return [...dirs];
+  } catch {
+    return [];
+  }
+}
+
+/** The pathspec that keeps each install under `root` (`install_paths`) out of
+ * volley's own commits, or none when `root` needs none. Without it
+ * `git add -A` would commit the root's link to the workspace's absolute path,
+ * and, in a repo with no ignore rule, every link of a mirrored package's
+ * `node_modules`, wherever the build moved it. An install the repo already ignores is left off: git
+ * stages nothing of it anyway, and an `add` whose pathspec names an ignored
+ * path, exclusion or not, exits 1 (git 2.50), which a checkpoint reads as a
+ * failure. */
+export function linked_modules_pathspec(root: string): string[] {
+  const installs = install_paths(root);
+  const ignored = new Set(ignored_among(root, installs));
+  return installs.filter((path) => !ignored.has(path)).map((path) => `:(exclude,literal)${path}`);
+}
+
+/** The ones of `paths`, from `root`, that the repo's ignore rules cover. None
+ * when there are no paths or git can't say. */
+function ignored_among(root: string, paths: string[]): string[] {
+  if (paths.length === 0) return [];
+  try {
+    const checked = spawnSync('git', ['check-ignore', '-z', '--stdin'], {
+      cwd: root,
+      env: command_env(process.env),
+      encoding: 'utf8',
+      input: paths.map((path) => `${path}\0`).join(''),
+    });
+    if (typeof checked.stdout !== 'string') return [];
+    return checked.stdout.split('\0').filter((path) => path !== '');
+  } catch {
+    return [];
+  }
 }
 
 function is_symlink(path: string): boolean {
@@ -141,6 +322,25 @@ function is_symlink(path: string): boolean {
     return lstatSync(path).isSymbolicLink();
   } catch {
     return false;
+  }
+}
+
+/** The tracked files under the directories `dirs`, as paths from `root`, each
+ * directory read as written. None when there are no directories or git can't
+ * list them. */
+function tracked_under(root: string, dirs: string[]): string[] {
+  if (dirs.length === 0) return [];
+  try {
+    const listed = spawnSync('git', ['--literal-pathspecs', 'ls-files', '-z', '--', ...dirs], {
+      cwd: root,
+      env: command_env(process.env),
+      encoding: 'utf8',
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    if (listed.status !== 0 || typeof listed.stdout !== 'string') return [];
+    return listed.stdout.split('\0').filter((file) => file !== '');
+  } catch {
+    return [];
   }
 }
 

@@ -43,6 +43,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { command_env } from './engine.js';
 import { config_error } from './types.js';
 import type { ChangeSet, ChangeStatus, ChangedFile, LockedFile, RestoredTest } from './types.js';
+import { install_paths } from './workspace.js';
 import { contain } from './workspace_tools.js';
 
 /**
@@ -86,13 +87,6 @@ const EXCLUDED_PREFIXES = ['.volley/', '.volley.bak.', '.check/', '.git/', 'node
  * report, and a salvage commit would keep a link to the workspace's install
  * (`research/seat-tournament-spec.md`, found in run move1-r3-tester-volley). */
 const EXCLUDED_PATHS = ['node_modules'];
-
-/** A workspace package's linked `node_modules` under `--worktree` (D71
- * (worktree-links-workspace-modules)), which git reports as a file named
- * `<package>/node_modules` as it does the root's. A real `node_modules`
- * directory there shows as its contents and is left to the repo's own
- * ignore rules, as it always was. */
-const LINKED_PACKAGE_MODULES = /\/node_modules$/;
 
 /** How many changed paths the set carries. The cap bounds the critic prompt and
  * the archived summary on a sweeping refactor; `gate_edits` and `total` are
@@ -200,8 +194,17 @@ function parse_paths(stdout: string): string[] {
   return stdout.split('\0').filter((path) => path.length > 0);
 }
 
-function excluded(path: string, excluded_dir: string | null): boolean {
-  if (EXCLUDED_PATHS.includes(path) || LINKED_PACKAGE_MODULES.test(path)) return true;
+/** Is this path harness state, toolchain or an install, and so never the
+ * builder's work? `installs` holds the build root's installs
+ * (`install_paths`): a workspace package's `node_modules` under `--worktree`
+ * is a directory of links to the workspace's install (D71
+ * (worktree-links-workspace-modules)), which a repo with no ignore rule
+ * would report entry by entry, and a link there is reported as a file of
+ * that name. A package's `node_modules` with a tracked file in it is the
+ * repo's own and is reported as it always was. */
+function excluded(path: string, excluded_dir: string | null, installs: readonly string[]): boolean {
+  if (EXCLUDED_PATHS.includes(path)) return true;
+  if (installs.some((install) => path === install || path.startsWith(`${install}/`))) return true;
   if (excluded_dir !== null && path.startsWith(`${excluded_dir}/`)) return true;
   return EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
@@ -295,10 +298,11 @@ export function collect_changes(options: CollectChangesOptions): ChangeSet | nul
   ).map((path) => ({ path, status: 'added' }));
 
   const excluded_dir = options.excluded_dir ?? null;
+  const installs = install_paths(root);
   const seen = new Set<string>();
   const files: ChangedFile[] = [];
   for (const change of [...tracked, ...untracked]) {
-    if (excluded(change.path, excluded_dir) || seen.has(change.path)) continue;
+    if (excluded(change.path, excluded_dir, installs) || seen.has(change.path)) continue;
     seen.add(change.path);
     files.push({ ...change, gate: matches_any(change.path, options.gate_patterns) });
   }
@@ -570,7 +574,7 @@ function git_bytes(root: string, args: string[], bound: number): DiffBytes {
  * tracked edits as `git diff` writes them, brand-new files as additions,
  * capped at `PATCH_CAP_BYTES` and marked with a last line when cut. It leaves
  * out what the change report leaves out (`excluded`: run state, the toolchain,
- * the linked `node_modules`). Nothing in `root` is touched: untracked files
+ * the linked and the mirrored `node_modules`). Nothing in `root` is touched: untracked files
  * are read and written up here rather than added to an index, so taking the
  * patch leaves the working tree and the repository as they were.
  *
@@ -581,7 +585,8 @@ export function collect_patch(options: CollectChangesOptions): RunPatch | null {
   const { root, baseline } = options;
   if (!in_git_repo(root)) return null;
   const excluded_dir = options.excluded_dir ?? null;
-  const keep = (path: string): boolean => !excluded(path, excluded_dir);
+  const installs = install_paths(root);
+  const keep = (path: string): boolean => !excluded(path, excluded_dir, installs);
 
   const tracked =
     baseline === null

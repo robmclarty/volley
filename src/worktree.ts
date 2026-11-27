@@ -14,12 +14,29 @@
  * instead of force-deleting the build. Everything that did not converge still
  * discards wholesale.
  */
-import { existsSync, lstatSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { command_env } from './engine.js';
 import { check_error, config_error } from './types.js';
-import { backup_stamp, commit_identity, linked_modules_pathspec, package_dirs } from './workspace.js';
+import {
+  MODULES_SCRATCH,
+  backup_stamp,
+  commit_identity,
+  linked_modules_pathspec,
+  package_dirs,
+  record_mirrors,
+} from './workspace.js';
 
 /** A live worktree: the checked-out path and the branch it holds. */
 export type WorktreeHandle = {
@@ -75,7 +92,14 @@ const PNPM_VERIFY_DEPS_VAR = 'pnpm_config_verify_deps_before_run';
  * workspace's root.
  */
 export function linked_modules_env(workspace: string, worktree: boolean): Record<string, string> {
-  return linked_modules(workspace, worktree) === null ? {} : { [PNPM_VERIFY_DEPS_VAR]: 'false' };
+  return linked_install_env(linked_modules(workspace, worktree));
+}
+
+/** The same variables for a caller that already holds the answer: the real
+ * path of the install a tree's `node_modules` links to, or null when it links
+ * to none. The verifier's copy and the seed's checkout are such trees. */
+export function linked_install_env(linked: string | null): Record<string, string> {
+  return linked === null ? {} : { [PNPM_VERIFY_DEPS_VAR]: 'false' };
 }
 
 /** The real path of the workspace's `node_modules` when the worktree's
@@ -271,54 +295,180 @@ export function create_worktree(options: {
 
   git_ok(repo, ['worktree', 'add', '-b', options.branch, path, base]);
 
-  // The toolchain rides along: `node_modules` is untracked, so a fresh
-  // checkout has none — link the workspace's install in so the deterministic
-  // check (which runs at the build root) and the builder's `bash` can
-  // run the project toolchain without a per-run re-install.
-  const modules = join(repo, 'node_modules');
-  if (existsSync(modules) && !existsSync(join(path, 'node_modules'))) {
-    symlinkSync(modules, join(path, 'node_modules'), 'dir');
-    log(`worktree: linked node_modules from ${repo}`);
-  }
-  link_package_modules(repo, path, log, options.warn ?? log);
+  link_installs(repo, path, log, options.warn ?? log);
 
   return { path, branch: options.branch };
 }
 
 /**
- * Link each workspace package's own `node_modules` into the worktree, at the
- * same path, beside the root's (D71 (worktree-links-workspace-modules)). In
- * storium, a pnpm workspace, the `examples/*` packages each hold one, which a
- * fresh checkout lacks, so the gate's example typecheck could not find the
- * package and was red on the seed. A package with none is left alone, and so
- * is one whose checkout already has one. One that can't be linked is named in
- * a warning, before the seed gate runs; the run goes on, and the seed gate
- * says what that leaves red. The links are the workspace's installs, not the
- * run's work: a reset keeps them, a salvage leaves them out of its commit,
- * and teardown removes them and nothing they point at.
+ * Give the worktree at `path` the workspace's installs, where it has none of
+ * its own. The toolchain rides along: `node_modules` is untracked, so a fresh
+ * checkout has none. The workspace's root install is linked in, so the
+ * deterministic check (which runs at the build root) and the builder's `bash`
+ * can run the project toolchain without a per-run re-install, and each
+ * package's is mirrored (`mirror_package_modules`). The mirrors are recorded
+ * (`record_mirrors`), so the change report, the patch and volley's commits
+ * leave out exactly the directories made here and no other.
  */
-function link_package_modules(
+function link_installs(repo: string, path: string, log: (message: string) => void, warn: (message: string) => void): void {
+  const modules = join(repo, 'node_modules');
+  if (existsSync(modules) && !existsSync(join(path, 'node_modules')) && !is_link(join(path, 'node_modules'))) {
+    symlinkSync(modules, join(path, 'node_modules'), 'dir');
+    log(`worktree: linked node_modules from ${repo}`);
+  }
+  const mirrored = mirror_package_modules(repo, path, log, warn);
+  if (!record_mirrors(path, mirrored.map((pkg) => `${pkg}/node_modules`)) && mirrored.length > 0) {
+    warn(
+      `worktree: could not record the mirrored node_modules of ${mirrored.join(', ')}, so the repo's ignore rules ` +
+        'alone keep them out of the change report and the commits',
+    );
+  }
+}
+
+/**
+ * Mirror each workspace package's own `node_modules` into the worktree, at
+ * the same path, beside the root's link (D71
+ * (worktree-links-workspace-modules)). In storium, a pnpm workspace, the
+ * `examples/*` packages each hold one, which a fresh checkout lacks, so the
+ * gate's example typecheck could not find the package and was red on the
+ * seed. The mirror is a real directory with an entry for each of the
+ * workspace's, and not one link to the whole: such a directory holds links
+ * written relative to where it sits (`storium -> ../../..`, the workspace's
+ * root package), and read through a link to it they land in the workspace,
+ * so the examples would be checked against the user's tree and not the
+ * run's build. `mirror_entries` says what each entry becomes.
+ *
+ * A package with no install is left alone, and so is one whose checkout
+ * already has a `node_modules`. What can't be made is named in a warning,
+ * before the seed gate runs, and so is a link to a path the checkout doesn't
+ * hold; the run goes on, and the seed gate says what that leaves red. The
+ * mirrors hold the workspace's installs, not the run's work: a reset makes
+ * them again, a salvage leaves them out of its commit, and teardown removes
+ * them and nothing they point at.
+ *
+ * `repo` is the tree whose installs are mirrored and `path` the tree they
+ * are mirrored into: the workspace and its worktree, or the build root and a
+ * checkout of the seed. Returns the packages mirrored.
+ */
+export function mirror_package_modules(
   repo: string,
   path: string,
   log: (message: string) => void,
   warn: (message: string) => void,
-): void {
-  const linked: string[] = [];
+): string[] {
+  const mirrored: string[] = [];
+  let workspace = repo;
+  try {
+    workspace = realpathSync(repo);
+  } catch {
+    // Judged as spelled when the real path can't be read.
+  }
   for (const pkg of package_dirs(repo)) {
     const modules = join(repo, pkg, 'node_modules');
     if (!existsSync(modules)) continue;
-    const link = join(path, pkg, 'node_modules');
-    if (existsSync(link) || is_link(link)) continue;
+    const mirror = join(path, pkg, 'node_modules');
+    if (existsSync(mirror) || is_link(mirror)) continue;
+    let missed: string[];
+    let absent: string[];
     try {
-      symlinkSync(modules, link, 'dir');
-      linked.push(pkg);
+      mkdirSync(mirror);
+      ({ missed, absent } = mirror_entries(modules, mirror, { workspace, worktree: path }, 'modules'));
     } catch (err) {
-      warn(`worktree: could not link ${pkg}/node_modules from ${repo}: ${err instanceof Error ? err.message : String(err)}`);
+      warn(`worktree: could not mirror ${pkg}/node_modules from ${repo}: ${error_text(err)}`);
+      continue;
+    }
+    mirrored.push(pkg);
+    if (missed.length > 0) {
+      warn(
+        `worktree: could not mirror ${String(missed.length)} entr${missed.length === 1 ? 'y' : 'ies'} of ` +
+          `${pkg}/node_modules from ${repo}: ${missed.join(', ')}`,
+      );
+    }
+    if (absent.length > 0) {
+      warn(
+        `worktree: ${String(absent.length)} link${absent.length === 1 ? '' : 's'} in ${pkg}/node_modules ` +
+          `point${absent.length === 1 ? 's' : ''} at a path the checkout does not hold, untracked or ignored in ` +
+          `${repo}, and resolve${absent.length === 1 ? 's' : ''} only once the build makes it: ${absent.join(', ')}`,
+      );
     }
   }
-  if (linked.length > 0) {
-    log(`worktree: linked node_modules for ${String(linked.length)} workspace package(s): ${linked.join(', ')}`);
+  if (mirrored.length > 0) {
+    log(`worktree: mirrored node_modules for ${String(mirrored.length)} workspace package(s): ${mirrored.join(', ')}`);
   }
+  return mirrored;
+}
+
+/** What `mirror_entries` is reading: a package's `node_modules`, a scope
+ * directory in it (`@scope`), or its `.bin`. */
+type MirrorLevel = 'modules' | 'scope' | 'bin';
+
+/**
+ * Make, in the directory `to` in the worktree, an entry for each one in the
+ * workspace's directory `from`, and return the ones that couldn't be made
+ * (`missed`), each with why, and the links made to a path the worktree
+ * doesn't hold (`absent`), each with that path.
+ *
+ * - A link whose real target lies inside the workspace and outside every
+ *   `node_modules` is a workspace package (`storium -> ../../..`). It is made
+ *   as a relative link to the same path under the worktree, so it resolves
+ *   to the run's build of that package. A target the checkout lacks, since
+ *   the workspace holds it untracked or ignored (a build output, a vendored
+ *   directory), is linked the same way and named as absent: the link
+ *   resolves once the build makes the path, and never to the user's copy.
+ * - Any other link is made as a link to its real target, which for pnpm is
+ *   the package in the root install's store.
+ * - `.bin` is made a directory and its files are copied: its shims find
+ *   their targets from where they sit (`$basedir/../../../node_modules/...`),
+ *   which in the worktree goes through the root's `node_modules` link.
+ * - A scope directory is made a directory, and its entries follow these
+ *   rules.
+ * - The scratch entries a tool writes into (`MODULES_SCRATCH`) are left out,
+ *   so the tool makes its own in the worktree and writes nothing into the
+ *   workspace's.
+ * - Anything else, a real directory or a file, is linked to as a whole.
+ */
+function mirror_entries(
+  from: string,
+  to: string,
+  roots: { workspace: string; worktree: string },
+  level: MirrorLevel,
+): { missed: string[]; absent: string[] } {
+  const missed: string[] = [];
+  const absent: string[] = [];
+  for (const name of readdirSync(from)) {
+    if (level === 'modules' && MODULES_SCRATCH.has(name)) continue;
+    const source = join(from, name);
+    const dest = join(to, name);
+    try {
+      const entry = lstatSync(source);
+      if (entry.isSymbolicLink()) {
+        const target = realpathSync(source);
+        const within = relative(roots.workspace, target);
+        const outside = within === '..' || within.startsWith(`..${sep}`) || isAbsolute(within);
+        const package_link = !outside && !within.split(sep).includes('node_modules');
+        symlinkSync(package_link ? relative(dirname(dest), join(roots.worktree, within)) || '.' : target, dest);
+        if (package_link && !existsSync(join(roots.worktree, within))) {
+          absent.push(`${name} -> ${within.split(sep).join('/')}`);
+        }
+      } else if (level === 'modules' && entry.isDirectory() && (name === '.bin' || name.startsWith('@'))) {
+        mkdirSync(dest);
+        const inner = mirror_entries(source, dest, roots, name === '.bin' ? 'bin' : 'scope');
+        missed.push(...inner.missed.map((miss) => `${name}/${miss}`));
+        absent.push(...inner.absent.map((gone) => `${name}/${gone}`));
+      } else if (level === 'bin' && entry.isFile()) {
+        copyFileSync(source, dest);
+      } else {
+        symlinkSync(source, dest);
+      }
+    } catch (err) {
+      missed.push(`${name} (${error_text(err)})`);
+    }
+  }
+  return { missed, absent };
+}
+
+function error_text(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 function is_link(path: string): boolean {
@@ -329,16 +479,16 @@ function is_link(path: string): boolean {
   }
 }
 
-
-
 /**
  * Return the run's worktree to the seed: the commit `seed` checked out as it
  * was, with everything a build left since thrown away, tracked or not,
  * ignored or not, and any checkpoint commit dropped from the run branch. The
- * linked `node_modules`, the root's and each package's (git's `-e` pattern
- * matches at every depth), stay, since they are the workspace's installs and
- * not the run's work. A full run's restart calls it, so a fresh builder starts
- * from what the first one did.
+ * root's linked `node_modules` stays, since it is the workspace's install
+ * and not the run's work. A package's mirrored one is a real directory in
+ * the build root, which a build can write into, empty or delete, so it goes
+ * with the rest and is made again from the workspace's (`link_installs`), as
+ * it was when the worktree was made. A full run's restart calls it, so a
+ * fresh builder starts from what the first one did.
  *
  * Only ever the worktree: the harness never resets the caller's workspace
  * (D37 (no-caller-commits) in
@@ -348,7 +498,13 @@ function is_link(path: string): boolean {
  * unless git names the worktree itself as the top of its tree, on the run's
  * own branch.
  */
-export function reset_worktree(options: { workspace: string; branch: string; seed: string }): void {
+export function reset_worktree(options: {
+  workspace: string;
+  branch: string;
+  seed: string;
+  log?: (message: string) => void;
+  warn?: (message: string) => void;
+}): void {
   const path = worktree_path(options.workspace);
   if (!existsSync(path)) {
     throw check_error(`the run's worktree is gone from ${path}, so it can't go back to the seed`);
@@ -363,7 +519,11 @@ export function reset_worktree(options: { workspace: string; branch: string; see
     );
   }
   git_ok(path, ['reset', '--hard', '--quiet', options.seed]);
-  git_ok(path, ['clean', '-ffdxq', '-e', 'node_modules']);
+  // Anchored, so only the root's link is kept: an unanchored pattern keeps a
+  // `node_modules` at every depth with everything a build put in it.
+  git_ok(path, ['clean', '-ffdxq', '-e', '/node_modules']);
+  const log = options.log ?? (() => {});
+  link_installs(resolve(options.workspace), path, log, options.warn ?? log);
 }
 
 /** What a teardown left behind. Both fields are null on the discarding path —
@@ -434,9 +594,9 @@ export function teardown_worktree(options: {
  */
 function salvage_worktree(repo: string, path: string, branch: string): TeardownOutcome {
   if (existsSync(path)) {
-    // The linked `node_modules`, the root's and each package's, stay out of
-    // the commit and out of the dirty check below: they're the workspace's
-    // installs, not the run's work.
+    // The root's linked `node_modules` and each package's mirrored one stay
+    // out of the commit and out of the dirty check below: they're the
+    // workspace's installs, not the run's work.
     const linked = linked_modules_pathspec(path);
     git_quiet(path, ['add', '-A', ...(linked.length === 0 ? [] : ['--', ':/', ...linked])]);
     git_quiet(path, [
@@ -476,7 +636,7 @@ export type WorktreeOptions<T> = {
   workspace: string;
   branch: string;
   log?: (message: string) => void;
-  /** Where a package's `node_modules` that couldn't be linked is named;
+  /** Where a package's `node_modules` that couldn't be mirrored is named;
    * `log` unless given. */
   warn?: (message: string) => void;
   /** Consulted with the body's value on a clean exit: `true` means this run's

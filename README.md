@@ -238,9 +238,13 @@ measures, and never gates.
 - **Links in the copy.** A link in the build root comes along only when its
   real target is inside the build root, and then as a relative link to the
   copy's own file, so what the holdout reads or writes through it stays in
-  the copy. The one exception is the top-level `node_modules` link volley
-  makes under `--worktree`, which still points at the workspace's install so
-  the holdout has the build's dependencies. Any other link, one that leads
+  the copy. The one exception is the workspace's install under `--worktree`:
+  the copy's top-level `node_modules` is a real directory with one link for
+  each entry of the workspace's (less the scratch tools write there, `.vite`,
+  `.vite-temp` and `.cache`, which are made in the copy), and a link anywhere
+  in the build that leads into that install, as a package's mirrored
+  `node_modules` holds, comes along pointing at it, so the holdout has the
+  build's dependencies. Any other link, one that leads
   outside the build root (by an absolute path or by `../`) or to nothing, is
   left out, and `holdout.log` says how many and names each with its target.
 - **Its score.** Exit 0 is a pass. If the last non-empty line of its stdout
@@ -304,8 +308,8 @@ measures, and never gates.
   [sandbox](#local-builder) it's refused, since the holdout would sit in the
   container beside the builder's shell, and the builder can read and rewrite
   the run's state, score and all. A holdout that writes by absolute path to the
-  real build root, or into the workspace's `node_modules` through the link a
-  `--worktree` copy keeps, writes past the copy; under `--worktree`, the copy
+  real build root, or into a package of the workspace's `node_modules` through
+  the links a `--worktree` copy keeps, writes past the copy; under `--worktree`, the copy
   shares the worktree's git index and refs, so one that changes git state
   changes the real one. A copy left behind by a volley killed outright
   (`kill -9`) stays in the temporary directory until the OS clears it. `volley
@@ -399,6 +403,18 @@ opt-in: `--verify never`, the default, is the run described above, and
   take, without `--worktree`), or under `--seed-gate red-ok` the first two
   rounds left the seed's failed checks red; its summary's first line after
   the status, and `needs_person` in `--json`, say why. A gate edit and the cost cap end it as they end any run.
+- **An item that names the gate.** A `claude_cli` verifier's sandbox is
+  tighter than the gate's, so a project's whole check can fail there for
+  reasons that are the sandbox's (a test that writes to a fixed `/tmp` path, a
+  tool that binds a Unix socket). When the verifier gives `cannot_verify` for
+  an item and its command is exactly the run's gate (checkride as volley
+  starts it, your `--check` command as written, or a package script such as
+  `pnpm check` whose whole body is one of those), the item takes the result of
+  the gate the harness itself ran green that round, and the verdict says so.
+  It is held as any pass is: counted where the gate was red on the seed, kept
+  as a guard for a constraint where it was green there too, and left not
+  verified for a scenario. A `pass` or a `fail` the verifier claims is re-run
+  as ever.
 - **The seats.** `--verify-provider`, `--verify-url` and `--verify-model`
   set the contract, tester and verifier seats, each defaulting to the
   critic's value; `--contract-model`, `--tester-model`, `--verifier-model`
@@ -447,8 +463,12 @@ holdout, they gate the run.
   in Claude Code's own sandbox, with the state root in its `deny_read_paths`
   and no network for its shell, so neither its shell nor its file tools can
   read the hidden tests. Its call passes no `--settings` of its own, since the
-  sandbox's carries the same blocks. A `pnpm install` from a registry, or a
-  toolchain under `$HOME`, won't run in that shell.
+  sandbox's carries the same blocks. Beyond the build root its shell reads
+  corepack's cache, as the verifier's does (left off when it is or holds the
+  state root), and its `XDG_CONFIG_HOME` and `NPM_CONFIG_USERCONFIG` point at
+  nothing, so the `pnpm` shim runs there without your pnpm config or the
+  `auth.ini` beside it. A `pnpm install` from a registry, or a toolchain
+  under `$HOME`, won't run in that shell.
 - **Inside the container**, a local or `openrouter` builder's every shell
   command starts through a small launcher
   ([`src/landlock_launch.py`](./src/landlock_launch.py)) that puts it under
@@ -1087,7 +1107,18 @@ volley verify --workspace ./build --baseline <seed-rev> \
   that starts with the `pnpm` shim runs; a cache that is or holds the state
   root is left off. Its `XDG_CONFIG_HOME` and `NPM_CONFIG_USERCONFIG` point at
   nothing, since your own pnpm and npm config (and the `auth.ini` beside it)
-  are not the seat's to read. On macOS its commands may bind ports on localhost
+  are not the seat's to read. In a `--worktree` run whose `node_modules` is
+  the workspace's, linked, its commands get
+  `pnpm_config_verify_deps_before_run=false`, as the check and the harness's
+  re-runs do, so `pnpm check` in the copy doesn't try an install. npm's cache
+  is `node_modules/.cache/npm` in the copy (`NPM_CONFIG_CACHE`), since
+  `~/.npm` is out of reach and `npm pack` won't run without one, and npm's
+  update check is off (`NPM_CONFIG_UPDATE_NOTIFIER=false`). Two things a
+  project's check may do are still refused there: a write to a fixed path
+  outside the copy and the sandbox's own temporary directory (`/tmp/x`,
+  say, where `$TMPDIR` would do), and a Unix socket, which a command can't
+  bind anywhere, so the `tsx` command line doesn't start. A check that
+  does either fails in the seat's copy though the gate was green. On macOS its commands may bind ports on localhost
   (`allow_local_binding`), so it can start a web product and try it; that
   also opens *every* port on localhost to them, so a local service that takes
   no authentication (a local Ollama, a dev database) can be used by the
@@ -1334,13 +1365,18 @@ they fall back to `volley <volley@volley.invalid>` rather than fail.
 The worktree gets the workspace's `node_modules` as a symbolic link, so the
 check and the builder can run the project's tools without an install. In a
 workspace of packages (pnpm, npm or yarn), each package with an install of its
-own gets its `node_modules` linked at the same path too, a package being a
-directory with a tracked `package.json`; one that can't be linked is named in
-a warning before the seed gate runs. Those links are volley's, not the
-builder's work: it is left out of the change report,
+own gets its `node_modules` mirrored at the same path too, a package being a
+directory with a tracked `package.json`. The mirror is a real directory: a
+link to another package of the workspace points at that package in the
+worktree, so the build is what resolves, every other link points at the
+workspace's install, and `.bin` is copied. One that can't be mirrored is
+named in a warning before the seed gate runs. The link and the mirrors are
+volley's, not the builder's work: they are left out of the change report,
 the archived patch, `--git` checkpoints and the salvage commit, which would
-otherwise record a link to the workspace's absolute path, and teardown
-removes them and nothing they point at. Under pnpm 11 the
+otherwise record links to the workspace's absolute path, and teardown
+removes them and nothing they point at. The same holds outside `--worktree`
+for a package's `node_modules` that holds no tracked file: it is an install,
+and no checkpoint commits it. Under pnpm 11 the
 link has a second cost. pnpm records the project's root in
 `node_modules/.pnpm-workspace-state-v1.json`, so in the worktree `pnpm exec`
 judges the install out of date and tries to reinstall, which wants to remove
@@ -1906,9 +1942,11 @@ the workspace: `<root>/<run id>/`, where the root is `--state-dir` (or
   against the run's baseline commit as a unified diff, untracked files
   included, taken after the iteration's critic and so holding every build so
   far, not just that round's. It leaves out what the change report leaves out
-  (volley's own state, `.check/`, and a top-level `node_modules` that is a
-  link, as `--worktree` makes one; this holds in any run, so a non-worktree
-  workspace whose `node_modules` is itself a link leaves it out too). A patch is capped at 512 KB: past that it is cut at a line,
+  (volley's own state, `.check/`, a top-level `node_modules` that is a
+  link, as `--worktree` makes one, and a package's `node_modules` that holds
+  no tracked file, as `--worktree` mirrors one; this holds in any run, so a
+  non-worktree workspace whose `node_modules` is itself a link leaves it out
+  too). A patch is capped at 512 KB: past that it is cut at a line,
   its last line says it was truncated and at what size, and the iteration's
   `summary.json` has `patch_truncated: true` (`false` for a whole one). A binary
   file is named in the patch but its bytes aren't carried. The patch is written to the state directory

@@ -169,10 +169,22 @@ export function tally_verdict(input: TallyInput): VerdictRecord {
   const unverified = items.filter((item) => item.status === 'cannot_verify' || item.status === 'no_result').map((item) => item.id);
   const in_contract = new Set(contract.items.map((item) => item.id));
   const checked = report.results.filter((result) => in_contract.has(result.item));
-  const passes_on_seed = checked.filter((result) => result.check.outcome === 'passes_on_seed').map((result) => result.item);
-  const guards = checked
-    .filter((result) => result.status === 'pass' && result.check.outcome === 'reproduced' && result.check.guard === true)
+  const passes_on_seed = checked
+    .filter(
+      (result) =>
+        result.check.outcome === 'passes_on_seed' || (result.check.outcome === 'gate' && result.status !== 'pass'),
+    )
     .map((result) => result.item);
+  const guards = checked
+    .filter(
+      (result) =>
+        result.status === 'pass' &&
+        (result.check.outcome === 'reproduced' || result.check.outcome === 'gate') &&
+        result.check.guard === true,
+    )
+    .map((result) => result.item);
+  // A result the seat could not verify, taken from the gate the harness ran.
+  const from_gate = checked.filter((result) => result.check.outcome === 'gate').map((result) => result.item);
 
   const reasons: string[] = [];
   if (!gate_green) reasons.push('the gate is red');
@@ -193,6 +205,9 @@ export function tally_verdict(input: TallyInput): VerdictRecord {
     reasons.push(`a pass that exits 0 on the seed too, so never touched the build: ${passes_on_seed.join(', ')}`);
   }
   if (guards.length > 0) reasons.push(`a constraint's pass that exits 0 on the seed too, kept as a guard: ${guards.join(', ')}`);
+  if (from_gate.length > 0) {
+    reasons.push(`named the run's own gate, so taken from the gate the harness ran green this round: ${from_gate.join(', ')}`);
+  }
 
   const status: VerdictStatus = failed ? 'failed' : unverified.length > 0 ? 'satisfied_unverified' : 'satisfied';
   return {

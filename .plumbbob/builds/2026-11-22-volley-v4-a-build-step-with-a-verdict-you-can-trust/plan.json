@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "c4a255e65195b456c749703b86cc89db24998a6774a991bd2233f81a90e6f525"
+    "sha256": "aeb32d93679f6b4d3046d62e9b5b96808dd496fb151d88e11cf62dd6cb5ecfe7"
   },
   "contract_paths": [],
   "decisions": [
@@ -80,6 +80,11 @@
     "**D69 (caller-constraint-lines)**: a plain `--items` line or a runciter criteria line that opens with `C:` is kept as a constraint item, held as D38 (constraint-guards) holds one (it must pass on the seed and still pass on the build), and any other line is a scenario as today (step 58), *because* real-items-2's three 'still does X' lines were held to fail on the seed and ended not verified by rule, which turned a clean run into `satisfied_unverified`; Rob, 2026-11-26, at the harvest of P32",
     "**D70 (verifier-runs-pnpm)**: a `claude_cli` verifier's sandbox can read the corepack cache, so a command that starts with the `pnpm` shim runs there (step 59), *because* in real-items-2 the item '`pnpm check` passes' ended `cannot_verify` on `EPERM` opening `~/.cache/node/corepack` while the gate itself was green; Rob, 2026-11-26, at the harvest of P31",
     "**D71 (worktree-links-workspace-modules)**: under `--worktree` each workspace package's own `node_modules` in the workspace is linked into the worktree beside the root's, and one that can't be is named in a warning before the seed gate runs (step 60), *because* storium's `examples/*` packages had none in a volley-made worktree, so its gate was red on the seed; Rob, 2026-11-26, at the harvest of P30",
+    "**D72 (package-modules-mirrored)**: under `--worktree` a workspace package's `node_modules` is mirrored into the worktree as a real directory of per-entry links, a link to a workspace package re-pointed to that package in the worktree and `.bin` copied, and a seat's throwaway copy and the seed checkout carry it; a restart makes each mirror again, and volley's commits, the change report and the patch leave out only the mirrors volley made (step 61), amending D71 (worktree-links-workspace-modules), *because* storium's `examples/*/node_modules/storium` is a link to `../../..`, so a whole-directory link had the gate's example typecheck read the workspace's `storium` and not the build's, and the verifier's copy dropped the links altogether (run stop19-storium); Rob, 2026-11-26, at range 19's stop and the harvest of P33",
+    "**D73 (gate-command-in-the-copy)**: a verifier's copy can run the gate's own command: its root `node_modules` is a real directory of links into the workspace's install, less the scratch entries, so a tool's temporary files land in the copy; its session and the harness's re-runs carry pnpm's install-check setting when the copy links an install; and its npm cache is inside the copy; the seat gains no path and no host (step 61), *because* in stop19-storium `pnpm check` died in the copy on an attempted install, a write to `node_modules/.vite-temp` and `npm pack`, while the gate was green; Rob, 2026-11-26, at the harvest of P34",
+    "**D74 (builder-runs-pnpm)**: a sandboxed `claude_cli` builder reads the corepack cache and has its pnpm and npm user config pointed at nothing, as D70 (verifier-runs-pnpm) gives the verifier, and an unsandboxed builder's call is as it was (step 61), *because* stop19-storium's builder met the same `EPERM` on `~/.cache/node/corepack` and checked its work with direct binaries; Rob, 2026-11-26, at the harvest of P35",
+    "**D75 (gate-item-from-the-gate)**: a `cannot_verify` whose command is exactly the run's gate (checkride as volley starts it, the `--check` command as written, or a package script whose whole body is one of those) takes the result of the gate the harness ran green that round, held as any pass is by D58 (pass-touches-build) and D38 (constraint-guards), and the verdict says so; a `pass` or a `fail` the seat claims is re-run as ever (step 61), *because* nine of storium's own tests need a fixed `/tmp` path or a Unix socket the verifier's sandbox refuses by design, so the item '`pnpm check` exits 0' ended `cannot_verify` in rounds whose gate the harness had run green (stop19b-storium), and the gate is the harness's own run (D8 (harness-tallies)); Rob, 2026-11-26, at the harvest of P36",
+    "**D76 (worktree-root-install-mirrored)**: under `--worktree` the worktree's root `node_modules` is a real directory of links into the workspace's install, less the scratch entries, as D73 (gate-command-in-the-copy) makes a copy's, so a sandboxed builder's tools write their temporary files inside the build root (step 62), *because* in all three storium runs the builder could not load `vitest.config.ts`, vitest writing `node_modules/.vite-temp` through the link into the workspace's install, outside its sandbox; Rob, 2026-11-26, at range 19's stop, the rest of P36",
     "**D62 (hidden-test-asks-by-id)**: under `volley acp --verify always` each hidden test asks before it runs, on a card that names its item id and nothing of its command, path or files, a rejected one counts as a test that couldn't run, and nothing shown on a card reaches a seat, which step 52's test shows (step 52), *because* the prompt goes to the person in Zed, keyframes C12 (hidden-holdout) hides a test from seats and not from the person, and unasked it ran builder-written code on the host, which D11 (acp-asks) exists to stop; Rob, 2026-11-26, settling Q40 (hidden-test-ask); amends D60 (acp-tester-held)"
   ],
   "constraints": [
@@ -1081,7 +1086,7 @@
       "title": "fix(acp): the tester's tests asked for and held under acp",
       "range": "16",
       "depends_on": [
-        "step-60"
+        "step-62"
       ],
       "seam": [
         "src/tester/seed_check.ts",
@@ -1314,6 +1319,82 @@
       "proof": {
         "command": "pnpm exec vitest run test/integration/worktree.test.ts",
         "text": "`pnpm exec vitest run test/integration/worktree.test.ts` passes; under `--worktree` a workspace whose packages hold a `node_modules` of their own gets each one linked at the same path in the worktree, a package with none is left alone, a path that can't be linked is named in a warning, teardown removes the links and nothing they point at, and a workspace with only a root `node_modules` is linked as today; the rule is D71 (worktree-links-workspace-modules)"
+      },
+      "context": [],
+      "landed": true
+    },
+    {
+      "id": "step-61",
+      "title": "fix(verify): the gate's own command runs in a seat's copy, and an item that names it takes the gate's result",
+      "range": "20",
+      "depends_on": [
+        "step-60"
+      ],
+      "seam": [
+        "src/worktree.ts",
+        "src/build_copy.ts",
+        "src/workspace.ts",
+        "src/changes.ts",
+        "src/phases.ts",
+        "src/verifier/run.ts",
+        "src/verifier/reproduce.ts",
+        "src/verifier/gate_command.ts",
+        "src/verdict.ts",
+        "src/engine.ts",
+        "src/claude_cli_permissions.ts",
+        "src/builder.ts",
+        "README.md",
+        "test/integration/worktree.test.ts",
+        "test/unit/build_copy.test.ts",
+        "test/unit/changes.test.ts",
+        "test/unit/reproduce.test.ts",
+        "test/unit/gate_command.test.ts",
+        "test/integration/verifier_seat.test.ts",
+        "test/integration/pass_on_seed.test.ts",
+        "test/unit/claude_cli_permissions.test.ts",
+        "test/unit/seat_engines.test.ts",
+        "test/unit/holdout.test.ts",
+        "test/integration/holdout.test.ts",
+        "test/integration/hidden_tests.test.ts",
+        "scratch/stop19/",
+        "scratch/stop19b/"
+      ],
+      "like": [],
+      "stop": "none",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/worktree.test.ts test/unit/build_copy.test.ts test/unit/changes.test.ts test/unit/reproduce.test.ts test/unit/gate_command.test.ts test/integration/verifier_seat.test.ts test/integration/pass_on_seed.test.ts test/unit/claude_cli_permissions.test.ts test/unit/seat_engines.test.ts",
+        "text": "`pnpm exec vitest run test/integration/worktree.test.ts test/unit/build_copy.test.ts test/unit/changes.test.ts test/unit/reproduce.test.ts test/unit/gate_command.test.ts test/integration/verifier_seat.test.ts test/integration/pass_on_seed.test.ts test/unit/claude_cli_permissions.test.ts test/unit/seat_engines.test.ts` passes; a package's `node_modules` is mirrored with a workspace-package link resolving inside the worktree, a copy and the seed checkout carry it, a restart makes it again, only volley's own mirrors are left out of commits and the change report, the verifier's session and re-runs carry the pnpm setting and an npm cache in the copy, a sandboxed builder reads the corepack cache, and a `cannot_verify` naming the gate takes the gate's result as a pass, a guard or not verified by the seed's gate; shown on the live run stop19c-storium, `satisfied` at 10 of 10; the rules are D72 (package-modules-mirrored), D73 (gate-command-in-the-copy), D74 (builder-runs-pnpm) and D75 (gate-item-from-the-gate)"
+      },
+      "context": [
+        "built at range 19's stop on 2026-11-26, at Rob's word, by a workflow of six agents with an adversarial review, then proven on three live storium runs; the work is in the tree and lands as one commit, its files overlapping"
+      ],
+      "landed": false
+    },
+    {
+      "id": "step-62",
+      "title": "fix(worktree): the root install a directory of links, so a sandboxed builder's tools write inside the build root",
+      "range": "20",
+      "depends_on": [
+        "step-61"
+      ],
+      "seam": [
+        "src/worktree.ts",
+        "src/build_copy.ts",
+        "src/workspace.ts",
+        "src/changes.ts",
+        "README.md",
+        "test/integration/worktree.test.ts",
+        "test/unit/worktree.test.ts",
+        "test/unit/build_copy.test.ts",
+        "test/unit/changes.test.ts"
+      ],
+      "like": [],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/worktree.test.ts test/unit/worktree.test.ts test/unit/build_copy.test.ts test/unit/changes.test.ts",
+        "text": "`pnpm exec vitest run test/integration/worktree.test.ts test/unit/worktree.test.ts test/unit/build_copy.test.ts test/unit/changes.test.ts` passes; under `--worktree` the worktree's root `node_modules` is a real directory with one link per entry of the workspace's install and none of `.vite`, `.vite-temp` or `.cache`, a write to `node_modules/.vite-temp` lands in the worktree and not in the workspace, the gate, the builder's shell and the seats still get the pnpm setting and the install's read path, a copy and the seed checkout are made from it as from a link, a restart makes it again, teardown removes nothing in the workspace, and volley's commits, the change report and the patch leave it out with an ignore rule and with none; the rule is D76 (worktree-root-install-mirrored)"
       },
       "context": [],
       "landed": false

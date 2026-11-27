@@ -324,3 +324,69 @@ describe('reproduce_report: a cannot_verify', () => {
     }
   });
 });
+
+describe("reproduce_report: a cannot_verify that names the run's own gate", () => {
+  const cannot = (item: string, command: string): VerifierReport => ({
+    results: [{ item, status: 'cannot_verify', command, saw: 'my sandbox refused a socket' }],
+    findings: [],
+  });
+  const gate = (red_on_seed: boolean) => ({ names: (command: string) => command.trim() === 'pnpm check', red_on_seed });
+
+  it('takes the gate the harness ran green, running nothing: a pass where the gate was red on the seed', async () => {
+    const at = places();
+    try {
+      const checked = await reproduce_report(cannot('S1', 'pnpm check'), options(at, { gate: gate(true) }));
+      expect(checked.results[0]).toMatchObject({
+        item: 'S1',
+        claimed: 'cannot_verify',
+        status: 'pass',
+        command: 'pnpm check',
+        check: { outcome: 'gate', seed: 'red' },
+      });
+      expect(readdirSync(at.temp)).toEqual([]);
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it('keeps a constraint as a guard and leaves a scenario not verified where the gate was green on the seed too', async () => {
+    const at = places();
+    try {
+      const constraint = await reproduce_report(cannot('C1', 'pnpm check'), options(at, { gate: gate(false) }));
+      expect(constraint.results[0]).toMatchObject({ status: 'pass', check: { outcome: 'gate', seed: 'green', guard: true } });
+      const scenario = await reproduce_report(cannot('S1', 'pnpm check'), options(at, { gate: gate(false) }));
+      expect(scenario.results[0]).toMatchObject({ status: 'cannot_verify', check: { outcome: 'gate', seed: 'green' } });
+      expect(scenario.results[0]?.check.outcome === 'gate' && scenario.results[0].check.guard).toBeUndefined();
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it('leaves every other cannot_verify as the seat gave it: another command, no command, or no green gate this round', async () => {
+    const at = places();
+    try {
+      const other = await reproduce_report(cannot('C1', 'pnpm test'), options(at, { gate: gate(true) }));
+      expect(other.results[0]).toMatchObject({ status: 'cannot_verify', check: { outcome: 'not_run' } });
+      const none = await reproduce_report(
+        { results: [{ item: 'C1', status: 'cannot_verify', saw: 'no way to try it' }], findings: [] },
+        options(at, { gate: gate(true) }),
+      );
+      expect(none.results[0]).toMatchObject({ status: 'cannot_verify', check: { outcome: 'not_run' } });
+      const no_gate = await reproduce_report(cannot('C1', 'pnpm check'), options(at));
+      expect(no_gate.results[0]).toMatchObject({ status: 'cannot_verify', check: { outcome: 'not_run' } });
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it("re-runs a fail that names the gate as any fail, so a seat's sandbox failure is refuted, never taken", async () => {
+    const at = places();
+    try {
+      const gated = { names: () => true, red_on_seed: true };
+      const checked = await reproduce_report(fail('C1', 'true'), options(at, { gate: gated }));
+      expect(checked.results[0]).toMatchObject({ claimed: 'fail', status: 'cannot_verify', check: { outcome: 'refuted' } });
+    } finally {
+      at.cleanup();
+    }
+  });
+});

@@ -13,7 +13,7 @@ import { command_env, verifier_claude_cli_config, verifier_network_allowlist } f
 import type { VerifierSandboxOptions } from '../../src/engine.js';
 import { verifier_reach_line, verifier_sandbox_refusal } from '../../src/preflight.js';
 import { reproduce_report } from '../../src/verifier/reproduce.js';
-import { report_schema, run_verifier, verifier_model, verifier_network } from '../../src/verifier/run.js';
+import { report_schema, run_verifier, verifier_model, verifier_network, verifier_seat_env } from '../../src/verifier/run.js';
 import type { ReportOutput, VerifierDeps, VerifierOutcome } from '../../src/verifier/run.js';
 import type { VerifierResult } from '../../src/verifier/schema.js';
 import { verifier_tools } from '../../src/verifier/tools.js';
@@ -421,6 +421,33 @@ describe('a verifier off claude_cli', () => {
   });
 });
 
+describe("a tool-loop verifier's commands in a copy that links to the workspace's install", () => {
+  it('run with the pnpm setting the check and the re-runs get, and without it in any other copy', async () => {
+    const site = built();
+    try {
+      const printed = async (linked_modules: string | null): Promise<string> => {
+        let stdout = '';
+        const engine = mock_engine((call) =>
+          reports(PASSES, async () => {
+            const { call: use } = tools_of(call.opts);
+            const ran = (await use('bash', {
+              command: 'echo "verify=${pnpm_config_verify_deps_before_run-unset} key=${ANTHROPIC_API_KEY-unset}"',
+            })) as { stdout: string };
+            stdout = ran.stdout;
+          }),
+        );
+        const env = { ...CONTAINED, ANTHROPIC_API_KEY: 'sk-ant-secret', pnpm_config_verify_deps_before_run: undefined };
+        expect(await verify(deps_for(engine, site, local(site.build), { env, linked_modules }))).toMatchObject({ ok: true });
+        return stdout;
+      };
+      expect(await printed('/work/repo/node_modules')).toBe('verify=false key=unset\n');
+      expect(await printed(null)).toBe('verify=unset key=unset\n');
+    } finally {
+      site.cleanup();
+    }
+  });
+});
+
 describe('a claude_cli verifier', () => {
   /** A stand-in for the engine fascicle derives, recording what it was derived
    * for and whether it was disposed. */
@@ -484,6 +511,7 @@ describe('a claude_cli verifier', () => {
       const config = test_config({ workspace: site.build });
       await verify(deps_for(mock_engine(() => reports(PASSES)), site, config, { sandbox_engine: seat.derive }));
       const opts = seat.engine.calls[0]?.opts;
+      const copy_root = seat.derived[0]?.options.copy_root ?? '';
       expect(opts?.tools).toBeUndefined();
       expect(opts?.max_steps).toBeUndefined();
       expect(opts?.provider_options).toEqual({
@@ -492,13 +520,20 @@ describe('a claude_cli verifier', () => {
           extra_args: ['--disallowedTools', 'WebFetch,WebSearch,NotebookEdit'],
           // Node's fetch takes the sandbox's proxy, the one way to an allowlisted host,
           // and pnpm's and npm's user configs, which the sandbox refuses, point at nothing.
+          // npm's cache, which the sandbox refuses too, is in the copy, and npm asks no
+          // registry whether it is out of date. Upper case, so `pnpm run` passes them on.
           env: {
             NODE_USE_ENV_PROXY: '1',
             XDG_CONFIG_HOME: '/var/empty/volley-verifier-config',
             NPM_CONFIG_USERCONFIG: '/var/empty/volley-verifier-npmrc',
+            NPM_CONFIG_CACHE: join(copy_root, 'node_modules', '.cache', 'npm'),
+            NPM_CONFIG_UPDATE_NOTIFIER: 'false',
           },
         },
       });
+      // The cache is nowhere but the seat's own copy, which is gone with the session.
+      expect(basename(dirname(copy_root))).toMatch(/^volley-verify-/);
+      expect(existsSync(copy_root)).toBe(false);
       expect([...VERIFIER_ALLOWED_TOOLS]).toEqual(['Read(/**)', 'Edit(/**)', 'Bash']);
       expect(VERIFIER_DISALLOWED_TOOLS).toBe('WebFetch,WebSearch,NotebookEdit');
       // fascicle refuses a second --settings under the sandbox, which carries the file blocks itself.
@@ -507,6 +542,54 @@ describe('a claude_cli verifier', () => {
     } finally {
       site.cleanup();
     }
+  });
+
+  it("tells pnpm not to verify the install when its copy links to the workspace's, and only then", async () => {
+    const site = built();
+    try {
+      const session_env = async (linked_modules: string | null): Promise<unknown> => {
+        const seat = sandboxed(() => reports(PASSES));
+        const config = test_config({ workspace: site.build });
+        const deps = deps_for(mock_engine(() => reports(PASSES)), site, config, { sandbox_engine: seat.derive, linked_modules });
+        expect(await verify(deps)).toMatchObject({ ok: true });
+        // The sandbox may read the same install the setting is about.
+        expect(seat.derived[0]?.options.linked_modules).toBe(linked_modules);
+        const options = seat.engine.calls[0]?.opts.provider_options as
+          | { claude_cli?: { env?: Record<string, string> } }
+          | undefined;
+        // The npm cache's path is the copy's, which differs each session.
+        const { NPM_CONFIG_CACHE: cache, ...rest } = options?.claude_cli?.env ?? {};
+        expect(cache).toBe(join(seat.derived[0]?.options.copy_root ?? '', 'node_modules', '.cache', 'npm'));
+        return rest;
+      };
+      const unlinked = {
+        NODE_USE_ENV_PROXY: '1',
+        XDG_CONFIG_HOME: '/var/empty/volley-verifier-config',
+        NPM_CONFIG_USERCONFIG: '/var/empty/volley-verifier-npmrc',
+        NPM_CONFIG_UPDATE_NOTIFIER: 'false',
+      };
+      // Linked, `pnpm check` in the copy would run `pnpm install`, which the sandbox refuses.
+      expect(await session_env('/work/repo/node_modules')).toEqual({
+        ...unlinked,
+        pnpm_config_verify_deps_before_run: 'false',
+      });
+      expect(await session_env(null)).toEqual(unlinked);
+    } finally {
+      site.cleanup();
+    }
+  });
+
+  it("keeps npm's cache in the seat's copy, under names `pnpm run` passes on to a script", () => {
+    const env = verifier_seat_env('/tmp/volley-verify-x/build', null);
+    // `pnpm run` drops a lower-case `npm_config_*` variable from a script's environment, so
+    // `npm pack` under `pnpm check` would still reach for `~/.npm`, which the sandbox refuses.
+    expect(Object.keys(env).filter((name) => name.startsWith('npm_config_'))).toEqual([]);
+    expect(env['NPM_CONFIG_CACHE']).toBe('/tmp/volley-verify-x/build/node_modules/.cache/npm');
+    expect(env['NPM_CONFIG_UPDATE_NOTIFIER']).toBe('false');
+    // Linked or not, the cache is the copy's own and never the workspace's install.
+    const linked = verifier_seat_env('/tmp/volley-verify-x/build', '/work/repo/node_modules');
+    expect(linked['NPM_CONFIG_CACHE']).toBe(env['NPM_CONFIG_CACHE']);
+    expect(linked['pnpm_config_verify_deps_before_run']).toBe('false');
   });
 
   it('disposes the session engine and removes the copy when the call fails', async () => {

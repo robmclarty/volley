@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { isIP } from 'node:net';
 import { create_engine } from 'fascicle';
 import type { Engine, ProviderConfigMap, PricingTable } from 'fascicle';
-import { verifier_read_paths } from './claude_cli_permissions.js';
+import { sandbox_read_paths } from './claude_cli_permissions.js';
 import { config_error } from './types.js';
 import type { BuilderProvider, CriticProvider, ResolvedConfig } from './types.js';
 
@@ -407,7 +407,7 @@ export type VerifierSandboxOptions = {
  * - `additional_read_paths` holds corepack's cache, so the `pnpm` shim can
  *   read the version it pins (D70 (verifier-runs-pnpm)), and the
  *   workspace's `node_modules` when the copy links to it. Neither is ever
- *   the state root (`verifier_read_paths`).
+ *   the state root (`sandbox_read_paths`).
  * - No `additional_write_paths`: the copy is the working directory.
  * - No setting sources: the copy holds the builder's files, and a
  *   `.claude/settings.json` among them must not configure the seat that
@@ -421,7 +421,7 @@ export function verifier_claude_cli_config(
   const platform = options.platform ?? process.platform;
   const reads = [
     ...(options.linked_modules !== null ? [options.linked_modules] : []),
-    ...verifier_read_paths(env, options.state_root ?? null, platform, options.home),
+    ...sandbox_read_paths(env, options.state_root ?? null, platform, options.home),
   ];
   return {
     ...claude_cli_config(options.copy_root, env),
@@ -463,6 +463,12 @@ export type BuilderSandboxOptions = {
    * `--worktree` build), which the shell may then read, else null. */
   linked_modules: string | null;
   env?: Record<string, string | undefined>;
+  /** The machine's platform, `process.platform` unless a test says: where
+   * corepack's cache is depends on it. */
+  platform?: NodeJS.Platform;
+  /** The home directory the corepack cache defaults under, `os.homedir()`
+   * unless a test says. */
+  home?: string;
 };
 
 /** `path` and, where it differs, its real path: the sandbox matches the
@@ -490,6 +496,16 @@ function both_spellings(path: string): string[] {
  *
  * - No `network_allowlist`: the shell reaches no host. A `pnpm install` from
  *   a registry fails there, as it does for the verifier.
+ * - `additional_read_paths` holds corepack's cache, as the verifier's does,
+ *   so the `pnpm` shim can read the version it pins and the builder can run
+ *   the check it is gated on: without it `pnpm` died there on `EPERM` opening
+ *   `~/.cache/node/corepack`, as the verifier's had (D70
+ *   (verifier-runs-pnpm)). The workspace's `node_modules` is there too when
+ *   the build root links to it. A cache that is the state root or holds it
+ *   is left off (`sandbox_read_paths`): a read path inside a denied one
+ *   would open it again. pnpm's config directory is not opened, since it
+ *   holds `auth.ini`; the builder's call points its config paths at nothing
+ *   instead (`SANDBOX_CONFIG_ENV`).
  * - No local binding, which a builder needs no more than the gate does.
  * - Setting sources as the builder's own: the sandbox's policy arrives as
  *   `--settings`, which a repo's own settings can't loosen.
@@ -497,12 +513,17 @@ function both_spellings(path: string): string[] {
 export function builder_claude_cli_config(
   options: BuilderSandboxOptions,
 ): NonNullable<ProviderConfigMap['claude_cli']> {
+  const env = options.env ?? process.env;
+  const reads = [
+    ...(options.linked_modules !== null ? [options.linked_modules] : []),
+    ...sandbox_read_paths(env, options.state_root, options.platform ?? process.platform, options.home),
+  ];
   return {
-    ...claude_cli_config(options.build_root, options.env ?? process.env),
+    ...claude_cli_config(options.build_root, env),
     sandbox: {
       kind: 'claude_code',
       deny_read_paths: both_spellings(options.state_root),
-      ...(options.linked_modules !== null ? { additional_read_paths: [options.linked_modules] } : {}),
+      ...(reads.length > 0 ? { additional_read_paths: reads } : {}),
     },
   };
 }
@@ -545,6 +566,17 @@ export function create_volley_engine(options: EngineOptions): Engine {
   });
 }
 
+/** A sandboxed builder's options as `create_seat_engines` reads them: with
+ * the environment the run's engines are made from (`env`), unless they name
+ * their own, so the builder's entry and the corepack cache it may read come
+ * from the same environment as every other seat's. */
+export function builder_sandbox_options(
+  sandbox: BuilderSandboxOptions,
+  env: Record<string, string | undefined> | undefined,
+): BuilderSandboxOptions {
+  return { ...(env !== undefined ? { env } : {}), ...sandbox };
+}
+
 /** The engine each seat's model calls go through, and, when neither is it,
  * the one both were derived from, which is disposed with them. */
 export type SeatEngines = { builder: Engine; critic: Engine; base?: Engine };
@@ -561,7 +593,8 @@ export async function create_seat_engines(options: EngineOptions): Promise<SeatE
   // The sandboxed builder is derived from the engine the seats would share,
   // so the critic keeps its own entry, its URL included.
   try {
-    const builder = shared.builder.with_providers({ claude_cli: builder_claude_cli_config(options.builder_sandbox) });
+    const sandbox = builder_sandbox_options(options.builder_sandbox, options.env);
+    const builder = shared.builder.with_providers({ claude_cli: builder_claude_cli_config(sandbox) });
     return shared.critic === shared.builder
       ? { builder, critic: shared.critic }
       : { builder, critic: shared.critic, base: shared.builder };

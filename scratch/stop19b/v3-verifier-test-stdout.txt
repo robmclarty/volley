@@ -1,0 +1,57 @@
+
+ RUN  v4.1.12 /private/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-verify-PxlUma/build
+      Coverage enabled with istanbul
+
+ ✓ src/migrate/__tests__/schema.collector.test.ts (6 tests) 372ms
+     ✓ [QA-10040] collects Drizzle tables from schema files  330ms
+ ✓ src/mixins/__tests__/belongsTo.test.ts (7 tests) 52ms
+ ✓ src/migrate/__tests__/commands.test.ts (4 tests) 1300ms
+     ✓ [QA-10030] returns failure result when drizzle-kit config is missing  736ms
+     ✓ [QA-10031] returns failure result when drizzle-kit config is missing  547ms
+ ✓ src/mixins/__tests__/withPagination.test.ts (20 tests) 59ms
+stdout | src/migrate/__tests__/seed.test.ts > seed runner > [QA-10047] runs seed files from a directory and returns success
+[storium] Running seed: 001_widgets.ts
+
+stdout | src/migrate/__tests__/seed.test.ts > seed runner > [QA-10047] runs seed files from a directory and returns success
+[storium] ✓ 001_widgets.ts
+
+ ✓ src/migrate/__tests__/seed.test.ts (6 tests) 105ms
+ ✓ src/__tests__/connect.test.ts (36 tests) 136ms
+ ❯ bin/__tests__/cli.test.ts (4 tests | 4 failed) 2109ms
+     × [QA-10000] --help prints usage and exits 0 502ms
+     × [QA-10001] -h prints usage and exits 0 516ms
+     × [QA-10002] no args prints usage and exits 1 441ms
+     × [QA-10003] unknown command prints error and exits 1 648ms
+ ✓ src/migrate/__tests__/config.test.ts (8 tests) 18ms
+ ✓ src/mixins/__tests__/withMembers.test.ts (10 tests) 65ms
+ ✓ src/store/__tests__/repository.test.ts (47 tests) 60ms
+ ✓ src/store/__tests__/softDelete.test.ts (14 tests) 23ms
+ ❯ .claude/tools/qa/__tests__/registry.test.ts (5 tests | 5 failed) 4ms
+     × [QA-10396] assigns QA-10000 on empty registry 2ms
+     × [QA-10397] increments ID on subsequent assignments 0ms
+     × [QA-10398] returns the entry for a valid ID 0ms
+     × [QA-10399] returns null for unknown ID 0ms
+     × [QA-10400] marks tests as missing when file does not exist 0ms
+ ✓ src/store/__tests__/prep.test.ts (15 tests) 6ms
+ ✓ src/schema/__tests__/json.test.ts (16 tests) 15ms
+ ✓ src/mixins/__tests__/hasMany.test.ts (9 tests) 58ms
+ ✓ src/store/__tests__/define.test.ts (25 tests) 8ms
+ ✓ src/mixins/__tests__/hasOne.test.ts (5 tests) 91ms
+ ✓ src/__tests__/sqlite-transaction.test.ts (2 tests) 62ms
+ ✓ .claude/tools/qa/__tests__/snapshot.test.ts (10 tests) 10ms
+ ✓ src/store/__tests__/assertions.test.ts (23 tests) 5ms
+ ✓ .claude/tools/qa/__tests__/templates.test.ts (13 tests) 5ms
+ ✓ src/mixins/__tests__/withCache.test.ts (8 tests) 6ms
+ ✓ src/__tests__/errors.test.ts (7 tests) 3ms
+ ✓ src/schema/__tests__/introspect.test.ts (23 tests) 7ms
+ ✓ src/store/__tests__/typed-store.test.ts (22 tests) 12ms
+ ✓ src/schema/__tests__/runtime.test.ts (8 tests) 5ms
+ ✓ src/schema/__tests__/zod.test.ts (11 tests) 5ms
+ ✓ src/mixins/__tests__/typed-mixins.test.ts (4 tests) 2ms
+
+ Test Files  2 failed | 26 passed (28)
+      Tests  9 failed | 359 passed (368)
+   Start at  19:30:41
+   Duration  4.16s (transform 3.22s, setup 341ms, import 16.21s, tests 4.60s, environment 2ms)
+
+JSON report written to /private/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-verify-PxlUma/build/.check/test.json

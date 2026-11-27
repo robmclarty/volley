@@ -286,14 +286,14 @@ describe('score_build', () => {
     }
   });
 
-  it("keeps volley's own linked node_modules as it is, and no other link to it", async () => {
+  it("carries volley's own linked node_modules as a directory of links, and no other link to it", async () => {
     const at = places();
     try {
       const modules = join(at.outside, 'node_modules');
       mkdirSync(join(modules, 'dep'), { recursive: true });
       writeFileSync(join(modules, 'dep', 'index.js'), 'module.exports = 42;\n');
       symlinkSync(modules, join(at.root, 'node_modules'), 'dir');
-      const command = `test -L node_modules && node -e "console.log(require('dep'))"`;
+      const command = `test -L node_modules/dep && node -e "console.log(require('dep'))"`;
       const kept = await score(command, at, { linked_modules: modules });
       expect(kept.result).toMatchObject({ ran: true, ok: true });
       expect(kept.log).toBe('42\n');

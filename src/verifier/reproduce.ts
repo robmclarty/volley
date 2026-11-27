@@ -51,6 +51,7 @@
  * propagates, as it does from the check.
  */
 import { type CopyOptions, type CopyRun, run_in_copy, with_build_copy } from '../build_copy.js';
+import { linked_install_env } from '../worktree.js';
 import type { Finding, ItemResult, ItemStatus, VerifierReport } from './schema.js';
 
 /** How long one re-run may take before it is stopped and counted as a
@@ -88,7 +89,9 @@ type Refuted = { command: string; subject: string; reason: string };
  * `fixed` is the regression re-run's alone: a failure on the record whose
  * command now exits 0 in a clean copy. A `pass` checked on the seed keeps
  * that run as `on_seed`; `guard` marks a constraint item's `pass` that exits
- * 0 there too, kept as a guard never seen to fail. */
+ * 0 there too, kept as a guard never seen to fail. `gate` is a
+ * `cannot_verify` whose command is the run's own gate, taken from the gate
+ * the harness ran green this round, with what that gate was on the seed. */
 type Check =
   | { outcome: 'reproduced'; attempts: Attempt[]; on_seed?: Attempt; guard?: true }
   | { outcome: 'not_reproduced'; attempts: Attempt[]; reason: string }
@@ -99,6 +102,7 @@ type Check =
   | { outcome: 'dropped'; reason: string }
   | { outcome: 'unchecked'; attempts: Attempt[]; reason: string }
   | { outcome: 'fixed'; attempts: Attempt[] }
+  | { outcome: 'gate'; seed: 'red' | 'green'; guard?: true; reason: string }
   | { outcome: 'not_run' };
 
 /** An item's result after the harness: `status` is what the harness's own
@@ -150,7 +154,15 @@ export type ReproduceOptions = Omit<CopyOptions, 'prefix'> & {
   /** Under a full run, the seed each reproduced `pass` must fail on (D58
    * (pass-touches-build)). Left out, a `pass` counts on the build alone. */
   seed?: SeedOption;
+  /** Under a full run, in a round whose gate the harness ran green: whether
+   * a command is that gate, and whether the gate was red on the seed. A
+   * `cannot_verify` naming the gate then takes the gate's result
+   * (`gate_result`). Left out, a `cannot_verify` stays as the seat gave it. */
+  gate?: GateOption;
 };
+
+/** The round's green gate, for a result that names it. */
+export type GateOption = { names: (command: string) => boolean; red_on_seed: boolean };
 
 /** A command as the log keys it: as written, less the space around it. */
 function command_key(command: string): string {
@@ -269,7 +281,15 @@ async function check_on_seed(item: string, command: string, build: Attempt, opti
   });
   if ('refused' in seed) return unchecked(`the seed ${seed.refused}`);
   const timeout_ms = options.timeout_ms ?? REPRODUCE_TIMEOUT_MS;
-  const on_seed = await attempt(command, { ...options, build_root: seed.root, linked_modules: seed.linked_modules });
+  // The seed's checkout links the build root's install whatever the run, so
+  // pnpm must not judge it stale there and try an install: that failure would
+  // read as the command needing the build.
+  const on_seed = await attempt(command, {
+    ...options,
+    build_root: seed.root,
+    linked_modules: seed.linked_modules,
+    env: { ...options.env, ...linked_install_env(seed.linked_modules) },
+  });
   if (on_seed.kind === 'no_copy') return unchecked(`it ${ended(on_seed, timeout_ms)}`);
   if (!exited_zero(on_seed)) return { outcome: 'reproduced', attempts: [build], on_seed };
   if (is_constraint(item)) return { outcome: 'reproduced', attempts: [build], on_seed, guard: true };
@@ -294,9 +314,47 @@ async function check_pass(item: string, command: string, options: ReproduceOptio
   };
 }
 
+/**
+ * A `cannot_verify` whose command is the run's own gate, in a round whose
+ * gate the harness ran green: the seat's sandbox could not run the command
+ * to the end, and the harness already has, on this build, with no model
+ * call. It is held as any reproduced `pass` is (D58 (pass-touches-build)):
+ * a gate that was red on the seed shows the command needs the build, so the
+ * pass counts; a gate that was green there too leaves a scenario item not
+ * verified and keeps a constraint item as a guard (D38 (constraint-guards)).
+ * Nothing runs. Null for any other result. Only a `cannot_verify` is read
+ * this way: a `pass` or a `fail` the seat claims is re-run as ever.
+ */
+function gate_result(
+  item: string,
+  command: string | undefined,
+  gate: GateOption | undefined,
+): Pick<CheckedResult, 'status' | 'command' | 'check'> | null {
+  if (gate === undefined || command === undefined || !gate.names(command)) return null;
+  const seed = gate.red_on_seed ? 'red' : 'green';
+  const ran = "the command is the run's own gate, which the harness ran green on this build this round";
+  if (seed === 'red') {
+    return { status: 'pass', command, check: { outcome: 'gate', seed, reason: `${ran}, and red on the seed` } };
+  }
+  if (is_constraint(item)) {
+    return {
+      status: 'pass',
+      command,
+      check: { outcome: 'gate', seed, guard: true, reason: `${ran}; it was green on the seed too, so it is kept as a guard` },
+    };
+  }
+  return {
+    status: 'cannot_verify',
+    command,
+    check: { outcome: 'gate', seed, reason: `${ran}, but it was green on the seed too, so it never touched the build` },
+  };
+}
+
 async function check_result(result: ItemResult, options: ReproduceOptions, refuted: Refuted[]): Promise<CheckedResult> {
   const base = { item: result.item, claimed: result.status, saw: result.saw };
   if (result.status === 'cannot_verify') {
+    const from_gate = gate_result(result.item, result.command, options.gate);
+    if (from_gate !== null) return { ...base, ...from_gate };
     return {
       ...base,
       status: 'cannot_verify',

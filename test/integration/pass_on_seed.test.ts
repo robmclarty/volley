@@ -13,7 +13,7 @@
  * kept as a guard, as D38 (constraint-guards) keeps a constraint's test.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -281,6 +281,31 @@ describe('the seed re-run in the reproduction check', () => {
       const verdict = tally_verdict({ contract, report: checked, gate_green: true, hidden: null });
       expect(verdict.status).toBe('satisfied_unverified');
       expect(verdict.passes_on_seed).toEqual([]);
+    } finally {
+      dirs.cleanup();
+    }
+  });
+
+  it("tells pnpm not to verify the install on a seed that links the build's, and on no other", async () => {
+    const dirs = build_and_seed();
+    try {
+      // Exits 0 only where the setting is absent, so its exit on the seed says whether the seed had it.
+      const unset = 'test "${pnpm_config_verify_deps_before_run-unset}" = unset';
+      const install = join(dirs.build, 'node_modules');
+      mkdirSync(install);
+      const plain = await reproduce_report(only(unset), {
+        ...options(dirs.build),
+        seed: { root: dirs.seed, linked_modules: null },
+      });
+      expect(plain.results[0]?.check).toMatchObject({ outcome: 'passes_on_seed' });
+      // The seed's checkout links the build root's install whatever the run; a pnpm command
+      // there must not try an install, whose failure would read as the command needing the build.
+      symlinkSync(install, join(dirs.seed, 'node_modules'), 'dir');
+      const linked = await reproduce_report(only(unset), {
+        ...options(dirs.build),
+        seed: { root: dirs.seed, linked_modules: install },
+      });
+      expect(linked.results[0]?.check).toMatchObject({ outcome: 'reproduced', on_seed: { kind: 'exited', exit_code: 1 } });
     } finally {
       dirs.cleanup();
     }

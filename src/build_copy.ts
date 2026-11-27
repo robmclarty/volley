@@ -14,8 +14,9 @@
  * away from the workspace, the build root and the run's state, since what
  * runs in it is the builder's code: nothing it does from the copy is one
  * `../` from the run's records. A link the builder planted comes along only
- * when it lands inside the build root, so nothing read or written through one
- * reaches the real tree. The directory is removed when the body ends, however
+ * when it lands inside the build root, or inside the workspace's install the
+ * build already links to under `--worktree`, so nothing read or written
+ * through one reaches the rest of the real tree. The directory is removed when the body ends, however
  * it ends, and when the process exits mid-body.
  *
  * Neither function throws for what the builder's code did. A copy that can't
@@ -28,7 +29,9 @@ import {
   constants,
   cpSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readlinkSync,
   realpathSync,
   rmSync,
@@ -39,7 +42,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { spawn_capture } from './check/checkride.js';
 import type { CheckLaunch } from './check/checkride.js';
-import { path_inside } from './workspace.js';
+import { MODULES_SCRATCH, path_inside } from './workspace.js';
 
 /** The prefix of a copy's private directory, unless the caller names its own. */
 const DEFAULT_PREFIX = 'volley-copy-';
@@ -59,7 +62,8 @@ export type CopyOptions = {
   /** The build to copy, which is never written. */
   build_root: string;
   /** The real path of the workspace's `node_modules` when the build root's is
-   * volley's link to it (under `--worktree`), else null. */
+   * volley's link to it (under `--worktree`), else null. The copy's own is
+   * then a directory of links to its entries, not one link. */
   linked_modules: string | null;
   /** Where the copy must not be: the workspace and the run's state directory,
    * as well as the build root. */
@@ -87,14 +91,24 @@ function link_text(path: string): string {
   }
 }
 
-/** Make, in the copy at `dest`, the link at `source` in the build root, when
- * it may come along, and say so; or leave it out. The top-level
- * `node_modules` volley linked in under `--worktree` (`linked_modules`, its
- * real path) is kept as a link to the workspace's install, which the code may
- * need. Any other link comes along only when its real target lies inside the
- * build root, and then as a relative link to that target's copy, so what is
- * read or written through it stays in the copy. A link that leads outside, or
- * nowhere, is left out. */
+/**
+ * Make, in the copy at `dest`, the link at `source` in the build root, when
+ * it may come along, and say so; or leave it out.
+ *
+ * - The top-level `node_modules` volley linked in under `--worktree`
+ *   (`linked_modules`, its real path) becomes a directory of links to the
+ *   workspace's install (`carry_install`), which the code may need.
+ * - A link whose real target lies inside the build root comes along as a
+ *   relative link to that target's copy, so what is read or written through
+ *   it stays in the copy. A workspace package's link to another package
+ *   (`examples/basic/node_modules/storium -> ../../..`) is one.
+ * - A link whose real target lies inside the workspace's install
+ *   (`linked_modules`) comes along as a link to that target: a package's
+ *   mirrored `node_modules` under `--worktree` is made of them
+ *   (`tsx -> <workspace>/node_modules/.pnpm/...`), and the install is what
+ *   the top-level entries lead to already.
+ * - A link that leads anywhere else outside, or nowhere, is left out.
+ */
 function carry_link(
   source: string,
   dest: string,
@@ -109,14 +123,34 @@ function carry_link(
     return left_out;
   }
   if (path === 'node_modules' && roots.linked_modules !== null && realpathSync(source) === roots.linked_modules) {
-    symlinkSync(roots.linked_modules, dest, 'dir');
+    carry_install(roots.linked_modules, dest);
     return null;
   }
   const within = relative(roots.from, target);
   const escapes = within === '..' || within.startsWith(`..${sep}`) || isAbsolute(within);
-  if (escapes || !path_inside(roots.from, target)) return left_out;
-  symlinkSync(relative(dirname(dest), join(roots.to, within)), dest, statSync(source).isDirectory() ? 'dir' : 'file');
-  return null;
+  if (!escapes && path_inside(roots.from, target)) {
+    symlinkSync(relative(dirname(dest), join(roots.to, within)), dest, statSync(source).isDirectory() ? 'dir' : 'file');
+    return null;
+  }
+  if (roots.linked_modules !== null && path_inside(roots.linked_modules, target)) {
+    symlinkSync(target, dest, statSync(source).isDirectory() ? 'dir' : 'file');
+    return null;
+  }
+  return left_out;
+}
+
+/** Make the copy's top-level `node_modules` at `dest`: a real directory with
+ * one link for each entry of the workspace's install, a scope directory and
+ * pnpm's `.pnpm` store each linked whole. The scratch entries a tool writes
+ * into (`MODULES_SCRATCH`) are left out, so vitest's
+ * `node_modules/.vite-temp`, say, is made in the copy, where the seat may
+ * write, and nothing is written through a link into the user's install. */
+function carry_install(install: string, dest: string): void {
+  mkdirSync(dest);
+  for (const name of readdirSync(install)) {
+    if (MODULES_SCRATCH.has(name)) continue;
+    symlinkSync(join(install, name), join(dest, name));
+  }
 }
 
 /** Copy the build root, git state and ignored files included, cloning each

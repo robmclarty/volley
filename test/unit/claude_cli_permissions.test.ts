@@ -1,3 +1,6 @@
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from 'fascicle';
 import {
@@ -13,11 +16,12 @@ import {
   parse_claude_version,
   REVIEW_ALLOWED_TOOLS,
   REVIEW_DISALLOWED_TOOLS,
+  SANDBOX_CONFIG_ENV,
+  sandbox_read_paths,
   settings_args,
   tester_allowed_tools,
   TESTER_DISALLOWED_TOOLS,
   version_below,
-  verifier_read_paths,
 } from '../../src/claude_cli_permissions.js';
 import { builder_claude_cli_config, verifier_claude_cli_config } from '../../src/engine.js';
 import { DEFAULT_GATE_PATTERNS } from '../../src/changes.js';
@@ -180,21 +184,106 @@ describe("a claude_cli verifier's read paths (D70 (verifier-runs-pnpm))", () => 
   });
 
   it('leaves the cache off when it is the state root or holds it, so the state root is never readable', () => {
-    expect(verifier_read_paths({ COREPACK_HOME: '/Users/u/state' }, '/Users/u/state/volley', 'darwin', '/Users/u')).toEqual([]);
-    expect(verifier_read_paths({ COREPACK_HOME: '/Users/u/state' }, '/Users/u/state', 'darwin', '/Users/u')).toEqual([]);
-    expect(verifier_read_paths({}, '/Users/u/.local/state/volley', 'darwin', '/Users/u')).toEqual([
+    expect(sandbox_read_paths({ COREPACK_HOME: '/Users/u/state' }, '/Users/u/state/volley', 'darwin', '/Users/u')).toEqual([]);
+    expect(sandbox_read_paths({ COREPACK_HOME: '/Users/u/state' }, '/Users/u/state', 'darwin', '/Users/u')).toEqual([]);
+    expect(sandbox_read_paths({}, '/Users/u/.local/state/volley', 'darwin', '/Users/u')).toEqual([
       '/Users/u/.cache/node/corepack',
     ]);
-    expect(verifier_read_paths({}, null, 'darwin', '/Users/u')).toEqual(['/Users/u/.cache/node/corepack']);
+    expect(sandbox_read_paths({}, null, 'darwin', '/Users/u')).toEqual(['/Users/u/.cache/node/corepack']);
   });
 
-  it("changes no other seat's sandbox: the builder's reads no corepack cache", () => {
-    const entry = builder_claude_cli_config({
+  it('compares the cache and the state root by every spelling, through a link and as given', () => {
+    const real = realpathSync.native(mkdtempSync(join(tmpdir(), 'volley-reads-')));
+    try {
+      mkdirSync(join(real, 'cache', 'state'), { recursive: true });
+      symlinkSync(join(real, 'cache'), join(real, 'link'), 'dir');
+      // The cache named through a link, the state root by its real path, and the other way round.
+      expect(sandbox_read_paths({ COREPACK_HOME: join(real, 'link') }, join(real, 'cache', 'state'), 'darwin', real)).toEqual([]);
+      expect(sandbox_read_paths({ COREPACK_HOME: join(real, 'cache') }, join(real, 'link', 'state'), 'darwin', real)).toEqual([]);
+      // A state root beside the cache, not under it, leaves the cache readable.
+      expect(sandbox_read_paths({ COREPACK_HOME: join(real, 'link') }, join(real, 'elsewhere'), 'darwin', real)).toEqual([
+        join(real, 'link'),
+      ]);
+    } finally {
+      rmSync(real, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a sandboxed claude_cli builder's read paths (D42 (host-builder-sandboxed))", () => {
+  const sandbox_of = (options: Partial<Parameters<typeof builder_claude_cli_config>[0]> = {}) =>
+    builder_claude_cli_config({
       build_root: '/w',
       state_root: '/Users/u/.local/state/volley',
       linked_modules: null,
+      platform: 'darwin',
+      home: '/Users/u',
       env: {},
+      ...options,
+    }).sandbox;
+
+  it("reads corepack's cache, as the verifier's does, with the state root still denied", () => {
+    expect(sandbox_of()).toEqual({
+      kind: 'claude_code',
+      deny_read_paths: ['/Users/u/.local/state/volley'],
+      additional_read_paths: ['/Users/u/.cache/node/corepack'],
     });
-    expect(JSON.stringify(entry.sandbox)).not.toContain('corepack');
+    expect(sandbox_of({ linked_modules: '/work/repo/node_modules' })).toEqual({
+      kind: 'claude_code',
+      deny_read_paths: ['/Users/u/.local/state/volley'],
+      additional_read_paths: ['/work/repo/node_modules', '/Users/u/.cache/node/corepack'],
+    });
+  });
+
+  it('leaves the cache off when it is the state root or holds it, and keeps the state root denied', () => {
+    for (const state_root of ['/Users/u/state', '/Users/u/state/volley']) {
+      expect(sandbox_of({ env: { COREPACK_HOME: '/Users/u/state' }, state_root })).toEqual({
+        kind: 'claude_code',
+        deny_read_paths: [state_root],
+      });
+    }
+  });
+
+  it("opens no write path, no network and nothing of pnpm's own config, which holds auth.ini", () => {
+    const sandbox = sandbox_of() as Record<string, unknown>;
+    expect(Object.keys(sandbox).toSorted()).toEqual(['additional_read_paths', 'deny_read_paths', 'kind']);
+    const printed = JSON.stringify(sandbox);
+    expect(printed).not.toContain('Preferences');
+    expect(printed).not.toContain('.config');
+    expect(printed).not.toContain('.npmrc');
+  });
+
+  it('points pnpm and npm at config paths that are not there, and grants nothing else', () => {
+    expect(SANDBOX_CONFIG_ENV).toEqual({
+      XDG_CONFIG_HOME: '/var/empty/volley-verifier-config',
+      NPM_CONFIG_USERCONFIG: '/var/empty/volley-verifier-npmrc',
+    });
+    for (const path of Object.values(SANDBOX_CONFIG_ENV)) expect(existsSync(path)).toBe(false);
   });
 });
+
+describe("every other seat's permissions, which the sandboxed seats' pnpm fixes leave alone", () => {
+  it('holds each list as it was', () => {
+    expect([...BUILDER_ALLOWED_TOOLS]).toEqual(['Read(/**)', 'Edit(/**)', 'Bash', 'WebFetch']);
+    expect([...CRITIC_ALLOWED_TOOLS]).toEqual(['Read(/**)']);
+    expect(CRITIC_DISALLOWED_TOOLS).toBe('Write,Edit,MultiEdit,NotebookEdit,Bash');
+    expect([...CONTRACT_ALLOWED_TOOLS]).toEqual(['Read(/**)']);
+    expect(CONTRACT_DISALLOWED_TOOLS).toBe('Write,Edit,MultiEdit,NotebookEdit,Bash');
+    expect([...REVIEW_ALLOWED_TOOLS]).toEqual(['Read(/**)']);
+    expect(REVIEW_DISALLOWED_TOOLS).toBe('Write,Edit,MultiEdit,NotebookEdit,Bash');
+    expect(LEAN_SEAT_TOOLS).toEqual({
+      critic: 'Read,Grep,Glob',
+      tester: 'Read,Grep,Glob,Edit,Write',
+      contract: 'Read,Grep,Glob',
+      review: 'Read,Grep,Glob',
+    });
+    expect(TESTER_DISALLOWED_TOOLS).toBe(
+      'Bash,NotebookEdit,Edit(/**/package.json),Edit(/**/*.config.*),Edit(/**/.github/**)',
+    );
+    expect(settings_args()).toEqual([
+      '--settings',
+      '{"permissions":{"blockWritesOutsideWorkingDirectories":true,"blockReadsOutsideWorkingDirectories":true}}',
+    ]);
+  });
+});
+

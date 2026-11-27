@@ -72,6 +72,7 @@ import { landlock_exec_argv, landlock_launcher } from './landlock.js';
 import { asked_share, hidden_tests_on_host, host_held_share, request_hidden, request_tests } from './hidden_host.js';
 import type { TestsReply } from './hidden_host.js';
 import { seatbelt_argv, unconfined_check_reason } from './seatbelt.js';
+import { names_gate_command } from './verifier/gate_command.js';
 import { archive_seed_gate, seed_gate_red_ok, seed_gate_refusal, seed_red_of, seed_unchanged_after } from './seed_gate.js';
 import { config_error, error_kind, phase_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
@@ -96,7 +97,14 @@ import type {
   Verdict,
 } from './types.js';
 import { git_checkpoint, iteration_dir, run_state_dir, state_root_within } from './workspace.js';
-import { build_root, linked_modules, linked_modules_env, reset_worktree, worktree_branch } from './worktree.js';
+import {
+  build_root,
+  linked_modules,
+  linked_modules_env,
+  mirror_package_modules,
+  reset_worktree,
+  worktree_branch,
+} from './worktree.js';
 
 /** A round's build starting. */
 export type RoundStartEvent = { volley: 'round_start'; round: number };
@@ -853,7 +861,18 @@ export async function verifier_round_phase(
     folded = accumulate(s, 'verifier', ran.value.result, verifier_model(config));
     const report_in = ran.value.report;
     fresh = await with_seed(deps, root, (seed) =>
-      reproduce_report(report_in, { ...copy, env: check_env(deps), abort: ctx.abort, refuted: s.refuted, seed }),
+      reproduce_report(report_in, {
+        ...copy,
+        env: check_env(deps),
+        abort: ctx.abort,
+        refuted: s.refuted,
+        seed,
+        // The verifier runs only after a gate the harness ran green, so a
+        // result it could not verify that names that gate takes its result.
+        ...(s.check?.ran === true && s.check.ok
+          ? { gate: { names: (command: string) => names_gate_command(command, config, root), red_on_seed: s.seed_red !== null } }
+          : {}),
+      }),
     );
   } else {
     renderer.info('verifier: nothing is open after the regression re-run, so the re-run alone tallies the round, with no model call');
@@ -911,8 +930,8 @@ export async function verifier_round_phase(
  * commit the worktree was made from and a restart goes back to, so nothing
  * the builder wrote reaches it and nothing it holds can be rewritten from
  * the build. The build root's `node_modules`, when it has one, is linked in,
- * so a command that loads a dependency fails there for want of the build and
- * not of the install. With no baseline, or a checkout git refuses, the body
+ * and each workspace package's is mirrored in, so a command that loads a
+ * dependency fails there for want of the build and not of the install. With no baseline, or a checkout git refuses, the body
  * gets the reason, and every `pass` stands as not checked against the seed.
  */
 async function with_seed<T>(deps: PhaseDeps, root: string, body: (seed: SeedOption) => Promise<T>): Promise<T> {
@@ -927,8 +946,13 @@ async function with_seed<T>(deps: PhaseDeps, root: string, body: (seed: SeedOpti
 
 /** Link the build root's `node_modules`, by its real path, into the seed's
  * checkout, and return that path for the copy to keep the link; null when
- * the build root has none. */
-function link_seed_modules(root: string, seed_root: string): string | null {
+ * the build root has none. Each workspace package's own `node_modules` is
+ * mirrored in beside it, as a worktree's is (`mirror_package_modules`): the
+ * checkout holds tracked files only, and a command that reads a package's
+ * install (a workspace's example typecheck) would otherwise exit non-zero on
+ * the seed whatever the build did, and count as needing the build. A package
+ * the seed doesn't hold gets none. */
+export function link_seed_modules(root: string, seed_root: string): string | null {
   let real: string;
   try {
     real = realpathSync(join(root, 'node_modules'));
@@ -940,6 +964,8 @@ function link_seed_modules(root: string, seed_root: string): string | null {
   } catch {
     return null;
   }
+  const quiet = (): void => {};
+  mirror_package_modules(root, seed_root, quiet, quiet);
   return real;
 }
 
@@ -1094,7 +1120,12 @@ export function restart_phase(deps: PhaseDeps, s: LoopState): LoopState {
     throw phase_error('builder', n, new Error("the worktree has no commit to go back to, so the run can't restart"));
   }
   try {
-    reset_worktree({ workspace: config.workspace, branch: worktree_branch(config.run_id), seed: deps.baseline });
+    reset_worktree({
+      workspace: config.workspace,
+      branch: worktree_branch(config.run_id),
+      seed: deps.baseline,
+      warn: renderer.warn,
+    });
     restore_locked(resolve(build_root(config.workspace, true)), run_state_dir(config), s.red_first?.lock ?? []);
   } catch (err) {
     throw phase_error('builder', n, err);

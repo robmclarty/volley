@@ -150,7 +150,7 @@ function files_under(root: string, prefix = ''): Array<{ path: string; content: 
   });
 }
 
-type Seen = { prompts: string[]; texts: string[]; extra_args: unknown[] };
+type Seen = { prompts: string[]; texts: string[]; extra_args: unknown[]; env: unknown[] };
 
 /** The build flow from `start`, each build's work given by `build(n)`, and
  * everything each builder call held recorded: its system prompt, its prompt,
@@ -160,7 +160,7 @@ async function build(
   start: LoopState,
   build_n: (n: number, root: string) => void,
 ): Promise<{ outcome: LoopOutcome; seen: Seen }> {
-  const seen: Seen = { prompts: [], texts: [], extra_args: [] };
+  const seen: Seen = { prompts: [], texts: [], extra_args: [], env: [] };
   let builds = 0;
   const engine = mock_engine((call): MockReply => ({
     content: 'built it',
@@ -175,8 +175,9 @@ async function build(
         JSON.stringify(call.opts.provider_options ?? null),
         ...files_under(f.workspace).flatMap((file) => [file.path, file.content]),
       );
-      const options = call.opts.provider_options as { claude_cli?: { extra_args?: unknown } } | undefined;
+      const options = call.opts.provider_options as { claude_cli?: { extra_args?: unknown; env?: unknown } } | undefined;
       seen.extra_args.push(options?.claude_cli?.extra_args);
+      seen.env.push(options?.claude_cli?.env);
       build_n(builds, f.workspace);
     },
   }));
@@ -356,9 +357,19 @@ describe("the full run's builder, held away from the hidden tests", () => {
     try {
       const options = with_builder_sandbox(f.config).builder_sandbox;
       expect(options).toEqual({ build_root: f.workspace, state_root: f.state_dir, linked_modules: null });
-      const entry = builder_claude_cli_config({ ...(options ?? { build_root: '', state_root: '', linked_modules: null }), env: {} });
+      const entry = builder_claude_cli_config({
+        ...(options ?? { build_root: '', state_root: '', linked_modules: null }),
+        env: {},
+        platform: 'darwin',
+        home: '/Users/u',
+      });
       expect(entry.default_cwd).toBe(f.workspace);
-      expect(entry.sandbox).toEqual({ kind: 'claude_code', deny_read_paths: [f.state_dir] });
+      // Beyond the build root its shell reads corepack's cache alone, so `pnpm` runs there.
+      expect(entry.sandbox).toEqual({
+        kind: 'claude_code',
+        deny_read_paths: [f.state_dir],
+        additional_read_paths: ['/Users/u/.cache/node/corepack'],
+      });
       // A state root spelled through a link is denied both ways.
       const linked = builder_claude_cli_config({ build_root: f.workspace, state_root: tmpdir(), linked_modules: null, env: {} });
       expect(linked.sandbox?.kind === 'claude_code' ? linked.sandbox.deny_read_paths : []).toContain(
@@ -375,6 +386,11 @@ describe("the full run's builder, held away from the hidden tests", () => {
         for (const id of IDS) write(root, feature(id), 'done\n');
       });
       expect(seen.extra_args[0]).toEqual(['--permission-mode', 'acceptEdits']);
+      // pnpm's and npm's user configs, which the sandbox refuses, point at nothing.
+      expect(seen.env[0]).toEqual({
+        XDG_CONFIG_HOME: '/var/empty/volley-verifier-config',
+        NPM_CONFIG_USERCONFIG: '/var/empty/volley-verifier-npmrc',
+      });
     } finally {
       f.cleanup();
     }

@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
@@ -10,7 +10,8 @@ import {
   collect_patch,
   matches_any,
 } from '../../src/changes.js';
-import { state_root_within } from '../../src/workspace.js';
+import { git_checkpoint, state_root_within } from '../../src/workspace.js';
+import { create_worktree, teardown_worktree } from '../../src/worktree.js';
 import { temp_git_workspace, temp_workspace } from '../helpers/harness.js';
 
 function git(repo: string, args: string[]): void {
@@ -312,6 +313,91 @@ describe('collect_changes and the linked node_modules', () => {
       expect(patch_of(workspace, capture_baseline(workspace) ?? baseline)?.text.toString() ?? '').not.toContain('node_modules');
     } finally {
       install.cleanup();
+      cleanup();
+    }
+  });
+
+  it("leaves a package's mirrored node_modules out under --worktree, a real directory of links, with an ignore rule and with none", () => {
+    for (const ignore of ['node_modules/\n', null]) {
+      const { workspace, cleanup } = seeded_repo();
+      try {
+        if (ignore !== null) write(workspace, '.gitignore', ignore);
+        write(workspace, 'examples/a/package.json', '{"name":"a"}\n');
+        git(workspace, ['add', '-A']);
+        git(workspace, ['commit', '-q', '-m', 'a package']);
+        // The workspace's install: a store link, a scoped one, a link to the
+        // root package, and a `.bin` shim.
+        const install = join(workspace, 'examples/a/node_modules');
+        write(workspace, 'node_modules/.pnpm/dep/index.js', 'store\n');
+        mkdirSync(join(install, '@scope'), { recursive: true });
+        symlinkSync('../../../node_modules/.pnpm/dep', join(install, 'dep'), 'dir');
+        symlinkSync('../../../../node_modules/.pnpm/dep', join(install, '@scope/dep'), 'dir');
+        symlinkSync('../../..', join(install, 'root'), 'dir');
+        write(workspace, 'examples/a/node_modules/.bin/dep', '#!/bin/sh\n');
+
+        const worktree = create_worktree({ workspace, branch: 'volley/changes-mirror' });
+        try {
+          expect(readdirSync(join(worktree.path, 'examples/a/node_modules')).toSorted()).toEqual(['.bin', '@scope', 'dep', 'root']);
+          write(worktree.path, 'examples/a/index.mjs', 'export {};\n');
+
+          const from = capture_baseline(worktree.path);
+          expect(changes_of(worktree.path, from)?.files.map((file) => file.path)).toEqual(['examples/a/index.mjs']);
+          const text = patch_of(worktree.path, from)?.text.toString() ?? '';
+          expect(text).toContain('examples/a/index.mjs');
+          expect(text).not.toContain('node_modules');
+        } finally {
+          teardown_worktree({ workspace, branch: worktree.branch });
+        }
+      } finally {
+        cleanup();
+      }
+    }
+  });
+
+  it("reports what a build writes into a package's own untracked node_modules, which volley never mirrored, and commits it", () => {
+    const { workspace, baseline, cleanup } = seeded_repo();
+    try {
+      // Root-anchored, as many repos write it: the package's is not ignored.
+      write(workspace, '.gitignore', '/node_modules\n');
+      write(workspace, 'examples/a/package.json', '{"name":"a"}\n');
+      git(workspace, ['add', '-A']);
+      git(workspace, ['commit', '-q', '-m', 'a package']);
+      write(workspace, 'examples/a/node_modules/dep/index.js', 'planted\n');
+      write(workspace, 'examples/a/node_modules/.bin/tool', '#!/bin/sh\nexit 0\n');
+
+      const from = capture_baseline(workspace) ?? baseline;
+      expect(changes_of(workspace, from)?.files.map((file) => file.path)).toEqual([
+        'examples/a/node_modules/.bin/tool',
+        'examples/a/node_modules/dep/index.js',
+      ]);
+      expect(patch_of(workspace, from)?.text.toString() ?? '').toContain('planted');
+
+      git_checkpoint(workspace, 'volley: checkpoint');
+      const committed = spawnSync('git', ['ls-tree', '-r', '--name-only', 'HEAD'], { cwd: workspace, encoding: 'utf8' }).stdout;
+      expect(committed).toContain('examples/a/node_modules/dep/index.js');
+      expect(committed).toContain('examples/a/node_modules/.bin/tool');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("reports a package's node_modules that holds a tracked file, which is the repo's own", () => {
+    const { workspace, baseline, cleanup } = seeded_repo();
+    try {
+      write(workspace, 'examples/a/package.json', '{"name":"a"}\n');
+      write(workspace, 'examples/a/node_modules/vendored/index.js', 'one\n');
+      git(workspace, ['add', '-A']);
+      git(workspace, ['commit', '-q', '-m', 'vendored']);
+      write(workspace, 'examples/a/node_modules/vendored/index.js', 'two\n');
+      write(workspace, 'examples/a/node_modules/vendored/new.js', 'new\n');
+
+      const from = capture_baseline(workspace) ?? baseline;
+      expect(changes_of(workspace, from)?.files.map((file) => file.path)).toEqual([
+        'examples/a/node_modules/vendored/index.js',
+        'examples/a/node_modules/vendored/new.js',
+      ]);
+      expect(patch_of(workspace, from)?.text.toString() ?? '').toContain('examples/a/node_modules/vendored/new.js');
+    } finally {
       cleanup();
     }
   });

@@ -405,7 +405,7 @@ describe('the hidden holdout', () => {
           'const root = process.env.VOLLEY_BUILD_ROOT;',
           "console.log('verify=' + String(process.env.pnpm_config_verify_deps_before_run));",
           "console.log('dep=' + require(join(root, 'node_modules', 'dep')));",
-          "console.log('linked=' + String(lstatSync(join(root, 'node_modules')).isSymbolicLink()));",
+          "console.log('linked=' + String(lstatSync(join(root, 'node_modules', 'dep')).isSymbolicLink()));",
           "writeFileSync(join(root, 'planted'), 'pwned');",
           "console.log(JSON.stringify({ passed: 1, total: 1 }));",
         ].join('\n'),

@@ -21,6 +21,7 @@
  * Under `--lean-seats`, a read-mostly seat also holds only the tools its job
  * uses (`lean_seat_call`).
  */
+import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ResolvedConfig } from './types.js';
@@ -74,7 +75,7 @@ export const VERIFIER_ALLOWED_TOOLS = ['Read(/**)', 'Edit(/**)', 'Bash'] as cons
  * reads it: `COREPACK_HOME`, else `node/corepack` under `XDG_CACHE_HOME`
  * (or `LOCALAPPDATA` on Windows), else under `~/.cache`. The `pnpm` and
  * `yarn` shims corepack installs read the pinned version from there, so a
- * verifier's sandbox that can't read it can't run `pnpm` at all: in the real
+ * seat's sandbox that can't read it can't run `pnpm` at all: in the real
  * run real-items-2, the item '`pnpm check` passes' ended `cannot_verify` on
  * `EPERM` opening `~/.cache/node/corepack` while the gate itself was green
  * (D70 (verifier-runs-pnpm)). A relative setting is no path corepack reads
@@ -96,26 +97,63 @@ export function corepack_cache(
   return resolve(cache, 'node', 'corepack');
 }
 
-/** Whether `path` is `root` or under it. */
+/** `path` and, where it differs, its real path. A path that isn't there has
+ * the one spelling. */
+function spellings(path: string): string[] {
+  const absolute = resolve(path);
+  try {
+    const real = realpathSync.native(absolute);
+    return real === absolute ? [absolute] : [absolute, real];
+  } catch {
+    return [absolute];
+  }
+}
+
+/** Whether `path` is `root` or under it, as given. */
 function covers(path: string, root: string): boolean {
   const rel = relative(resolve(path), resolve(root));
   return rel === '' || (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel));
 }
 
-/** The paths outside its copy a `claude_cli` verifier's shell may read: the
- * corepack cache, so a command that starts with the `pnpm` shim runs (D70
- * (verifier-runs-pnpm)), unless it is or holds the run's state root, which
- * no seat may read (keyframes C12 (hidden-holdout)). Read only: the seat
- * writes nowhere but its copy. No other seat's list changes. */
-export function verifier_read_paths(
+/** The paths outside its working directory a sandboxed `claude_cli` seat's
+ * shell may read, the verifier's in its copy and the full run's builder's in
+ * the build root: the corepack cache, so a command that starts with the
+ * `pnpm` shim runs (D70 (verifier-runs-pnpm)), unless it is or holds the
+ * run's state root, which no seat may read (keyframes C12 (hidden-holdout)).
+ * A read path inside a denied one opens it again, so the two are compared by
+ * every spelling, through a link and as given. Read only: neither seat writes
+ * outside its working directory. No other seat's list changes. */
+export function sandbox_read_paths(
   env: Readonly<Record<string, string | undefined>>,
   state_root: string | null,
   platform: NodeJS.Platform = process.platform,
   home: string = homedir(),
 ): string[] {
   const cache = corepack_cache(env, platform, home);
-  return state_root !== null && covers(cache, state_root) ? [] : [cache];
+  if (state_root === null) return [cache];
+  const roots = spellings(state_root);
+  const holds = spellings(cache).some((spelled) => roots.some((root) => covers(spelled, root)));
+  return holds ? [] : [cache];
 }
+
+/**
+ * What a sandboxed `claude_cli` seat's session adds to the CLI's environment
+ * so `pnpm` and `npm` find no user config, which its commands inherit. The
+ * two paths point at nothing: the sandbox refuses every read in the home
+ * directory, and `pnpm` stops on an `EPERM` opening its global config
+ * (`~/Library/Preferences/pnpm/config.yaml` on macOS, beside its `auth.ini`)
+ * and warns on `~/.npmrc`, where a path that isn't there reads as no config.
+ * A live verifier session on 2026-11-26 ran `pnpm --version` to exit 1 on
+ * the corepack cache, then on the global config, and to `11.1.2` and exit 0
+ * with both set and the cache readable (D70 (verifier-runs-pnpm)). It grants
+ * no read: the user's own npm and pnpm settings were never a seat's. The
+ * verifier's session carries it, and the full run's sandboxed builder's;
+ * the names say `verifier` because the verifier had them first.
+ */
+export const SANDBOX_CONFIG_ENV: Readonly<Record<string, string>> = {
+  XDG_CONFIG_HOME: '/var/empty/volley-verifier-config',
+  NPM_CONFIG_USERCONFIG: '/var/empty/volley-verifier-npmrc',
+};
 
 /** Refused to the verifier outright: the two tools that reach the network
  * from the CLI's own process, where the sandbox doesn't bind them, and

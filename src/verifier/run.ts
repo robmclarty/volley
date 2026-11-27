@@ -36,12 +36,13 @@
  * listed with the reason, never silently cut. Whether a command reproduces
  * is the next step's (`./reproduce.ts`), with no model call.
  */
+import { join } from 'node:path';
 import { z } from 'zod';
 import { model_call } from 'fascicle';
 import type { Engine, GenerateOptions, GenerateResult, RunContext, Step, StreamChunk, ToolApprovalHandler } from 'fascicle';
 import { with_build_copy } from '../build_copy.js';
 import type { CommandLaunch, CopyOptions } from '../build_copy.js';
-import { VERIFIER_ALLOWED_TOOLS, VERIFIER_DISALLOWED_TOOLS } from '../claude_cli_permissions.js';
+import { SANDBOX_CONFIG_ENV, VERIFIER_ALLOWED_TOOLS, VERIFIER_DISALLOWED_TOOLS } from '../claude_cli_permissions.js';
 import { refuse_uncontained_verifier, unguarded_builder } from '../config.js';
 import { named_item_id } from '../contract/index.js';
 import { command_env, seat_base_url, verifier_network_allowlist, verifier_sandbox_engine } from '../engine.js';
@@ -50,6 +51,7 @@ import type { OpenLead } from '../ledger.js';
 import { prewarm_ollama_model } from '../prewarm.js';
 import type { ContractItem, ResolvedConfig } from '../types.js';
 import { workspace_inventory } from '../workspace_tools.js';
+import { linked_install_env } from '../worktree.js';
 import { compose_verifier_prompt, resolve_verifier_prompt } from './prompt.js';
 import type { NarrowInput } from './prompt.js';
 import { parse_report } from './schema.js';
@@ -148,8 +150,13 @@ type VerifierStepDeps = {
   /** The seat's copy of the build: its working directory and its tools'
    * root. Never the build. */
   copy_root: string;
+  /** The workspace's `node_modules` when the copy links to it, else null:
+   * a `claude_cli` seat's session then tells pnpm not to verify the install
+   * (`verifier_linked_env`). */
+  linked_modules: string | null;
   /** The whole environment the seat's commands run with on a tool-loop
-   * provider: volley's own, less every seat's key. */
+   * provider: volley's own, less every seat's key, with the same pnpm
+   * setting when the copy links to the workspace's install. */
   command_env: Readonly<Record<string, string>>;
   on_chunk: (chunk: StreamChunk) => void;
   /** One `bash` call's limit on a tool-loop provider; the reproduction
@@ -170,19 +177,64 @@ type VerifierStepDeps = {
  * (D53 (verifier-lan-only)). Outside the sandbox no proxy is named and the
  * setting does nothing.
  *
- * The two config paths point at nothing: the sandbox refuses every read in
- * the home directory, and `pnpm` stops on an `EPERM` opening its global
- * config (`~/Library/Preferences/pnpm/config.yaml` on macOS, beside its
- * `auth.ini`) and warns on `~/.npmrc`, where a path that isn't there reads as
- * no config. A live session on 2026-11-26 ran `pnpm --version` to exit 1 on
- * the corepack cache, then on the global config, and to `11.1.2` and exit 0
- * with both set and the cache readable (D70 (verifier-runs-pnpm)). It grants
- * no read: the user's own npm and pnpm settings were never the seat's. */
+ * `SANDBOX_CONFIG_ENV` points pnpm's and npm's user configs at nothing, so
+ * `pnpm` runs where the sandbox refuses both (D70 (verifier-runs-pnpm)). */
 const VERIFIER_SEAT_ENV: Readonly<Record<string, string>> = {
   NODE_USE_ENV_PROXY: '1',
-  XDG_CONFIG_HOME: '/var/empty/volley-verifier-config',
-  NPM_CONFIG_USERCONFIG: '/var/empty/volley-verifier-npmrc',
+  ...SANDBOX_CONFIG_ENV,
 };
+
+/**
+ * What the seat's commands need when its copy's `node_modules` is a link to
+ * the workspace's install (`linked_modules`, non-null), and nothing
+ * otherwise. pnpm records the project root beside the install, the copy is
+ * another path, so `pnpm check` there judges the dependencies stale and runs
+ * `pnpm install`, which the sandbox's network block refuses: in a live run on
+ * a pnpm workspace the seat's `pnpm check` died on
+ * `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` while the gate, which has the
+ * setting, was green in the worktree. The harness's own re-runs carry the
+ * same setting under the same condition (`check_env` in `../phases.ts`), so
+ * a command the seat ran with it reproduces.
+ */
+function verifier_linked_env(linked_modules: string | null): Record<string, string> {
+  return linked_install_env(linked_modules);
+}
+
+/**
+ * Where npm keeps its cache for a `claude_cli` seat's session, and its
+ * update check turned off. `npm pack`, which a check's `attw --pack` runs,
+ * makes `_cacache/tmp` under its cache before it packs anything, and the
+ * cache is `~/.npm`, which the sandbox lets the seat neither read nor write:
+ * in a live session on a pnpm workspace on 2026-11-26 the seat's `pnpm check`
+ * failed its `attw` slot on `Command failed: npm pack` while the gate was
+ * green. The cache goes under the copy's own `node_modules/.cache`, where
+ * tools keep scratch already and the seat may write, and it is removed with
+ * the copy. It starts empty, so nothing the user's cache holds is read. The
+ * same session showed npm asking `registry.npmjs.org` whether it is out of
+ * date, which the network block refuses and reports to the seat as a
+ * violation each time; the question is never asked with the notifier off.
+ * Neither setting grants a path or a host.
+ *
+ * The names are upper case because `pnpm run` drops every lower-case
+ * `npm_config_*` variable from a script's environment and keeps the
+ * upper-case ones, which npm reads the same: a second live session with the
+ * lower-case names ran `npm pack` to exit 0 from the shell and still failed
+ * it under `pnpm check`.
+ */
+function npm_cache_env(copy_root: string): Record<string, string> {
+  return {
+    NPM_CONFIG_CACHE: join(copy_root, 'node_modules', '.cache', 'npm'),
+    NPM_CONFIG_UPDATE_NOTIFIER: 'false',
+  };
+}
+
+/** Everything a `claude_cli` verifier's session adds to the CLI's
+ * environment: `VERIFIER_SEAT_ENV`, npm's cache inside the seat's copy
+ * (`copy_root`), and the pnpm setting when the copy links to the
+ * workspace's install (`linked_modules`, non-null). */
+export function verifier_seat_env(copy_root: string, linked_modules: string | null): Record<string, string> {
+  return { ...VERIFIER_SEAT_ENV, ...npm_cache_env(copy_root), ...verifier_linked_env(linked_modules) };
+}
 
 function verifier_tool_options(
   deps: VerifierStepDeps,
@@ -193,7 +245,7 @@ function verifier_tool_options(
         claude_cli: {
           allowed_tools: [...VERIFIER_ALLOWED_TOOLS],
           extra_args: ['--disallowedTools', VERIFIER_DISALLOWED_TOOLS],
-          env: { ...VERIFIER_SEAT_ENV },
+          env: verifier_seat_env(deps.copy_root, deps.linked_modules),
         },
       },
     };
@@ -465,7 +517,8 @@ export async function run_verifier(
           engine: sandboxed ?? deps.engine,
           config,
           copy_root: copy.root,
-          command_env: command_env(env),
+          linked_modules: deps.linked_modules,
+          command_env: command_env(env, verifier_linked_env(deps.linked_modules)),
           on_chunk: deps.on_chunk,
           ...(deps.bash_timeout_ms !== undefined ? { bash_timeout_ms: deps.bash_timeout_ms } : {}),
           ...(deps.shell !== undefined ? { shell: deps.shell } : {}),

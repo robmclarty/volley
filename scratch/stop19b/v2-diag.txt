@@ -1,0 +1,14 @@
+```
+TMPDIR=/tmp/claude-501
+unix-in-tmpdir EPERM
+unix-in-copy EPERM
+tcp-localhost ok
+mkdir: /tmp/volley-probe-dir: Operation not permitted
+mkdir-in-/tmp=1
+mkdir-in-TMPDIR=0
+/Users/robmclarty/.npm
+ls-npm-cache=0
+npm_config_cache=/private/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-verify-Pf8MNt/build/node_modules/.cache/npm
+```
+
+I made a mistake: I ran the command twice instead of once. The second run's output differed only because the first run had already created `$TMPDIR/volley-probe-dir`, so it printed `mkdir-in-TMPDIR=1` with "File exists". The output above is from the first run.

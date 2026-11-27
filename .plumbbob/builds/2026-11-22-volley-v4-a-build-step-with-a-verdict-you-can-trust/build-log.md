@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 60 — fix(worktree): a workspace package's node_modules linked too
+**Current step:** 61 — fix(verify): the gate's own command runs in a seat's copy, and an item that names it takes the gate's result
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -68,7 +68,9 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 57. feat(loop): a red seed whose failure hasn't changed stops for a person
 - ☑ 58. feat(cli): a caller's line kept as a constraint
 - ☑ 59. fix(verifier): pnpm through corepack in the verifier's sandbox
-- ☐ 60. fix(worktree): a workspace package's node_modules linked too
+- ☑ 60. fix(worktree): a workspace package's node_modules linked too
+- ☐ 61. fix(verify): the gate's own command runs in a seat's copy, and an item that names it takes the gate's result
+- ☐ 62. fix(worktree): the root install a directory of links, so a sandboxed builder's tools write inside the build root
 
 ## Park list
 
@@ -108,7 +110,10 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] real run prep on storium: --worktree links only the root node_modules, so a pnpm workspace whose packages have node_modules of their own (storium's examples/*) has a red gate on the seed (typecheck-examples: Cannot find module 'storium') that no builder can fix; link each workspace package's node_modules, or name the limit and stop at preflight
 - [x] real run real-items-2: a claude_cli verifier can't run pnpm on this Mac, since pnpm is the corepack shim and the verifier's sandbox denies ~/.cache/node/corepack (EPERM on opendir), so the item 'pnpm check passes' ended cannot_verify though the gate itself was green; let the sandbox read the corepack cache, or tally the gate's own green for an item that names the gate command
 - [x] real run real-items-2: --items plain lines all become S items, so a caller's 'still does X' line is held to fail-on-seed and ends not verified by rule (S4, S5, S6), turning a clean run into satisfied_unverified; let a plain line be marked as a constraint, or read 'still'/'as today' lines as guards
-- [ ] step 60's ripple: the verifier's and tester's throwaway copies (src/build_copy.ts carry_link) keep only the root node_modules link and leave a package's linked node_modules out, and the claude_cli sandboxes read only the root install (linked_modules), so a verifier running the gate's own command (storium's 'pnpm check', its typecheck-examples) in its copy may still fail where the gate passed; carry each package link and add its real path to the seats' read paths, or report it as left out
+- [x] step 60's ripple: the verifier's and tester's throwaway copies (src/build_copy.ts carry_link) keep only the root node_modules link and leave a package's linked node_modules out, and the claude_cli sandboxes read only the root install (linked_modules), so a verifier running the gate's own command (storium's 'pnpm check', its typecheck-examples) in its copy may still fail where the gate passed; carry each package link and add its real path to the seats' read paths, or report it as left out
+- [x] range 19 stop run stop19-storium: the verifier's 'pnpm check' in its copy still can't pass with pnpm itself working: pnpm's verify-deps-before-run tries 'pnpm install' (the verifier's env lacks the pnpm_config_verify_deps_before_run=false the gate and builder get with linked modules), vitest can't write the read-only linked node_modules/.vite-temp (EPERM), and attw's 'npm pack' fails, so an item naming the gate command ends cannot_verify though the gate was green
+- [x] range 19 stop run stop19-storium: a claude_cli builder's sandbox (D42) denies ~/.cache/node/corepack as the verifier's did before step 59, so the builder can't run the project's own 'pnpm check' and worked around it with direct binaries; give the builder's sandbox the corepack read and the config-paths-to-nothing env of step 59
+- [x] rerun stop19b-storium: with the fixes in, the verifier's 'pnpm check' passes 16 of 17 slots and C1 still ends cannot_verify, on 9 of storium's own tests the sandbox refuses by design (a hard-coded /tmp/qa-registry-test, and tsx's Unix socket in TMPDIR, which needs sandbox.network.allowUnixSockets that fascicle has no key for); an item naming the gate's own command could instead be tallied from the gate's green, which the harness ran itself; and the sandboxed builder still can't load vitest's config (node_modules/.vite-temp through the worktree's root link)
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -172,6 +177,11 @@ Harvest results this boundary:
 - **tangent**: park 24 · a contained full run never reaches the real-use ledger: the container binds only the run's own directory over a tmpfs state root (src/sandbox.ts run_state), so record_use_run's ledger.jsonl is written in the tmpfs and lost with the container; step50-live-3 ended satisfied under --verify always and left no entry. Host runs on Claude seats are unaffected. Fix before any local-builder run is counted in volley ledger → no local-builder run is counted yet, and host runs on Claude seats reach the ledger
 - **tangent**: park 25 · a runciter run's ledger line lands in <run_dir>/volley/ledger.jsonl, since protocol mode sets the state root there, so plain volley ledger never counts it and the false-pass count is split across roots; decide whether protocol mode also appends to the default root's ledger → no runciter full run is on disk yet to show whether a split ledger matters in use
 - **tangent**: park 29 · volley's own suite can't be green under the full run's gate confinement on a Mac even with test/setup.ts fixed: 19 files still fail, some because their tests resolve a config under the real state root (not writable there), the rest because they start sandbox-exec themselves and macOS refuses a nested sandbox (sandbox_apply: Operation not permitted); any workspace whose tests start sandbox-exec hits the second → it blocks only volley as its own full-run workspace on a Mac, and touches about 19 test files
+- 2026-11-27, at range 19 of 16's stop: 4 parked ideas, classified.
+- **blocker**: park 33 · step 60's ripple: the verifier's and tester's throwaway copies (src/build_copy.ts carry_link) keep only the root node_modules link and leave a package's linked node_modules out, and the claude_cli sandboxes read only the root install (linked_modules), so a verifier running the gate's own command (storium's 'pnpm check', its typecheck-examples) in its copy may still fail where the gate passed; carry each package link and add its real path to the seats' read paths, or report it as left out → folded as step 61 by D72 (package-modules-mirrored), its work in the tree: a package's `node_modules` is mirrored as a real directory with workspace-package links re-pointed into the worktree, and the verifier's copy carries it; the rerun's typecheck-examples passed in the copy
+- **blocker**: park 34 · range 19 stop run stop19-storium: the verifier's 'pnpm check' in its copy still can't pass with pnpm itself working: pnpm's verify-deps-before-run tries 'pnpm install' (the verifier's env lacks the pnpm_config_verify_deps_before_run=false the gate and builder get with linked modules), vitest can't write the read-only linked node_modules/.vite-temp (EPERM), and attw's 'npm pack' fails, so an item naming the gate command ends cannot_verify though the gate was green → folded into step 61 by D73 (gate-command-in-the-copy): the verifier gets the pnpm install-check setting, an npm cache inside its copy, and a root `node_modules` it can write scratch into; 16 of 17 slots now pass there
+- **blocker**: park 35 · range 19 stop run stop19-storium: a claude_cli builder's sandbox (D42) denies ~/.cache/node/corepack as the verifier's did before step 59, so the builder can't run the project's own 'pnpm check' and worked around it with direct binaries; give the builder's sandbox the corepack read and the config-paths-to-nothing env of step 59 → folded into step 61 by D74 (builder-runs-pnpm): the sandboxed builder reads the corepack cache, and a live builder session printed `11.1.2`
+- **blocker**: park 36 · rerun stop19b-storium: with the fixes in, the verifier's 'pnpm check' passes 16 of 17 slots and C1 still ends cannot_verify, on 9 of storium's own tests the sandbox refuses by design (a hard-coded /tmp/qa-registry-test, and tsx's Unix socket in TMPDIR, which needs sandbox.network.allowUnixSockets that fascicle has no key for); an item naming the gate's own command could instead be tallied from the gate's green, which the harness ran itself; and the sandboxed builder still can't load vitest's config (node_modules/.vite-temp through the worktree's root link) → folded into step 61 by D75 (gate-item-from-the-gate), and its rest, the builder's vitest config load, as step 62 by D76 (worktree-root-install-mirrored)
 
 ## Log
 
@@ -2007,3 +2017,66 @@ folder, so it rides the branch into the PR.)*
 - 2026-11-27 — step 57 checkpointed · c1cebddc4 — feat(loop): a red seed whose failure hasn't changed stops for a person (1 drift, 6m)
 - 2026-11-27 — step 58 checkpointed · 5bde6864e — feat(cli): a caller's line kept as a constraint (3m)
 - 2026-11-27 — step 59 checkpointed · 1df40486a — fix(verifier): pnpm through corepack in the verifier's sandbox (1 drift, 7m)
+- 2026-11-27 — step 60 checkpointed · 482011fc2 — fix(worktree): a workspace package's node_modules linked too (1 drift, 5m)
+- 2026-11-27 — range 19 of 16's stop recorded — run the `--items` task on storium again under `--worktree` with one `C:` line and `pnpm check` as an item, and read that the gate was checked on the seed, the constraint line is a guard and the verifier ran `pnpm`
+
+  **Summary**: Range 19 fixes the four walls the 2026-11-26 real runs hit. The gate is checked on the seed before any seat is called (step 56). Under `--seed-gate red-ok`, a seed whose failed checks two rounds leave the same now stops as `needs_person` with exit 9 (57). A `C:` line in `--items` or runciter's criteria is a constraint kept as a guard (58). A `claude_cli` verifier can run `pnpm`: a live session printed `11.1.2` where it had exited 1 on `EPERM` (59). Under `--worktree` each workspace package's own `node_modules` is linked (60). Every step's proof passed, and steps 57, 59 and 60 reached past their seams. Before the storium stop, note P33: the verifier's throwaway copy still carries only the root `node_modules` link, so its `pnpm check` may fail on storium's examples even where the gate passes.
+
+  1. Step 59: the corepack cache alone didn't let `pnpm` run, so the seat's config paths point at nothing
+  2. Step 57: the rule stops the run even with a restart left, and a full run's `needs_person` now says why
+  3. Step 60: package links are kept out of volley's own commits and the change report as the root's is
+  4. Step 58: one shared reader changed, so runciter's mapping needed no edit
+
+  **Readout**:
+
+  ```text
+  steps        5 of 5 landed
+               - 56 cf73ac6 · 57 c1cebdd · 58 5bde686 · 59 1df4048 · 60 482011f
+  check        green: 1 of 1 checks, 5 landings
+  proof        met
+  decisions    6 of 6 honored
+  constraints  8 of 8 honored
+  seam         strayed: 11 paths outside 3 steps' seams
+               - step 57: src/render/renderer.ts, src/verdict.ts
+               - step 59: scratch/step59/after-both.txt and 6 others
+               - step 60: src/changes.ts, test/unit/changes.test.ts
+  diff         +1465 -100 across 42 files
+               - CHANGELOG.md +1 -0
+               - README.md +43 -13
+               - scratch/step59/after-both.txt +2 -0
+               - scratch/step59/after-xdg.txt +3 -0
+               - scratch/step59/after.txt +3 -0
+               - scratch/step59/before.txt +15 -0
+               - scratch/step59/probe.ts.txt +40 -0
+               - and 35 more
+  spent        114 min · green first run at every landing · 4 drift warnings · 1 plan edit
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Harvested**: **4** of 36 parked ideas open
+
+  | Park | Why it matters | Lean |
+  | --- | --- | --- |
+  | **P33**: [package links in seat copies](#park-list) | step 60's whole-directory link made the examples typecheck against the workspace's `storium`, not the build | blocker: folded as step 61 by D72 (package-modules-mirrored), its work in the tree: a package's `node_modules` is mirrored as a real directory with workspace-package links re-pointed into the worktree, and the verifier's copy carries it; the rerun's typecheck-examples passed in the copy |
+  | **P34**: [gate command in verifier copy](#park-list) | without it no item naming the gate's command can be verified | blocker: folded into step 61 by D73 (gate-command-in-the-copy): the verifier gets the pnpm install-check setting, an npm cache inside its copy, and a root `node_modules` it can write scratch into; 16 of 17 slots now pass there |
+  | **P35**: [builder sandbox runs pnpm](#park-list) | a builder that can't run the project's gate checks its work by hand | blocker: folded into step 61 by D74 (builder-runs-pnpm): the sandboxed builder reads the corepack cache, and a live builder session printed `11.1.2` |
+  | **P36**: [gate-command item still unverified](#park-list) | an item naming the gate's command ended `cannot_verify` on tests the verifier's sandbox refuses by design | blocker: folded into step 61 by D75 (gate-item-from-the-gate), and its rest, the builder's vitest config load, as step 62 by D76 (worktree-root-install-mirrored) |
+
+  **Recommendation**: Approve, so the four blockers fold into the plan as three steps in a new range ahead of range 16, with a new Decision for the gate rule, then type the run that lands them: the work is in the tree and volley's check is green on it. The third live run, `stop19c-storium`, ended `satisfied` with 10 of 10 items passing ($4.90, six rounds with the restart). The stop's three reads all hold now: the seed gate was green on 11 mirrored packages, C1 was kept as a guard, and C1 was taken from the gate in round 1 and reproduced by the harness's own `pnpm check` in the last round. One part of P36 is not fixed: the sandboxed builder still can't load vitest's config through the worktree's root `node_modules` link, and works round it.
+
+  **1.** Step 59: the corepack cache alone didn't let `pnpm` run, so the seat's config paths point at nothing
+
+  A live verifier session (haiku, volley's own sandbox config, kept in `scratch/step59/`) first failed `pnpm --version` with exit 1 on `EPERM` opening `~/.cache/node/corepack`, the real-items-2 failure. Once the cache was readable, pnpm stopped on `EPERM` opening `~/Library/Preferences/pnpm/config.yaml`. That directory also holds pnpm's `auth.ini`, so opening it would hand the seat a credential. Instead the verifier's seat env sets `XDG_CONFIG_HOME` and `NPM_CONFIG_USERCONFIG` to paths that don't exist. Those reads were already refused, so the seat gains no access; pnpm now finds no config instead of an error. With both changes, `pnpm --version` printed `11.1.2` and exited 0. The cache is found the way corepack finds it. A cache that is the state root or holds it is left off, so the state root stays denied, and no other seat's sandbox changed. This mechanism goes past D70's wording, which names the cache alone; say if you'd rather it were a Decision of its own.
+
+  **2.** Step 57: the rule stops the run even with a restart left, and a full run's `needs_person` now says why
+
+  The seed's failed checks are kept on the loop state: checkride's failing slots as a set, or the exit code when no slot is named. The check phase counts the opening rounds of a half that fail exactly that way. At two, the guard halts as `red_seed_unchanged`, which reads as `needs_person`. I let it stop even under `--worktree` with the restart unspent, since a fresh builder starts from the same seed. The ending had no line of its own on stderr, because the run never reached the verifier. So a full run's `needs_person` result now carries its reason and line on the result, `summary.json` and `--json`, and the summary prints `needs a person: <line>` under the status. That also gives `same_failure_again` and the other reasons a line they lacked. Past the seam: `types.ts`, `verdict.ts`, `iteration.ts` (resume), `orchestrator.ts`, `render/renderer.ts`.
+
+  **3.** Step 60: package links are kept out of volley's own commits and the change report as the root's is
+
+  A package is a directory with a tracked `package.json`, so no workspace config is read. Links go in at the same path. A package with no install is left alone, and one that can't be linked is warned about before the seed gate. `linked_modules_pathspec` in `workspace.ts` now excludes every linked `node_modules`, so a salvage or a `--git` checkpoint never commits one. `changes.ts` leaves a package's link out of the change report and the patch, because `.gitignore`'s `node_modules/` doesn't match a link. Teardown removes the links and leaves the installs. The gate's confinement denies only the state root, so the gate reads through them.
+
+  **4.** Step 58: one shared reader changed, so runciter's mapping needed no edit
+
+  `items_from_lines` reads a line that opens with `C:` as `C1`, `C2` and so on, with the rest of the line as its text, in the caller's order. A full run on the mock engine shows a `C:` item whose pass also exits 0 on the seed kept as a guard, and the run ends `satisfied` rather than `satisfied_unverified`.

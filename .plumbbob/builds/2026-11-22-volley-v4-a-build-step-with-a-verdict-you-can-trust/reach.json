@@ -13410,6 +13410,652 @@
       "muted": [
         "import: atis reads no imports from .md files, so README.md has no import reach"
       ]
+    },
+    "61": {
+      "schema_version": 1,
+      "kind": "atis.reach",
+      "head": "482011fc21fb0ab8fcdc57a98c914270b5619a67",
+      "paths": [
+        "src/worktree.ts",
+        "src/build_copy.ts",
+        "src/workspace.ts",
+        "src/changes.ts",
+        "src/phases.ts",
+        "src/verifier/run.ts",
+        "src/verifier/reproduce.ts",
+        "src/verifier/gate_command.ts",
+        "src/verdict.ts",
+        "src/engine.ts",
+        "src/claude_cli_permissions.ts",
+        "src/builder.ts",
+        "README.md",
+        "test/integration/worktree.test.ts",
+        "test/unit/build_copy.test.ts",
+        "test/unit/changes.test.ts",
+        "test/unit/reproduce.test.ts",
+        "test/unit/gate_command.test.ts",
+        "test/integration/verifier_seat.test.ts",
+        "test/integration/pass_on_seed.test.ts",
+        "test/unit/claude_cli_permissions.test.ts",
+        "test/unit/seat_engines.test.ts",
+        "test/unit/holdout.test.ts",
+        "test/integration/holdout.test.ts",
+        "test/integration/hidden_tests.test.ts",
+        "scratch/stop19/",
+        "scratch/stop19b/"
+      ],
+      "new": [
+        "scratch/stop19/",
+        "scratch/stop19b/",
+        "src/verifier/gate_command.ts",
+        "test/unit/gate_command.test.ts"
+      ],
+      "reach": [
+        {
+          "path": ".plumbbob/builds/2026-07-13-volley-v3-finish-fascicle-0-9-5-sandbox-worktree/build-log.md",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 4,
+          "with": "test/integration/worktree.test.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-07-13-volley-v3-finish-fascicle-0-9-5-sandbox-worktree/checkpoints",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 4,
+          "with": "test/integration/worktree.test.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-07-13-volley-v3-finish-fascicle-0-9-5-sandbox-worktree/intent.md",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 4,
+          "with": "test/integration/worktree.test.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-07-13-volley-v3-finish-fascicle-0-9-5-sandbox-worktree/stats.json",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 4,
+          "with": "test/integration/worktree.test.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/build-log.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 7,
+          "with": "src/verifier/run.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/checkpoints",
+          "by": "cochange",
+          "rate": 1,
+          "support": 7,
+          "with": "src/verifier/run.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
+          "by": "cochange",
+          "rate": 1,
+          "support": 7,
+          "with": "src/verifier/run.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/plan.json",
+          "by": "cochange",
+          "rate": 0.8,
+          "support": 4,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/stats.json",
+          "by": "cochange",
+          "rate": 1,
+          "support": 7,
+          "with": "src/verifier/run.ts"
+        },
+        {
+          "path": "src/acp.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/acp_progress.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/phases.ts"
+          ]
+        },
+        {
+          "path": "src/acp_tools.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/builder/context_check.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/builder/tools.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/check/checkride.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/check/command.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/check/detect.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/cli.ts",
+          "by": "cochange",
+          "rate": 0.6,
+          "support": 6,
+          "with": "src/claude_cli_permissions.ts"
+        },
+        {
+          "path": "src/cli.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/changes.ts"
+          ]
+        },
+        {
+          "path": "src/config.ts",
+          "by": "cochange",
+          "rate": 0.8,
+          "support": 8,
+          "with": "src/claude_cli_permissions.ts"
+        },
+        {
+          "path": "src/config.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/changes.ts"
+          ]
+        },
+        {
+          "path": "src/contract/index.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/prompt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/contract/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/contract/schema.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/cost.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/critic/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/workspace.ts"
+          ]
+        },
+        {
+          "path": "src/critic/run.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 4,
+          "with": "test/unit/claude_cli_permissions.test.ts"
+        },
+        {
+          "path": "src/critic/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/claude_cli_permissions.ts"
+          ]
+        },
+        {
+          "path": "src/diagram.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/builder.ts",
+            "src/flow.ts"
+          ]
+        },
+        {
+          "path": "src/exit_codes.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/flow.ts",
+          "by": "cochange",
+          "rate": 0.67,
+          "support": 4,
+          "with": "test/integration/holdout.test.ts"
+        },
+        {
+          "path": "src/flow.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/builder.ts"
+          ]
+        },
+        {
+          "path": "src/hidden_host.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/hidden_tests.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/holdout.ts",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "test/unit/holdout.test.ts"
+        },
+        {
+          "path": "src/holdout.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "cochange",
+          "rate": 0.76,
+          "support": 28,
+          "with": "src/workspace.ts"
+        },
+        {
+          "path": "src/iteration.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/changes.ts"
+          ]
+        },
+        {
+          "path": "src/landlock.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/ledger.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/loop_state.ts",
+          "by": "cochange",
+          "rate": 0.6,
+          "support": 3,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": "src/loop_state.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/matrix.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/workspace.ts"
+          ]
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "cochange",
+          "rate": 0.88,
+          "support": 7,
+          "with": "test/integration/worktree.test.ts"
+        },
+        {
+          "path": "src/orchestrator.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/builder.ts"
+          ]
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "cochange",
+          "rate": 0.63,
+          "support": 5,
+          "with": "test/unit/claude_cli_permissions.test.ts"
+        },
+        {
+          "path": "src/preflight.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/changes.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/index.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/workspace.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/runciter_run.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/protocol/serve.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/workspace.ts"
+          ]
+        },
+        {
+          "path": "src/render/format.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/changes.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/index.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/changes.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/render/renderer.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/changes.ts",
+            "src/config.ts"
+          ]
+        },
+        {
+          "path": "src/review/prompt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/review/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/sandbox.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/workspace.ts"
+          ]
+        },
+        {
+          "path": "src/seatbelt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/engine.ts"
+          ]
+        },
+        {
+          "path": "src/seed_gate.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/workspace.ts"
+          ]
+        },
+        {
+          "path": "src/summary.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/workspace.ts"
+          ]
+        },
+        {
+          "path": "src/tester/prompt.ts",
+          "by": "import",
+          "hops": 2,
+          "via": [
+            "src/verdict.ts",
+            "src/types.ts"
+          ]
+        },
+        {
+          "path": "src/tester/run.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/tester/seed_check.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/tester/tools.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/changes.ts"
+          ]
+        },
+        {
+          "path": "src/types.ts",
+          "by": "cochange",
+          "rate": 0.8,
+          "support": 4,
+          "with": "src/verdict.ts"
+        },
+        {
+          "path": "src/types.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/verdict.ts"
+          ]
+        },
+        {
+          "path": "src/use_ledger.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/workspace.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/index.ts",
+          "by": "cochange",
+          "rate": 1,
+          "support": 4,
+          "with": "src/verifier/reproduce.ts"
+        },
+        {
+          "path": "src/verifier/index.ts",
+          "by": "import",
+          "hops": 0,
+          "via": []
+        },
+        {
+          "path": "src/verifier/prompt.ts",
+          "by": "cochange",
+          "rate": 0.75,
+          "support": 3,
+          "with": "src/verifier/reproduce.ts"
+        },
+        {
+          "path": "src/verifier/prompt.ts",
+          "by": "import",
+          "hops": 1,
+          "via": [
+            "src/build_copy.ts"
+          ]
+        },
+        {
+          "path": "src/verifier/tools.ts",
+          "by": "import",
+          "hops": 0,
+          "via": []
+        },
+        {
+          "path": "test/unit/config.test.ts",
+          "by": "cochange",
+          "rate": 0.67,
+          "support": 4,
+          "with": "test/integration/holdout.test.ts"
+        },
+        {
+          "path": "test/unit/lean_seats.test.ts",
+          "by": "cochange",
+          "rate": 0.5,
+          "support": 4,
+          "with": "test/unit/claude_cli_permissions.test.ts"
+        },
+        {
+          "path": "test/unit/preflight.test.ts",
+          "by": "cochange",
+          "rate": 0.63,
+          "support": 5,
+          "with": "test/unit/claude_cli_permissions.test.ts"
+        },
+        {
+          "path": "test/unit/worktree.test.ts",
+          "by": "cochange",
+          "rate": 0.63,
+          "support": 5,
+          "with": "test/integration/worktree.test.ts"
+        }
+      ],
+      "muted": [
+        "import: atis reads no imports from .md files, so README.md has no import reach"
+      ]
     }
   }
 }

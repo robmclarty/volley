@@ -1,0 +1,60 @@
+```
+--- env
+NPM_CONFIG_USERCONFIG=/var/empty/volley-verifier-npmrc
+npm_config_update_notifier=false
+pnpm_config_verify_deps_before_run=false
+npm_config_cache=/private/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-verify-GL8bE5/build/node_modules/.cache/npm
+--- npm pack
+npm verbose cli /usr/local/bin/node /usr/local/bin/npm
+npm info using npm@11.19.1
+npm info using node@v24.22.3
+npm verbose title npm pack
+npm verbose argv "pack" "--loglevel" "verbose"
+npm verbose logfile logs-max:10 dir:/private/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-verify-GL8bE5/build/node_modules/.cache/npm/_logs/2026-11-27T02_29_06_896Z-
+npm verbose logfile /private/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-verify-GL8bE5/build/node_modules/.cache/npm/_logs/2026-11-27T02_29_06_896Z-debug-0.log
+storium-0.16.0.tgz
+npm verbose cwd /private/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-verify-GL8bE5/build
+npm verbose os Darwin 25.6.0
+npm verbose node v24.22.3
+npm verbose npm  v11.19.1
+npm verbose exit 0
+npm info ok
+--- cache
+total 0
+drwxr-xr-x@ 4 robmclarty  staff  128 Nov 26 19:29 .
+drwxr-xr-x@ 3 robmclarty  staff   96 Nov 26 19:29 ..
+drwxr-xr-x@ 5 robmclarty  staff  160 Nov 26 19:29 _cacache
+drwxr-xr-x@ 4 robmclarty  staff  128 Nov 26 19:29 _logs
+drwxr-xr-x@ 31 robmclarty  staff  992 Nov 26 19:29 node_modules
+drwxr-xr-x@  3 robmclarty  staff   96 Nov 26 19:29 node_modules/.cache
+--- env under pnpm exec
+NPM_CONFIG_USERCONFIG=/var/empty/volley-verifier-npmrc
+npm_config_update_notifier=false
+npm_config_cache=/private/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-verify-GL8bE5/build/node_modules/.cache/npm
+npm_config_user_agent=pnpm/11.1.2 npm/? node/v24.22.3 darwin arm64
+--- attw
+{
+  "analysis": {
+    "packageName": "storium",
+    "packageVersion": "0.16.0",
+    "types": {
+      "kind": "included"
+    },
+    "buildTools": {
+      "@arethetypeswrong/cli": "0.18.5",
+      "typescript": "5.9.3",
+      "tsup": "8.5.1"
+    },
+    "entrypoints": {
+      ".": {
+        "subpath": ".",
+        "resolutions": {
+          "node10": {
+            "name": ".",
+            "resolutionKind": "node10",
+            "resolution": {
+              "fileName": "/node_modules/storium/dist/index.d.ts",
+              "isJson": false,
+              "isTypeScript": true,
+              "trace":
+```

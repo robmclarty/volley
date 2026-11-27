@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Engine } from 'fascicle';
-import { create_seat_engines, dispose_seat_engines } from '../../src/engine.js';
-import type { EngineOptions, SeatEngines } from '../../src/engine.js';
+import {
+  builder_claude_cli_config,
+  builder_sandbox_options,
+  create_seat_engines,
+  dispose_seat_engines,
+} from '../../src/engine.js';
+import type { BuilderSandboxOptions, EngineOptions, SeatEngines } from '../../src/engine.js';
 
 /** Real engines with an empty environment. Building one spawns nothing and
  * makes no request, so these only ask which engine each seat gets. */
@@ -87,6 +92,28 @@ describe('create_seat_engines', () => {
     } finally {
       await dispose_seat_engines(engines);
     }
+  });
+});
+
+describe('builder_sandbox_options', () => {
+  const sandbox = { build_root: '/work/build', state_root: '/work/state', linked_modules: null };
+  const cache = (options: BuilderSandboxOptions): unknown => {
+    const entry = builder_claude_cli_config({ ...options, platform: 'linux', home: '/home/dev' });
+    return entry.sandbox?.kind === 'claude_code' ? entry.sandbox.additional_read_paths : undefined;
+  };
+
+  it("reads the corepack cache from the engines' environment, not the process's", () => {
+    const options = builder_sandbox_options(sandbox, { COREPACK_HOME: '/opt/corepack' });
+    expect(cache(options)).toEqual(['/opt/corepack']);
+  });
+
+  it('keeps an environment the sandbox options name themselves', () => {
+    const own = { ...sandbox, env: { COREPACK_HOME: '/own/corepack' } };
+    expect(cache(builder_sandbox_options(own, { COREPACK_HOME: '/opt/corepack' }))).toEqual(['/own/corepack']);
+  });
+
+  it('adds nothing when the engines are given no environment', () => {
+    expect(builder_sandbox_options(sandbox, undefined)).toEqual(sandbox);
   });
 });
 

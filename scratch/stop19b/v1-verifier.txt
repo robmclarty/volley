@@ -1,0 +1,53 @@
+exit=1
+$ checkride
+
+Running 17 check(s)...
+
+  ▸ types  TypeScript (source + tests, tsconfig.check.json)
+  ▸ lint  Oxlint
+  ▸ struct  Structural rules (ast-grep)
+  ▸ links  Relative markdown link targets exist on disk
+  ✔ links                  11ms  Relative markdown link targets exist on disk
+  ▸ deps  dependency-cruiser: no circular/orphan violations in src/
+  ✔ struct                365ms  Structural rules (ast-grep)
+  ✔ lint                  490ms  Oxlint
+  ✔ deps                 1573ms  dependency-cruiser: no circular/orphan violations in src/
+  ✔ types                2641ms  TypeScript (source + tests, tsconfig.check.json)
+  ▸ dead  Fallow: unused code, cycles, and boundary violations (dead-code)
+  ▸ dupes  Fallow: code duplication (clones)
+  ▸ health  Fallow: complexity & maintainability (health)
+  ▸ docs  Markdown linting
+  ✔ dupes                 582ms  Fallow: code duplication (clones)
+  ▸ spell  Spell check
+  ✔ dead                  692ms  Fallow: unused code, cycles, and boundary violations (dead-code)
+  ✔ health                698ms  Fallow: complexity & maintainability (health)
+  ✔ docs                  724ms  Markdown linting
+  ✔ spell                1731ms  Spell check
+  ▸ build  Build the package (runs the consumer's build script)
+  ✔ build                4326ms  Build the package (runs the consumer's build script)
+  ▸ publint  publint: package.json publishing correctness
+  ▸ attw  Are the types wrong? (node16 + bundler resolutions)
+  ▸ pack  Pack dry-run: the tarball ships the required files and none of the forbidden ones
+  ▸ smoke  Smoke import: the built package loads and its declared value exports are live
+  ✔ pack                  299ms  Pack dry-run: the tarball ships the required files and none of the forbidden ones
+  ▸ typecheck-examples  Typecheck examples/* against dist
+  ✔ publint               768ms  publint: package.json publishing correctness
+  ✔ smoke                 831ms  Smoke import: the built package loads and its declared value exports are live
+  ✘ attw                 1821ms  Are the types wrong? (node16 + bundler resolutions)
+  ✔ typecheck-examples  11043ms  Typecheck examples/* against dist
+  ▸ test  Vitest tests with coverage
+  ✘ test                 9579ms  Vitest tests with coverage
+
+✘ one or more checks failed in 30289ms
+report: .check/summary.json
+
+[ELIFECYCLE] Command failed with exit code 1.
+<sandbox_violations>
+deny network-outbound registry.npmjs.org:443 (host is not on the allow list)
+deny network-outbound registry.npmjs.org:443 (host is not on the allow list)
+deny network-outbound registry.npmjs.org:443 (host is not on the allow list)
+deny network-outbound registry.npmjs.org:443 (host is not on the allow list)
+deny network-outbound registry.npmjs.org:443 (host is not on the allow list)
+deny network-outbound registry.npmjs.org:443 (host is not on the allow list)
+deny network-outbound registry.npmjs.org:443 (host is not on the allow list)
+</sandbox_violations>

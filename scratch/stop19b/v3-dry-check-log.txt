@@ -1,0 +1,42 @@
+$ checkride
+
+Running 17 check(s)...
+
+  ▸ types  TypeScript (source + tests, tsconfig.check.json)
+  ▸ lint  Oxlint
+  ▸ struct  Structural rules (ast-grep)
+  ▸ links  Relative markdown link targets exist on disk
+  ✔ links                  11ms  Relative markdown link targets exist on disk
+  ▸ deps  dependency-cruiser: no circular/orphan violations in src/
+  ✔ struct                351ms  Structural rules (ast-grep)
+  ✔ lint                  421ms  Oxlint
+  ✔ deps                 1388ms  dependency-cruiser: no circular/orphan violations in src/
+  ✔ types                2516ms  TypeScript (source + tests, tsconfig.check.json)
+  ▸ dead  Fallow: unused code, cycles, and boundary violations (dead-code)
+  ▸ dupes  Fallow: code duplication (clones)
+  ▸ health  Fallow: complexity & maintainability (health)
+  ▸ docs  Markdown linting
+  ✔ dupes                 532ms  Fallow: code duplication (clones)
+  ▸ spell  Spell check
+  ✔ dead                  662ms  Fallow: unused code, cycles, and boundary violations (dead-code)
+  ✔ docs                  666ms  Markdown linting
+  ✔ health                688ms  Fallow: complexity & maintainability (health)
+  ✔ spell                1683ms  Spell check
+  ▸ build  Build the package (runs the consumer's build script)
+  ✔ build                4143ms  Build the package (runs the consumer's build script)
+  ▸ publint  publint: package.json publishing correctness
+  ▸ attw  Are the types wrong? (node16 + bundler resolutions)
+  ▸ pack  Pack dry-run: the tarball ships the required files and none of the forbidden ones
+  ▸ smoke  Smoke import: the built package loads and its declared value exports are live
+  ✔ pack                  304ms  Pack dry-run: the tarball ships the required files and none of the forbidden ones
+  ▸ typecheck-examples  Typecheck examples/* against dist
+  ✔ smoke                 672ms  Smoke import: the built package loads and its declared value exports are live
+  ✔ publint               744ms  publint: package.json publishing correctness
+  ✔ attw                 1780ms  Are the types wrong? (node16 + bundler resolutions)
+  ✔ typecheck-examples  10710ms  Typecheck examples/* against dist
+  ▸ test  Vitest tests with coverage
+  ✔ test                 7721ms  Vitest tests with coverage
+
+✔ all checks passed in 27682ms
+report: .check/summary.json
+

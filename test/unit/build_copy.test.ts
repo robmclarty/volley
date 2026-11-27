@@ -1,4 +1,17 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -78,6 +91,151 @@ describe('with_build_copy', () => {
         value: [{ path: 'out_link', target: join(at.outside, 'secret.txt') }],
       });
       expect(readFileSync(join(at.root, 'a.txt'), 'utf8')).toBe('original\n');
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  /** A workspace's install outside the build, as pnpm lays one out, and the
+   * build's top-level link to it, as `--worktree` makes one. */
+  function linked_install(at: { root: string; outside: string }): string {
+    const install = join(at.outside, 'node_modules');
+    for (const dir of ['.pnpm/dep@1.0.0/node_modules/dep', '@scope/pkg', '.bin', '.vite', '.vite-temp', '.cache']) {
+      mkdirSync(join(install, dir), { recursive: true });
+    }
+    writeFileSync(join(install, '.pnpm/dep@1.0.0/node_modules/dep/index.js'), 'module.exports = 42;\n');
+    symlinkSync('.pnpm/dep@1.0.0/node_modules/dep', join(install, 'dep'), 'dir');
+    writeFileSync(join(install, '@scope/pkg/index.js'), 'scoped\n');
+    writeFileSync(join(install, '.modules.yaml'), 'layoutVersion: 5\n');
+    writeFileSync(join(install, '.vite-temp/old.mjs'), 'old\n');
+    symlinkSync(install, join(at.root, 'node_modules'), 'dir');
+    return install;
+  }
+
+  const is_link = (path: string): boolean => lstatSync(path).isSymbolicLink();
+
+  it("makes the top-level node_modules a directory of links to the install's entries, without its scratch", async () => {
+    const at = places();
+    try {
+      const install = linked_install(at);
+      const outcome = await with_build_copy(
+        { build_root: at.root, linked_modules: install, keep_out: [], temp_root: at.temp },
+        async (copy) => {
+          const modules = join(copy.root, 'node_modules');
+          expect(is_link(modules)).toBe(false);
+          expect(readdirSync(modules).toSorted()).toEqual(['.bin', '.modules.yaml', '.pnpm', '@scope', 'dep']);
+          for (const name of readdirSync(modules)) {
+            expect(readlinkSync(join(modules, name))).toBe(join(install, name));
+          }
+          const loaded = await run_in_copy({
+            command: `node -e "console.log(require('dep'))" && cat node_modules/@scope/pkg/index.js`,
+            cwd: copy.root,
+            env: command_env(process.env),
+            abort,
+            timeout_ms: 10_000,
+          });
+          expect(loaded).toMatchObject({ kind: 'exited', exit_code: 0, stdout: '42\nscoped\n' });
+          // A tool's scratch is made in the copy, and written there.
+          mkdirSync(join(modules, '.vite-temp'));
+          writeFileSync(join(modules, '.vite-temp', 'new.mjs'), 'new\n');
+          writeFileSync(join(modules, 'marker'), 'copy\n');
+          return copy.left_out;
+        },
+      );
+      expect(outcome).toEqual({ ok: true, value: [] });
+      expect(readdirSync(join(install, '.vite-temp'))).toEqual(['old.mjs']);
+      expect(existsSync(join(install, 'marker'))).toBe(false);
+      expect(is_link(join(at.root, 'node_modules'))).toBe(true);
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it("keeps a top-level node_modules link out when it isn't volley's link to the install", async () => {
+    const at = places();
+    try {
+      const install = linked_install(at);
+      const outcome = await with_build_copy(
+        { build_root: at.root, linked_modules: null, keep_out: [], temp_root: at.temp },
+        async (copy) => {
+          expect(existsSync(join(copy.root, 'node_modules'))).toBe(false);
+          return copy.left_out;
+        },
+      );
+      expect(outcome).toEqual({ ok: true, value: [{ path: 'node_modules', target: install }] });
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it("carries a package's mirrored node_modules: links into the install, a link to the build's own package, and .bin as plain files", async () => {
+    const at = places();
+    try {
+      const install = linked_install(at);
+      // As `--worktree` mirrors a package's node_modules into the build.
+      const mirror = join(at.root, 'examples', 'basic', 'node_modules');
+      mkdirSync(join(mirror, '.bin'), { recursive: true });
+      mkdirSync(join(mirror, '@scope'));
+      const store = join(install, '.pnpm/dep@1.0.0/node_modules/dep');
+      symlinkSync(store, join(mirror, 'dep'), 'dir');
+      symlinkSync(join(install, '@scope/pkg'), join(mirror, '@scope/pkg'), 'dir');
+      symlinkSync('../../..', join(mirror, 'root'), 'dir');
+      symlinkSync(join(at.outside, 'elsewhere'), join(mirror, 'stray'), 'dir');
+      mkdirSync(join(at.outside, 'elsewhere'));
+      const shim = '#!/bin/sh\nbasedir=$(dirname "$0")\nexec node "$basedir/../../../../node_modules/dep/index.js"\n';
+      writeFileSync(join(mirror, '.bin', 'dep'), shim);
+      chmodSync(join(mirror, '.bin', 'dep'), 0o755);
+
+      const outcome = await with_build_copy(
+        { build_root: at.root, linked_modules: install, keep_out: [], temp_root: at.temp },
+        async (copy) => {
+          const copied = join(copy.root, 'examples', 'basic', 'node_modules');
+          expect(is_link(copied)).toBe(false);
+          // Into the install, as a link to the same target.
+          expect(readlinkSync(join(copied, 'dep'))).toBe(store);
+          expect(readFileSync(join(copied, 'dep', 'index.js'), 'utf8')).toBe('module.exports = 42;\n');
+          expect(readlinkSync(join(copied, '@scope', 'pkg'))).toBe(join(install, '@scope/pkg'));
+          // To the build's own package: the copy's, not the build's.
+          expect(readlinkSync(join(copied, 'root'))).toBe('../../..');
+          expect(realpathSync(join(copied, 'root'))).toBe(copy.root);
+          // `.bin` and its shim are plain, and the shim runs through the copy's node_modules.
+          expect(is_link(join(copied, '.bin'))).toBe(false);
+          expect(is_link(join(copied, '.bin', 'dep'))).toBe(false);
+          expect(readFileSync(join(copied, '.bin', 'dep'), 'utf8')).toBe(shim);
+          const ran = await run_in_copy({
+            command: 'examples/basic/node_modules/.bin/dep; echo $?',
+            cwd: copy.root,
+            env: command_env(process.env),
+            abort,
+            timeout_ms: 10_000,
+          });
+          expect(ran).toMatchObject({ kind: 'exited', stdout: '0\n' });
+          expect(existsSync(join(copied, 'stray'))).toBe(false);
+          return copy.left_out;
+        },
+      );
+      // A link that leads anywhere else outside is still left out, and named.
+      expect(outcome).toEqual({
+        ok: true,
+        value: [{ path: 'examples/basic/node_modules/stray', target: join(at.outside, 'elsewhere') }],
+      });
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it('leaves out a link into an install the build is not linked to', async () => {
+    const at = places();
+    try {
+      const install = join(at.outside, 'node_modules');
+      mkdirSync(join(install, 'dep'), { recursive: true });
+      mkdirSync(join(at.root, 'pkg'));
+      symlinkSync(join(install, 'dep'), join(at.root, 'pkg', 'dep'), 'dir');
+      const outcome = await with_build_copy(
+        { build_root: at.root, linked_modules: null, keep_out: [], temp_root: at.temp },
+        async (copy) => copy.left_out,
+      );
+      expect(outcome).toEqual({ ok: true, value: [{ path: 'pkg/dep', target: join(install, 'dep') }] });
     } finally {
       at.cleanup();
     }

@@ -25,7 +25,7 @@ import { compose_prepare_steps } from './builder/prepare_step.js';
 import { step_trim } from './builder/trim.js';
 import { builder_tools, type BashExecutor } from './builder/tools.js';
 import { CHECK_REJECTED } from './check/command.js';
-import { BUILDER_ALLOWED_TOOLS, settings_args } from './claude_cli_permissions.js';
+import { BUILDER_ALLOWED_TOOLS, SANDBOX_CONFIG_ENV, settings_args } from './claude_cli_permissions.js';
 import { builder_rungs, ignores_effort } from './config.js';
 import { accumulate } from './cost.js';
 import { builder_sandboxed, seat_base_url } from './engine.js';
@@ -210,13 +210,20 @@ function builder_tool_options(
     // sandbox (`builder_sandbox` in `./engine.ts`), which carries the two
     // file-tool blocks itself, and fascicle refuses a second `--settings`
     // beside it.
-    const settings = builder_sandboxed(config) ? [] : settings_args();
+    const sandboxed = builder_sandboxed(config);
+    const settings = sandboxed ? [] : settings_args();
+    // The sandbox refuses every read in the home directory, pnpm's and npm's
+    // user configs included, and `pnpm` stops on the refusal, so a sandboxed
+    // session points both at nothing, as the verifier's does
+    // (`SANDBOX_CONFIG_ENV`). Unsandboxed, the call's env is what it has
+    // always been (C2 (baseline-holds)).
+    const env = sandboxed ? { ...linked, ...SANDBOX_CONFIG_ENV } : linked;
     return {
       provider_options: {
         claude_cli: {
           allowed_tools: [...BUILDER_ALLOWED_TOOLS],
           extra_args: ['--permission-mode', config.builder_permission_mode, ...settings],
-          ...(Object.keys(linked).length > 0 ? { env: linked } : {}),
+          ...(Object.keys(env).length > 0 ? { env } : {}),
         },
       },
     };

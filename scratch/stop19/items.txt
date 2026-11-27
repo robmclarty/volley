@@ -1,0 +1,5 @@
+- `storium.connect({ dialect: 'postgresql', url: 'postgres://u@db.example', password: fn })`, with `fn` an async function, returns without throwing, as the same call without `password` does
+- the pool that call builds carries `fn` itself as its `password` option, so pg calls it per connection
+- `storium.connect({ dialect: 'postgresql', url: 'not-a-url', password: fn })` never lets a `TypeError` escape: it either returns without throwing or throws a `ConfigError` whose message names `url`
+- `CHANGELOG.md` and the docs on function passwords say what changed
+- C: running `pnpm check` in the repo root exits 0

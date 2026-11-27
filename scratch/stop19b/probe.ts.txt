@@ -1,0 +1,182 @@
+// Stop 19b probe: volley's own worktree, verifier copy and seat sandbox, run
+// live against the storium workspace. Phases, named on the command line:
+//   seed     pnpm check in the worktree with the gate's env, no model
+//   dry      pnpm check in the verifier's copy with the seat's env, no model, no sandbox
+//   verifier one live verifier-shaped claude_cli session running pnpm check in the copy
+//   diag     one live verifier-shaped session probing what the sandbox refuses
+//   prebuilt build dist in the worktree first, as the gate has in a real run
+//   builder  one live sandboxed-builder-shaped session running pnpm --version
+// Run from the repo root as a temp .ts copy: `pnpm exec tsx <copy>.ts <label> <phase...>`.
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { create_engine } from 'fascicle';
+import { with_build_copy } from '../../src/build_copy.ts';
+import {
+  BUILDER_ALLOWED_TOOLS,
+  SANDBOX_CONFIG_ENV,
+  VERIFIER_ALLOWED_TOOLS,
+  VERIFIER_DISALLOWED_TOOLS,
+} from '../../src/claude_cli_permissions.ts';
+import { builder_claude_cli_config, command_env, verifier_claude_cli_config } from '../../src/engine.ts';
+import { verifier_seat_env } from '../../src/verifier/run.ts';
+import { create_worktree, linked_modules, linked_modules_env, teardown_worktree, worktree_path } from '../../src/worktree.ts';
+
+const WORKSPACE = '/Users/robmclarty/Projects/storium-volley-real';
+const OUT = 'scratch/stop19b';
+const label = process.argv[2] ?? 'probe';
+const phases = new Set(process.argv.slice(3));
+const CHECK = 'pnpm check > .probe-check.log 2>&1; echo "exit=$?"; tail -80 .probe-check.log';
+
+// What the sandbox does with the three things storium's `test` slot needs:
+// a unix socket in its temp directory and in the copy (tsx's CLI binds one),
+// a TCP port on localhost, and a write to a fixed path under /tmp.
+const LISTEN = (where: string): string =>
+  `node -e 'const s=require("net").createServer();s.on("error",e=>{console.log(process.argv[1],e.code)});s.listen(${where},()=>{console.log(process.argv[1],"ok");s.close()})'`;
+const DIAG = [
+  'echo "TMPDIR=$TMPDIR"',
+  `${LISTEN('process.env.TMPDIR+"/volley-probe.sock"')} unix-in-tmpdir`,
+  `${LISTEN('process.cwd()+"/.volley-probe.sock"')} unix-in-copy`,
+  `${LISTEN('{port:0,host:"127.0.0.1"}')} tcp-localhost`,
+  'mkdir /tmp/volley-probe-dir 2>&1; echo "mkdir-in-/tmp=$?"',
+  'mkdir "$TMPDIR/volley-probe-dir" 2>&1; echo "mkdir-in-TMPDIR=$?"',
+  'ls -d "$HOME/.npm" 2>&1; echo "ls-npm-cache=$?"',
+  'echo "npm_config_cache=$npm_config_cache"',
+].join('; ');
+// A later diagnostic names its own command in PROBE_DIAG.
+const diag_command = process.env['PROBE_DIAG'] ?? DIAG;
+
+mkdirSync(OUT, { recursive: true });
+const save = (name: string, text: string): void => {
+  writeFileSync(join(OUT, `${label}-${name}.txt`), text.endsWith('\n') ? text : `${text}\n`);
+  console.log(`--- ${label}-${name} ---\n${text}`);
+};
+
+function sh(command: string, cwd: string, env: Record<string, string>): string {
+  const ran = spawnSync('sh', ['-c', command], { cwd, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return `${ran.stdout}${ran.stderr}`;
+}
+
+/** What the copy holds after a check, kept before the copy is removed. */
+function keep_evidence(copy: string, name: string): void {
+  const dest = join(tmpdir(), `volley-stop19b-${label}-${name}`);
+  rmSync(dest, { recursive: true, force: true });
+  mkdirSync(dest, { recursive: true });
+  for (const entry of ['.probe-check.log', '.check']) {
+    if (existsSync(join(copy, entry))) cpSync(join(copy, entry), join(dest, entry), { recursive: true });
+  }
+  console.log(`evidence kept in ${dest}`);
+  if (existsSync(join(copy, '.probe-check.log'))) save(`${name}-check-log`, readFileSync(join(copy, '.probe-check.log'), 'utf8'));
+}
+
+async function session(
+  entry: ReturnType<typeof verifier_claude_cli_config>,
+  prompt: string,
+  options: { allowed_tools: string[]; extra_args: string[]; env: Record<string, string> },
+): Promise<string> {
+  console.log('sandbox:', JSON.stringify(entry.sandbox));
+  console.log('seat env:', JSON.stringify(options.env));
+  const engine = create_engine({ providers: { claude_cli: entry } });
+  try {
+    const result = await engine.generate({
+      provider: 'claude_cli',
+      model: 'haiku',
+      prompt,
+      provider_options: { claude_cli: options },
+    });
+    return String(result.content);
+  } catch (err) {
+    return `ERROR: ${String(err)}`;
+  } finally {
+    await engine.dispose();
+  }
+}
+
+async function storium(): Promise<void> {
+  const branch = `volley/probe-stop19b-${label}-${String(process.pid)}`;
+  const state = realpathSync(mkdtempSync(join(tmpdir(), 'volley-stop19b-state-')));
+  try {
+    create_worktree({ workspace: WORKSPACE, branch, log: console.log, warn: (m) => console.log(`WARN ${m}`) });
+    const root = worktree_path(WORKSPACE);
+    const linked = linked_modules(WORKSPACE, true);
+    console.log('linked_modules:', linked);
+    const link = join(root, 'examples', 'basic', 'node_modules', 'storium');
+    console.log('examples/basic/node_modules/storium:', lstatSync(link).isSymbolicLink(), '->', realpathSync(link), '(worktree', realpathSync(root) + ')');
+    if (phases.has('seed')) {
+      const env = command_env(process.env, linked_modules_env(WORKSPACE, true));
+      save('seed', sh(CHECK, root, env));
+    }
+    if (!phases.has('dry') && !phases.has('verifier') && !phases.has('diag')) return;
+    // Under a real run the gate has already built the worktree's dist before
+    // the verifier's copy is made; `prebuilt` says the same here.
+    if (phases.has('prebuilt') && !phases.has('seed')) {
+      console.log(sh('pnpm run build 2>&1 | tail -5', root, command_env(process.env, linked_modules_env(WORKSPACE, true))));
+    }
+    const ran = await with_build_copy(
+      { build_root: root, linked_modules: linked, keep_out: [state, WORKSPACE], prefix: 'volley-verify-' },
+      async (copy) => {
+        console.log('copy:', copy.root, 'left_out:', JSON.stringify(copy.left_out));
+        if (phases.has('dry')) {
+          const env = command_env(process.env, verifier_seat_env(copy.root, linked));
+          save('dry', sh(CHECK, copy.root, env));
+          keep_evidence(copy.root, 'dry');
+          rmSync(join(copy.root, '.check'), { recursive: true, force: true });
+          rmSync(join(copy.root, '.probe-check.log'), { force: true });
+        }
+        if (phases.has('verifier')) {
+          const entry = verifier_claude_cli_config({ copy_root: copy.root, linked_modules: linked, env: process.env, state_root: state });
+          const reply = await session(
+            entry,
+            `Run exactly this one command with a single Bash call, with the Bash tool's timeout set to 600000 ms (the check takes several minutes; wait for it, do not run it in the background, and do not run anything else first):\n\n${CHECK}\n\nThen reply with that command's whole output verbatim and nothing else.`,
+            {
+              allowed_tools: [...VERIFIER_ALLOWED_TOOLS],
+              extra_args: ['--disallowedTools', VERIFIER_DISALLOWED_TOOLS],
+              env: verifier_seat_env(copy.root, linked),
+            },
+          );
+          save('verifier', reply);
+          keep_evidence(copy.root, 'verifier');
+        }
+        if (phases.has('diag')) {
+          const entry = verifier_claude_cli_config({ copy_root: copy.root, linked_modules: linked, env: process.env, state_root: state });
+          const reply = await session(
+            entry,
+            `Run exactly this one command with a single Bash call, then reply with its whole output verbatim and nothing else:\n\n${diag_command}`,
+            {
+              allowed_tools: [...VERIFIER_ALLOWED_TOOLS],
+              extra_args: ['--disallowedTools', VERIFIER_DISALLOWED_TOOLS],
+              env: verifier_seat_env(copy.root, linked),
+            },
+          );
+          save('diag', reply);
+        }
+      },
+    );
+    if (!ran.ok) console.log('COPY REFUSED:', ran.reason);
+  } finally {
+    console.log('teardown:', JSON.stringify(teardown_worktree({ workspace: WORKSPACE, branch })));
+    rmSync(state, { recursive: true, force: true });
+  }
+}
+
+async function builder(): Promise<void> {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'volley-stop19b-build-')));
+  const state = realpathSync(mkdtempSync(join(tmpdir(), 'volley-stop19b-state-')));
+  try {
+    writeFileSync(join(root, 'package.json'), `${JSON.stringify({ name: 'probe', packageManager: 'pnpm@11.1.2' })}\n`);
+    const entry = builder_claude_cli_config({ build_root: root, state_root: state, linked_modules: null, env: process.env });
+    const reply = await session(
+      entry,
+      'Run exactly `pnpm --version 2>&1; echo "exit=$?"` with Bash once, then reply with its whole output verbatim and nothing else.',
+      { allowed_tools: [...BUILDER_ALLOWED_TOOLS], extra_args: ['--permission-mode', 'acceptEdits'], env: { ...SANDBOX_CONFIG_ENV } },
+    );
+    save('builder', reply);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(state, { recursive: true, force: true });
+  }
+}
+
+if (['seed', 'dry', 'verifier', 'diag'].some((phase) => phases.has(phase))) await storium();
+if (phases.has('builder')) await builder();

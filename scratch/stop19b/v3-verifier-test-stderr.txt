@@ -1,0 +1,252 @@
+node:net:2368
+      const error = new UVExceptionWithHostPort(rval, 'listen', address, port);
+                    ^
+
+Error: listen EPERM: operation not permitted /tmp/claude-501/tsx-501/74246.pipe
+    at Server.setupListenHandle [as _listen2] (node:net:2368:21)
+    at listenInCluster (node:net:2499:12)
+    at Server.listen (node:net:2641:5)
+    at file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32174
+    at new Promise (<anonymous>)
+    at createIpcServer (file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32152)
+    at async file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:55:542 {
+  code: 'EPERM',
+  errno: -1,
+  syscall: 'listen',
+  address: '/tmp/claude-501/tsx-501/74246.pipe',
+  port: -1
+}
+
+Node.js v24.22.3
+node:net:2368
+      const error = new UVExceptionWithHostPort(rval, 'listen', address, port);
+                    ^
+
+Error: listen EPERM: operation not permitted /tmp/claude-501/tsx-501/74389.pipe
+    at Server.setupListenHandle [as _listen2] (node:net:2368:21)
+    at listenInCluster (node:net:2499:12)
+    at Server.listen (node:net:2641:5)
+    at file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32174
+    at new Promise (<anonymous>)
+    at createIpcServer (file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32152)
+    at async file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:55:542 {
+  code: 'EPERM',
+  errno: -1,
+  syscall: 'listen',
+  address: '/tmp/claude-501/tsx-501/74389.pipe',
+  port: -1
+}
+
+Node.js v24.22.3
+node:net:2368
+      const error = new UVExceptionWithHostPort(rval, 'listen', address, port);
+                    ^
+
+Error: listen EPERM: operation not permitted /tmp/claude-501/tsx-501/74490.pipe
+    at Server.setupListenHandle [as _listen2] (node:net:2368:21)
+    at listenInCluster (node:net:2499:12)
+    at Server.listen (node:net:2641:5)
+    at file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32174
+    at new Promise (<anonymous>)
+    at createIpcServer (file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32152)
+    at async file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:55:542 {
+  code: 'EPERM',
+  errno: -1,
+  syscall: 'listen',
+  address: '/tmp/claude-501/tsx-501/74490.pipe',
+  port: -1
+}
+
+Node.js v24.22.3
+node:net:2368
+      const error = new UVExceptionWithHostPort(rval, 'listen', address, port);
+                    ^
+
+Error: listen EPERM: operation not permitted /tmp/claude-501/tsx-501/74623.pipe
+    at Server.setupListenHandle [as _listen2] (node:net:2368:21)
+    at listenInCluster (node:net:2499:12)
+    at Server.listen (node:net:2641:5)
+    at file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32174
+    at new Promise (<anonymous>)
+    at createIpcServer (file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32152)
+    at async file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:55:542 {
+  code: 'EPERM',
+  errno: -1,
+  syscall: 'listen',
+  address: '/tmp/claude-501/tsx-501/74623.pipe',
+  port: -1
+}
+
+Node.js v24.22.3
+stderr | src/mixins/__tests__/hasMany.test.ts > hasMany soft-delete filtering
+storium: defineStore() received config for table 'sd_articles' which already has storium metadata. The config will be ignored. Remove the config argument or use a table without existing metadata.
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 9 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  bin/__tests__/cli.test.ts > storium CLI > [QA-10000] --help prints usage and exits 0
+Error: Command failed: npx tsx /private/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-verify-PxlUma/build/bin/storium.ts --help
+node:net:2368
+      const error = new UVExceptionWithHostPort(rval, 'listen', address, port);
+                    ^
+
+Error: listen EPERM: operation not permitted /tmp/claude-501/tsx-501/74246.pipe
+    at Server.setupListenHandle [as _listen2] (node:net:2368:21)
+    at listenInCluster (node:net:2499:12)
+    at Server.listen (node:net:2641:5)
+    at file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32174
+    at new Promise (<anonymous>)
+    at createIpcServer (file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32152)
+    at async file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:55:542 {
+  code: 'EPERM',
+  errno: -1,
+  syscall: 'listen',
+  address: '/tmp/claude-501/tsx-501/74246.pipe',
+  port: -1
+}
+
+Node.js v24.22.3
+
+ ❯ ../../../../../../../../Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32174
+ ❯ createIpcServer ../../../../../../../../Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32152
+ ❯ run bin/__tests__/cli.test.ts:9:3
+      7|
+      8| const run = (...args: string[]) =>
+      9|   execFileSync('npx', ['tsx', bin, ...args], opts) as string
+       |   ^
+     10|
+     11| const runFail = (...args: string[]) => {
+ ❯ bin/__tests__/cli.test.ts:23:17
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/9]⎯
+
+ FAIL  bin/__tests__/cli.test.ts > storium CLI > [QA-10001] -h prints usage and exits 0
+Error: Command failed: npx tsx /private/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-verify-PxlUma/build/bin/storium.ts -h
+node:net:2368
+      const error = new UVExceptionWithHostPort(rval, 'listen', address, port);
+                    ^
+
+Error: listen EPERM: operation not permitted /tmp/claude-501/tsx-501/74389.pipe
+    at Server.setupListenHandle [as _listen2] (node:net:2368:21)
+    at listenInCluster (node:net:2499:12)
+    at Server.listen (node:net:2641:5)
+    at file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32174
+    at new Promise (<anonymous>)
+    at createIpcServer (file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32152)
+    at async file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:55:542 {
+  code: 'EPERM',
+  errno: -1,
+  syscall: 'listen',
+  address: '/tmp/claude-501/tsx-501/74389.pipe',
+  port: -1
+}
+
+Node.js v24.22.3
+
+ ❯ ../../../../../../../../Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32174
+ ❯ createIpcServer ../../../../../../../../Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32152
+ ❯ run bin/__tests__/cli.test.ts:9:3
+      7|
+      8| const run = (...args: string[]) =>
+      9|   execFileSync('npx', ['tsx', bin, ...args], opts) as string
+       |   ^
+     10|
+     11| const runFail = (...args: string[]) => {
+ ❯ bin/__tests__/cli.test.ts:32:17
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/9]⎯
+
+ FAIL  bin/__tests__/cli.test.ts > storium CLI > [QA-10002] no args prints usage and exits 1
+AssertionError: expected 'node:net:2368\n      const error = ne…' to contain 'Commands:'
+
+- Expected
++ Received
+
+- Commands:
++ node:net:2368
++       const error = new UVExceptionWithHostPort(rval, 'listen', address, port);
++                     ^
++
++ Error: listen EPERM: operation not permitted /tmp/claude-501/tsx-501/74490.pipe
++     at Server.setupListenHandle [as _listen2] (node:net:2368:21)
++     at listenInCluster (node:net:2499:12)
++     at Server.listen (node:net:2641:5)
++     at file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32174
++     at new Promise (<anonymous>)
++     at createIpcServer (file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32152)
++     at async file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:55:542 {
++   code: 'EPERM',
++   errno: -1,
++   syscall: 'listen',
++   address: '/tmp/claude-501/tsx-501/74490.pipe',
++   port: -1
++ }
++
++ Node.js v24.22.3
++
+
+ ❯ bin/__tests__/cli.test.ts:39:20
+     37|     const { status, output } = runFail()
+     38|     expect(status).toBe(1)
+     39|     expect(output).toContain('Commands:')
+       |                    ^
+     40|   })
+     41|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/9]⎯
+
+ FAIL  bin/__tests__/cli.test.ts > storium CLI > [QA-10003] unknown command prints error and exits 1
+AssertionError: expected 'node:net:2368\n      const error = ne…' to contain 'Unknown command: \'bogus\''
+
+- Expected
++ Received
+
+- Unknown command: 'bogus'
++ node:net:2368
++       const error = new UVExceptionWithHostPort(rval, 'listen', address, port);
++                     ^
++
++ Error: listen EPERM: operation not permitted /tmp/claude-501/tsx-501/74623.pipe
++     at Server.setupListenHandle [as _listen2] (node:net:2368:21)
++     at listenInCluster (node:net:2499:12)
++     at Server.listen (node:net:2641:5)
++     at file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32174
++     at new Promise (<anonymous>)
++     at createIpcServer (file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:53:32152)
++     at async file:///Users/robmclarty/Projects/storium-volley-real/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs:55:542 {
++   code: 'EPERM',
++   errno: -1,
++   syscall: 'listen',
++   address: '/tmp/claude-501/tsx-501/74623.pipe',
++   port: -1
++ }
++
++ Node.js v24.22.3
++
+
+ ❯ bin/__tests__/cli.test.ts:45:20
+     43|     const { status, output } = runFail('bogus')
+     44|     expect(status).toBe(1)
+     45|     expect(output).toContain("Unknown command: 'bogus'")
+       |                    ^
+     46|   })
+     47| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/9]⎯
+
+ FAIL  .claude/tools/qa/__tests__/registry.test.ts > assignNextId > [QA-10396] assigns QA-10000 on empty registry
+ FAIL  .claude/tools/qa/__tests__/registry.test.ts > assignNextId > [QA-10397] increments ID on subsequent assignments
+ FAIL  .claude/tools/qa/__tests__/registry.test.ts > lookupTest > [QA-10398] returns the entry for a valid ID
+ FAIL  .claude/tools/qa/__tests__/registry.test.ts > lookupTest > [QA-10399] returns null for unknown ID
+ FAIL  .claude/tools/qa/__tests__/registry.test.ts > verifyRegistry > [QA-10400] marks tests as missing when file does not exist
+Error: EPERM, Operation not permitted: '/tmp/qa-registry-test'
+ ❯ .claude/tools/qa/__tests__/registry.test.ts:19:3
+     17|
+     18| beforeEach(() => {
+     19|   rmSync(TEST_DIR, { recursive: true, force: true })
+       |   ^
+     20| })
+     21|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/9]⎯
+
