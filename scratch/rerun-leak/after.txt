@@ -1,0 +1,25 @@
+step 63, after the fix (2026-11-28): pnpm exec vitest run test/integration/reruns_held.test.ts test/integration/acp_turn.test.ts
+
+ ✓ test/integration/acp_turn.test.ts > a whole volley turn through acp_agent and the SDK client > asks before each act, lands the allowed edit, refuses the rejected command, checks, and ends with the summary 161ms
+ ✓ test/integration/acp_turn.test.ts > a full run from the editor, under volley acp --verify always > refuses a claude_cli verifier, whose commands would never reach the editor 1ms
+ ✓ test/integration/acp_turn.test.ts > a full run from the editor, under volley acp --verify always > refuses at startup where the hidden tests' copies can't have a root of their own 45ms
+ ✓ test/integration/reruns_held.test.ts > a verifier's commands re-run by the harness, under --verify always on this host > can't read the state root from the reproduction check or the seed re-run, and the evidence holds the denied listing 1391ms
+ ✓ test/integration/acp_turn.test.ts > a full run from the editor, under volley acp --verify always > asks before every command, runs each allowed one with the state root out of reach, shows each seat, and ends on the per-item verdict 1296ms
+ ✓ test/integration/acp_turn.test.ts > a full run from the editor, under volley acp --verify always > holds the harness's own re-runs of a verifier's command out of the state root and the hidden copies' root, on the build and on the seed, and asks for none of them again 1208ms
+ ✓ test/integration/reruns_held.test.ts > a verifier's commands re-run by the harness, under --verify always on this host > puts nothing of the state root in the next builder's prompt, and holds the regression re-run the same way 2103ms
+ ✓ test/integration/reruns_held.test.ts > a re-run outside the full run > starts as it always has, unconfined, when no confinement is handed in, as `volley verify` runs it 11ms
+ ✓ test/integration/reruns_held.test.ts > a re-run outside the full run > is handed no confinement by a run without --verify always, on any host 0ms
+ ✓ test/integration/acp_turn.test.ts > a full run from the editor, under volley acp --verify always > asks before each of the tester's tests, holds each out of the state root, and runs a hidden test in a copy no other command can reach, on a card naming its item alone 1326ms
+ ✓ test/integration/reruns_held.test.ts > whether a re-run asks, where the caller set an approval (as volley acp does) > one way: each re-run starts held and unasked, so only the gate check asks 1202ms
+ ✓ test/integration/reruns_held.test.ts > whether a re-run asks, where the caller set an approval (as volley acp does) > the other way: each re-run asks first, naming the command and where it runs, and still starts held 1209ms
+ ✓ test/integration/reruns_held.test.ts > whether a re-run asks, where the caller set an approval (as volley acp does) > the other way, rejected: a re-run the person rejects never runs, and its result stands as not verified, with nothing logged as refuted 1076ms
+ Test Files  2 passed (2)
+      Tests  13 passed (13)
+
+what each of the harness's two runs of `sh leak.sh` printed, from evidence/S2.json (check.outcome: confirmed,
+exit_code 1 twice), which is also the output the next builder's prompt carries under CONFIRMED FAILURES:
+
+cat: /private/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-reruns-state-QYYPLp/run-1/tests/item-1.test.mjs: Operation not permitted
+ls: /private/var/folders/_w/1vg482bs06b67m74r9y6w_f00000gn/T/volley-reruns-state-QYYPLp/run-1/tests: Operation not permitted
+
+host: macOS, sandbox-exec. The Linux half (Landlock) has not run here; CI on ubuntu-latest is its first run.

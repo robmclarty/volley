@@ -47,10 +47,20 @@
  * logged, since its command never ran; a `pass` whose copy can't be made
  * becomes `cannot_verify`.
  *
+ * Under a full run every one of these runs, on the build and on the seed,
+ * the regression re-run included, starts as the gate check does, with the
+ * state root out of reach (`confine`; D77 (reruns-held)): each runs code the
+ * builder wrote, and the tail of what a confirmed failure's command printed
+ * goes into the next builder's prompt, so a build that printed a file under
+ * the state root would hand a hidden test over. A caller may also be asked
+ * before each run (`allow`); one it rejects never runs, and is judged as a
+ * run with no copy is: neither confirmed nor refuted, and never logged.
+ * With neither handed in (`volley verify`), a run starts as it always has.
+ *
  * Nothing here throws for what a command did. Only a stop of the run itself
  * propagates, as it does from the check.
  */
-import { type CopyOptions, type CopyRun, run_in_copy, with_build_copy } from '../build_copy.js';
+import { type CommandLaunch, type CopyOptions, type CopyRun, run_in_copy, with_build_copy } from '../build_copy.js';
 import { linked_install_env } from '../worktree.js';
 import type { Finding, ItemResult, ItemStatus, VerifierReport } from './schema.js';
 
@@ -77,7 +87,12 @@ type Attempt =
   | { kind: 'exited'; exit_code: number | null; output: string; duration_ms: number }
   | { kind: 'timed_out'; duration_ms: number }
   | { kind: 'not_started'; error: string; duration_ms: number }
-  | { kind: 'no_copy'; reason: string };
+  | { kind: 'no_copy'; reason: string }
+  | { kind: 'not_allowed' };
+
+/** One re-run a caller is asked about before it starts: the command, and
+ * whether it runs on a copy of the build or of the seed. */
+type RerunAsk = { command: string; on: 'build' | 'seed' };
 
 /** A refuted command on the run's record: the command, what it was offered
  * for (an item's id or a finding's slug), and why it was refuted. */
@@ -159,6 +174,13 @@ export type ReproduceOptions = Omit<CopyOptions, 'prefix'> & {
    * `cannot_verify` naming the gate then takes the gate's result
    * (`gate_result`). Left out, a `cannot_verify` stays as the seat gave it. */
   gate?: GateOption;
+  /** Under a full run, how each run's shell starts: the gate check's
+   * confinement, the state root out of reach (D77 (reruns-held)). Left out,
+   * a run starts as it always has. */
+  confine?: CommandLaunch;
+  /** Asked before each run, on the build and on the seed; anything but yes
+   * keeps that run from starting. Left out, nothing is asked. */
+  allow?: (rerun: RerunAsk) => Promise<boolean>;
 };
 
 /** The round's green gate, for a result that names it. */
@@ -187,10 +209,13 @@ function as_attempt(run: CopyRun): Attempt {
   };
 }
 
-/** Run `command` once in a fresh copy of the build. */
-async function attempt(command: string, options: ReproduceOptions): Promise<Attempt> {
-  const { build_root, linked_modules, keep_out, temp_root, env, abort } = options;
+/** Run `command` once in a fresh copy of the build, or of the seed when
+ * `options.build_root` is the seed's (`on`), asking first where the caller
+ * asks and confined where it confines. */
+async function attempt(command: string, options: ReproduceOptions, on: RerunAsk['on'] = 'build'): Promise<Attempt> {
+  const { build_root, linked_modules, keep_out, temp_root, env, abort, confine } = options;
   const timeout_ms = options.timeout_ms ?? REPRODUCE_TIMEOUT_MS;
+  if (options.allow !== undefined && !(await options.allow({ command, on }))) return { kind: 'not_allowed' };
   const ran = await with_build_copy(
     {
       build_root,
@@ -199,7 +224,8 @@ async function attempt(command: string, options: ReproduceOptions): Promise<Atte
       prefix: COPY_PREFIX,
       ...(temp_root !== undefined ? { temp_root } : {}),
     },
-    async (copy) => run_in_copy({ command, cwd: copy.root, env, abort, timeout_ms }),
+    async (copy) =>
+      run_in_copy({ command, cwd: copy.root, env, abort, timeout_ms, ...(confine !== undefined ? { confine } : {}) }),
   );
   return ran.ok ? as_attempt(ran.value) : { kind: 'no_copy', reason: ran.reason };
 }
@@ -215,7 +241,15 @@ function ended(run: Attempt, timeout_ms: number): string {
       return `could not start: ${run.error}`;
     case 'no_copy':
       return `had no copy to run in: ${run.reason}`;
+    case 'not_allowed':
+      return 'asked to run and was rejected';
   }
+}
+
+/** Whether a run never ran the command at all: no copy could be made for
+ * it, or the caller rejected it. It shows nothing either way. */
+function never_ran(run: Attempt): boolean {
+  return run.kind === 'no_copy' || run.kind === 'not_allowed';
 }
 
 /** Whether a run shows the item failing: it exited, and not 0, 126 or 127. */
@@ -248,7 +282,7 @@ async function check_fail(
   for (let run = 0; run < 2; run++) {
     const tried = await attempt(command, options);
     attempts.push(tried);
-    if (tried.kind === 'no_copy') return { outcome: 'unchecked', attempts, reason: `it ${ended(tried, timeout_ms)}` };
+    if (never_ran(tried)) return { outcome: 'unchecked', attempts, reason: `it ${ended(tried, timeout_ms)}` };
     if (!shows_failure(tried)) {
       const [first] = attempts;
       const reason =
@@ -284,13 +318,17 @@ async function check_on_seed(item: string, command: string, build: Attempt, opti
   // The seed's checkout links the build root's install whatever the run, so
   // pnpm must not judge it stale there and try an install: that failure would
   // read as the command needing the build.
-  const on_seed = await attempt(command, {
-    ...options,
-    build_root: seed.root,
-    linked_modules: seed.linked_modules,
-    env: { ...options.env, ...linked_install_env(seed.linked_modules) },
-  });
-  if (on_seed.kind === 'no_copy') return unchecked(`it ${ended(on_seed, timeout_ms)}`);
+  const on_seed = await attempt(
+    command,
+    {
+      ...options,
+      build_root: seed.root,
+      linked_modules: seed.linked_modules,
+      env: { ...options.env, ...linked_install_env(seed.linked_modules) },
+    },
+    'seed',
+  );
+  if (never_ran(on_seed)) return unchecked(`it ${ended(on_seed, timeout_ms)}`);
   if (!exited_zero(on_seed)) return { outcome: 'reproduced', attempts: [build], on_seed };
   if (is_constraint(item)) return { outcome: 'reproduced', attempts: [build], on_seed, guard: true };
   return {

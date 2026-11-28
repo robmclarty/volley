@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "efc92ea413c1d5f7330c5f1d2acaf26667bb7ca4390987e68d57836b444d0f77"
+    "sha256": "d5ebe15d13287fa05b3cf54fe907d4c0adce28940626a87538c58a7a7a044fde"
   },
   "contract_paths": [],
   "decisions": [
@@ -85,7 +85,8 @@
     "**D74 (builder-runs-pnpm)**: a sandboxed `claude_cli` builder reads the corepack cache and has its pnpm and npm user config pointed at nothing, as D70 (verifier-runs-pnpm) gives the verifier, and an unsandboxed builder's call is as it was (step 61), *because* stop19-storium's builder met the same `EPERM` on `~/.cache/node/corepack` and checked its work with direct binaries; Rob, 2026-11-26, at the harvest of P35",
     "**D75 (gate-item-from-the-gate)**: a `cannot_verify` whose command is exactly the run's gate (checkride as volley starts it, the `--check` command as written, or a package script whose whole body is one of those) takes the result of the gate the harness ran green that round, held as any pass is by D58 (pass-touches-build) and D38 (constraint-guards), and the verdict says so; a `pass` or a `fail` the seat claims is re-run as ever (step 61), *because* nine of storium's own tests need a fixed `/tmp` path or a Unix socket the verifier's sandbox refuses by design, so the item '`pnpm check` exits 0' ended `cannot_verify` in rounds whose gate the harness had run green (stop19b-storium), and the gate is the harness's own run (D8 (harness-tallies)); Rob, 2026-11-26, at the harvest of P36",
     "**D76 (worktree-root-install-mirrored)**: under `--worktree` the worktree's root `node_modules` is a real directory of links into the workspace's install, less the scratch entries, as D73 (gate-command-in-the-copy) makes a copy's, so a sandboxed builder's tools write their temporary files inside the build root (step 62), *because* in all three storium runs the builder could not load `vitest.config.ts`, vitest writing `node_modules/.vite-temp` through the link into the workspace's install, outside its sandbox; Rob, 2026-11-26, at range 19's stop, the rest of P36",
-    "**D62 (hidden-test-asks-by-id)**: under `volley acp --verify always` each hidden test asks before it runs, on a card that names its item id and nothing of its command, path or files, a rejected one counts as a test that couldn't run, and nothing shown on a card reaches a seat, which step 52's test shows (step 52), *because* the prompt goes to the person in Zed, keyframes C12 (hidden-holdout) hides a test from seats and not from the person, and unasked it ran builder-written code on the host, which D11 (acp-asks) exists to stop; Rob, 2026-11-26, settling Q40 (hidden-test-ask); amends D60 (acp-tester-held)"
+    "**D62 (hidden-test-asks-by-id)**: under `volley acp --verify always` each hidden test asks before it runs, on a card that names its item id and nothing of its command, path or files, a rejected one counts as a test that couldn't run, and nothing shown on a card reaches a seat, which step 52's test shows (step 52), *because* the prompt goes to the person in Zed, keyframes C12 (hidden-holdout) hides a test from seats and not from the person, and unasked it ran builder-written code on the host, which D11 (acp-asks) exists to stop; Rob, 2026-11-26, settling Q40 (hidden-test-ask); amends D60 (acp-tester-held)",
+    "**D77 (reruns-held)**: under `--verify always` every re-run the harness makes of a verifier's command, the reproduction check and the seed re-run of D58 (pass-touches-build) alike, starts under the gate check's confinement with the state root out of reach (D56 (check-holds-no-hidden)), and under `volley acp` with the hidden copies' root of D61 (hidden-copies-own-root) denied too; whether a re-run asks again under acp, for a command the person already allowed once, is ruled at step 63's pause; a run without the flag re-runs nothing and is as today (step 63), *because* the re-runs in `src/verifier/reproduce.ts` start unasked with no confinement, on acp and off it, they run builder-written code, and the tail of what a confirmed failure's command printed goes into the next builder's prompt, so a build that prints a file under the state root carries a hidden test to the builder, which keyframes C12 (hidden-holdout) forbids; Rob, 2026-11-28, at the harvest of P39"
   ],
   "constraints": [
     "**C1 (keyframes-first)**: no step after 3 is built until step 1's diff is approved",
@@ -1086,7 +1087,7 @@
       "title": "fix(acp): the tester's tests asked for and held under acp",
       "range": "16",
       "depends_on": [
-        "step-62"
+        "step-51"
       ],
       "seam": [
         "src/tester/seed_check.ts",
@@ -1108,14 +1109,14 @@
         "text": "`pnpm exec vitest run test/integration/acp_turn.test.ts test/integration/red_first.test.ts test/integration/hidden_tests.test.ts` passes; under `volley acp --verify always` each seed-check command asks in the editor when the builder's `run_command` would ask before it, a rejected one counts as a test that can't run, each approved one and each hidden test runs with the state root out of reach (shown by a test that lists the state root and is denied), a hidden test runs in a copy outside the state root that a builder's approved command is denied, it asks on a card naming its item id alone, no hidden test's command, path or files reach a card or a seat, and a run off acp starts both as today (C2 (baseline-holds)); the rules are D60 (acp-tester-held), D61 (hidden-copies-own-root) and D62 (hidden-test-asks-by-id)"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-53",
       "title": "feat(verdict): a standing test the builder changed, re-run in its seed form",
       "range": "17",
       "depends_on": [
-        "step-52"
+        "step-63"
       ],
       "seam": [
         "src/standing_tests.ts",
@@ -1192,7 +1193,7 @@
       "title": "feat(loop): the gate checked on the seed before any seat is called",
       "range": "19",
       "depends_on": [
-        "step-51"
+        "step-52"
       ],
       "seam": [
         "src/seed_gate.ts",
@@ -1398,6 +1399,32 @@
       },
       "context": [],
       "landed": true
+    },
+    {
+      "id": "step-63",
+      "title": "fix(verifier): the harness's re-runs of a verifier's commands held as the check is",
+      "range": "21",
+      "depends_on": [
+        "step-62"
+      ],
+      "seam": [
+        "src/verifier/reproduce.ts",
+        "src/verifier/run.ts",
+        "src/phases.ts",
+        "src/acp_tools.ts",
+        "README.md",
+        "test/integration/reruns_held.test.ts",
+        "test/integration/acp_turn.test.ts"
+      ],
+      "like": [],
+      "stop": "planned",
+      "effort": null,
+      "proof": {
+        "command": "pnpm exec vitest run test/integration/reruns_held.test.ts test/integration/pass_on_seed.test.ts test/integration/verifier_seat.test.ts test/integration/acp_turn.test.ts",
+        "text": "`pnpm exec vitest run test/integration/reruns_held.test.ts test/integration/pass_on_seed.test.ts test/integration/verifier_seat.test.ts test/integration/acp_turn.test.ts` passes; the step opens with a live leak attempt, a verifier command whose build prints a file under the state root, then: under `--verify always` the reproduction check's re-run and the seed re-run of that command can't read the state root (shown by the denied listing in the evidence), under `volley acp` neither can read the hidden copies' root, nothing of the state root is in the next builder's prompt, a re-run the sandbox didn't touch is tallied as it is today, and a run without `--verify always` is as today (C2 (baseline-holds)); the rule is D77 (reruns-held), and whether a re-run asks again under acp is shown both ways at the pause"
+      },
+      "context": [],
+      "landed": false
     }
   ]
 }

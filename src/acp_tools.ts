@@ -36,6 +36,17 @@
  * starts confined (`./phases.ts`). The launcher here denies that root beside
  * the state root, so no command a seat runs reaches a hidden test's copy
  * (D61 (hidden-copies-own-root)).
+ *
+ * The harness's own re-runs of the verifier's commands start under the same
+ * confinement, both roots out of reach (D77 (reruns-held)), which the run
+ * reads from the check's gate. A re-run of a command the person allowed in
+ * the verifier's session doesn't ask again: the same command on a clean
+ * copy is nothing they haven't seen. But the harness re-runs whatever the
+ * report names, and a verifier can report a command it never ran, or one
+ * the person rejected; a re-run of one of those asks first, by the check's
+ * rule, since nothing else stands between it and the host. The session's
+ * set of allowed commands is kept here, as written less the space around
+ * them, which is how the re-run keys a command too.
  */
 import { workspace_tools } from 'fascicle/acp';
 import type { AcpSession } from 'fascicle/acp';
@@ -123,6 +134,15 @@ export function acp_seat_tools(
   // before the same command.
   const ask_as_run_command: ToolApprovalHandler = async (request) =>
     (await asks_before(run_command, request.input)) ? session.approve(request) : true;
+  // The verifier's commands that were let run, by the person or by a mode
+  // that doesn't ask: a re-run of any other asks.
+  const allowed = new Set<string>();
+  const ask_and_remember: ToolApprovalHandler = async (request) => {
+    const let_run = await ask_as_run_command(request);
+    const command = typeof request.input === 'object' && request.input !== null ? (request.input as Record<string, unknown>)['command'] : undefined;
+    if (let_run && typeof command === 'string') allowed.add(command.trim());
+    return let_run;
+  };
   return {
     builder: {
       tools: [
@@ -133,7 +153,12 @@ export function acp_seat_tools(
       on_tool_approval: session.approve,
     },
     critic: { tools: tools.filter((tool) => CRITIC_READS.has(tool.name)), tool_set: 'acp' },
-    check: { env, on_approval: ask_as_run_command, ...(hidden_root !== undefined ? { hidden_root } : {}) },
-    verifier: { on_tool_approval: ask_as_run_command, ...(confine !== undefined ? { confine } : {}) },
+    check: {
+      env,
+      on_approval: ask_as_run_command,
+      rerun_asks: (command) => !allowed.has(command.trim()),
+      ...(hidden_root !== undefined ? { hidden_root } : {}),
+    },
+    verifier: { on_tool_approval: ask_and_remember, ...(confine !== undefined ? { confine } : {}) },
   };
 }

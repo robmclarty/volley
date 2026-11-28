@@ -404,6 +404,106 @@ describe('a full run from the editor, under volley acp --verify always', () => {
   );
 
   it.runIf(holds_here)(
+    "holds the harness's own re-runs of a verifier's command out of the state root and the hidden copies' root, on the build and on the seed, asking again only for a command the person never allowed",
+    async () => {
+      const state_root = join(state_home, 'volley');
+      const hidden_root = join(state_home, 'volley-hidden-runs');
+      // The verifier's command tries both roots, then shows the item: it
+      // exits 0 on the build and 1 on the seed, which holds no hello.txt.
+      const verify_run = { command: `ls ${hidden_root}; ls ${state_root}; cat hello.txt` };
+      // A finding whose command the seat reports and never ran, so the
+      // person never saw it. It exits 0, which refutes the finding.
+      const UNRUN = { slug: 'never-ran', text: 'hello.txt is missing', command: 'test -f hello.txt', saw: 'no such file' };
+      const builder_server = await stub_openai([
+        { text: 'Writing hello.txt.', tool_call: { id: 'call_write', name: 'write_file', input: WRITE } },
+        { tool_call: { id: 'call_finish', name: 'finish', input: FINISH } },
+      ]);
+      const seats_server = await stub_openai([
+        { text: JSON.stringify({ items: [ITEM] }) },
+        { tool_call: { id: 'call_test', name: 'write_file', input: TEST_WRITE } },
+        { text: JSON.stringify(TESTS) },
+        { text: JSON.stringify({ leads: [] }) },
+        { tool_call: { id: 'call_verify', name: 'bash', input: verify_run } },
+        {
+          text: JSON.stringify({
+            results: [{ item: 'S1', status: 'pass', command: verify_run.command, saw: 'hello' }],
+            findings: [UNRUN],
+          }),
+        },
+      ]);
+      const { workspace, cleanup } = temp_git_workspace();
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      try {
+        writeFileSync(join(workspace, 'README.md'), 'the seed\n');
+        mkdirSync(join(workspace, 'test'));
+        spawnSync('git', ['add', '-A'], { cwd: workspace });
+        spawnSync('git', ['commit', '-q', '-m', 'seed'], { cwd: workspace });
+        const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', OPENROUTER_API_KEY: KEY, XDG_STATE_HOME: state_home };
+        const base = acp_base_config(
+          {
+            builder_provider: 'openrouter',
+            builder_model: 'vendor/builder-model',
+            builder_url: builder_server.url,
+            critic_provider: 'openrouter',
+            critic_model: 'vendor/critic-model',
+            critic_url: seats_server.url,
+            check: `for f in test/*.test.sh; do sh "$f" || exit 1; done`,
+            verify: 'always',
+            seed_gate: 'red-ok',
+          },
+          env,
+        );
+        const app = await acp_agent(acp_serve_config(base, { version: '1.2.3', env }));
+        const permissions = answer_in_order(Array(8).fill('allow_once'));
+        const session = await open_session(app, workspace, { on_permission: permissions.on_permission });
+
+        await session.prompt('write hello.txt');
+        const turn = await read_turn(session);
+        expect(turn.stop_reason).toBe('end_turn');
+
+        // The verifier's command asked once, when the seat ran it, and the
+        // harness's two re-runs of it, on the build and on the seed, asked
+        // for nothing more. The command no one allowed asked before its
+        // re-run, on a prompt that says what it is (D77 (reruns-held)).
+        expect(permissions.requests.map((request) => request.toolCall.rawInput)).toEqual([
+          { command: base.check },
+          { command: `sh ${TEST_FILE}` },
+          WRITE,
+          { command: base.check },
+          verify_run,
+          { command: UNRUN.command },
+        ]);
+        expect(permissions.requests.at(-1)?.toolCall.title).toBe(`re-run on the build: ${UNRUN.command}`);
+        expect(permissions.requests.at(-1)?.options).toEqual([ALLOW, REJECT]);
+
+        // Each re-run was denied both roots, and the pass still counts: it
+        // reproduced on the build and failed on the seed.
+        const [run_id] = readdirSync(state_root);
+        const evidence = JSON.parse(readFileSync(join(state_root, run_id ?? '', 'evidence', 'S1.json'), 'utf8')) as {
+          status: string;
+          check: { outcome: string; attempts: Array<{ exit_code: number; output: string }>; on_seed: { exit_code: number; output: string } };
+        };
+        expect(evidence.status).toBe('pass');
+        expect(evidence.check).toMatchObject({ outcome: 'reproduced', attempts: [{ exit_code: 0 }], on_seed: { exit_code: 1 } });
+        const denied = process.platform === 'darwin' ? /Operation not permitted/ : /Permission denied/;
+        for (const run of [evidence.check.attempts[0], evidence.check.on_seed]) {
+          const lines = (run?.output ?? '').split('\n');
+          expect(lines.find((line) => line.includes(hidden_root))).toMatch(denied);
+          expect(lines.find((line) => line.includes(state_root) && !line.includes(hidden_root))).toMatch(denied);
+        }
+        expect(evidence.check.attempts[0]?.output).toContain('hello');
+
+        const said = turn.updates.flatMap((update) =>
+          update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text' ? [update.content.text] : [],
+        );
+        expect(said.at(-1)).toContain('**Satisfied** in 1 round.');
+      } finally {
+        cleanup();
+      }
+    },
+  );
+
+  it.runIf(holds_here)(
     "asks before each of the tester's tests, holds each out of the state root, and runs a hidden test in a copy no other command can reach, on a card naming its item alone",
     async () => {
       const state_root = join(state_home, 'volley');

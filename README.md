@@ -529,6 +529,16 @@ holdout, they gate the run.
   already inside a sandbox that forbids another, a kernel without Landlock,
   or a platform with neither. `--dry-run` names the check's confinement. A
   run without `--verify always` runs its check as it always has.
+- **The re-runs' confinement.** The harness's own re-runs of a verifier's
+  commands start the same way, with the state root out of reach: the
+  reproduction check on the build, the re-run of a `pass` on the seed, and
+  the regression re-run from the second verified round. Each runs the
+  builder's code, and the tail of what a confirmed failure's command printed
+  goes into the next builder's prompt, so a build that printed a file under
+  the state root would otherwise hand a hidden test over. A command the
+  sandbox stops is judged by its exit code like any other, and its evidence
+  holds the denial it printed. `volley verify`, which has no builder and no
+  hidden test, re-runs its commands as it always has.
 - **Refused (exit 5).** A builder off `claude_cli` on the host outside
   `volley acp`, whose shell nothing holds away from the state root; a host where the gate check can't
   be held away from it; a run whose state root is inside the workspace; a
@@ -1697,12 +1707,22 @@ harness. The prompt is the task, and its contract takes the criteria's place.
   root. `volley acp` makes the directory at startup and tries it from both
   sides, and refuses with exit 5 where it can't be held. A folder opened
   inside it, or holding it, fails the prompt before any model call.
+- **The harness's re-runs ask only for a command you haven't allowed.**
+  After the verifier's session the harness re-runs each command the verifier
+  reported, on a copy of the build and, for a `pass`, on a copy of the seed.
+  Each re-run starts with the state root and the hidden tests' directory out
+  of reach. A re-run of a command you allowed in the verifier's session
+  doesn't ask again. A verifier can report a command it never ran, or one
+  you rejected, and a re-run of one of those asks first, on a prompt titled
+  `re-run on the build:` or `re-run on the seed:` with the command. A
+  re-run you reject never runs: a `fail` is left unchecked, a `pass` is not
+  verified. A command counts as allowed when the report gives it exactly as
+  the verifier ran it, and for the rest of the session.
 - **Limits.** A hidden test still runs the builder's code, and the sandbox
   keeps it out of the state root alone: code written to copy the test's files
   from its working directory to a place the next builder reads would carry
-  them over, as on the CLI. The harness's own re-runs of a verifier's commands
-  (the reproduction check) neither ask nor start confined. Without
-  `--verify always` a turn is the one described above.
+  them over, as on the CLI. Without `--verify always` a turn is the one
+  described above.
 
 ### Where its state goes
 

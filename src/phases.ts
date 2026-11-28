@@ -80,7 +80,7 @@ import { config_error, error_kind, phase_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
 import type { CheckedReport } from './verdict.js';
 import { merge_narrow, record_commands, reproduce_report, rerun_recorded, standing_items } from './verifier/index.js';
-import type { RegressionRun, SeedOption } from './verifier/index.js';
+import type { RegressionRun, ReproduceOptions, SeedOption } from './verifier/index.js';
 import type { NarrowInput, NarrowOpen } from './verifier/prompt.js';
 import { run_verifier, verifier_model } from './verifier/run.js';
 import type { VerifierDeps } from './verifier/run.js';
@@ -190,6 +190,14 @@ export type CheckGate = {
    * this root beside the state root. Left out, both start as they always
    * have. */
   hidden_root?: string;
+  /** Whether the harness's re-run of a verifier's `command` asks through
+   * `on_approval` before it starts, on a prompt naming the command and
+   * whether it runs on the build or the seed. `volley acp` answers no for a
+   * command the person allowed in the verifier's session and yes for any
+   * other, which the verifier reported without running or the person
+   * rejected (D77 (reruns-held), as ruled at step 63's pause). Left out, no
+   * re-run asks, as on the CLI. */
+  rerun_asks?: (command: string) => boolean;
 };
 
 /** What every step body closes over, fixed for the whole run. */
@@ -386,6 +394,33 @@ function held_hidden_run(
     temp_root: root,
     allow: (item) => ask_first(deps, { title: `hidden test for ${item}`, input: { item }, id: `hidden_test:${item}` }, abort),
     ...(confine !== undefined ? { confine } : {}),
+  };
+}
+
+/** How the harness's own re-runs of a verifier's commands are held under a
+ * full run (D77 (reruns-held)): the reproduction check, the seed re-run and
+ * the regression re-run each start as the gate check does, with the state
+ * root out of reach, and under `volley acp` the hidden copies' root too,
+ * since each runs the builder's code and a confirmed failure's output goes
+ * to the next builder. A re-run of a command the caller says must ask
+ * (`rerun_asks`: under `volley acp`, one the person never allowed) asks
+ * first, as the check asks; every other starts unasked. Nothing for a run
+ * without `--verify always`, which re-runs nothing. */
+function held_reruns(deps: PhaseDeps, abort: AbortSignal): Pick<ReproduceOptions, 'confine' | 'allow'> {
+  const confine = command_confinement(deps);
+  const asks = deps.check?.rerun_asks;
+  let asked = 0;
+  return {
+    ...(confine !== undefined ? { confine } : {}),
+    ...(asks !== undefined
+      ? {
+          allow: ({ command, on }) => {
+            if (!asks(command)) return Promise.resolve(true);
+            asked += 1;
+            return ask_first(deps, { title: `re-run on the ${on}: ${command}`, input: { command }, id: `rerun:${String(asked)}` }, abort);
+          },
+        }
+      : {}),
   };
 }
 
@@ -946,6 +981,7 @@ export async function verifier_round_phase(
         ...copy,
         env: check_env(deps),
         abort: ctx.abort,
+        ...held_reruns(deps, ctx.abort),
         refuted: s.refuted,
         seed,
         // The verifier runs only after a gate the harness ran green, so a
@@ -1157,13 +1193,13 @@ function copy_run_options(deps: PhaseDeps, ctx: RunContext) {
 /** `regress`: from the full run's second verified round, before any model
  * call in it, every command on the record runs again in clean copies of the
  * build root with the check's environment (D27 (exit-code-reproduction), D33
- * (pass-reproduced)). A recorded `pass` that now fails opens its item as a
+ * (pass-reproduced)), held as every re-run is (`held_reruns`). A recorded `pass` that now fails opens its item as a
  * confirmed failure; the rest go to the verifier's narrow pass as what each
  * command showed. A run with no record yet passes straight through. */
 export async function regress_phase(deps: PhaseDeps, s: LoopState, ctx: RunContext): Promise<LoopState> {
   const { renderer } = deps;
   if (s.recorded.length === 0) return { ...s, regression: null };
-  const regression = await rerun_recorded(s.recorded, copy_run_options(deps, ctx));
+  const regression = await rerun_recorded(s.recorded, { ...copy_run_options(deps, ctx), ...held_reruns(deps, ctx.abort) });
   const regressed = regression.results.filter((result) => result.claimed === 'pass' && result.status === 'fail');
   const fixed = [...regression.results, ...regression.findings].filter((entry) => entry.check.outcome === 'fixed');
   renderer.info(

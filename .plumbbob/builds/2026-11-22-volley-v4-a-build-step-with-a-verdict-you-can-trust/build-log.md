@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 52 — fix(acp): the tester's tests asked for and held under acp
+**Current step:** 63 — fix(verifier): the harness's re-runs of a verifier's commands held as the check is
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -60,7 +60,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 49. feat(check): the full run's gate check with the state root out of reach
 - ☑ 50. feat(sandbox): D55's fallback, the hidden tests held on the host and run in a second container
 - ☑ 51. feat(verifier): a pass counts only when its command fails on the seed
-- ☐ 52. fix(acp): the tester's tests asked for and held under acp
+- ☑ 52. fix(acp): the tester's tests asked for and held under acp
 - ☐ 53. feat(verdict): a standing test the builder changed, re-run in its seed form
 - ☐ 54. feat(verdict): attention reasons in the verdict, the threshold left to the caller
 - ☐ 55. feat(ledger): a lesson kept with a marked run, printed as a proposed item
@@ -71,6 +71,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 60. fix(worktree): a workspace package's node_modules linked too
 - ☑ 61. fix(verify): the gate's own command runs in a seat's copy, and an item that names it takes the gate's result
 - ☑ 62. fix(worktree): the root install a directory of links, so a sandboxed builder's tools write inside the build root
+- ☐ 63. fix(verifier): the harness's re-runs of a verifier's commands held as the check is
 
 ## Park list
 
@@ -116,7 +117,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] rerun stop19b-storium: with the fixes in, the verifier's 'pnpm check' passes 16 of 17 slots and C1 still ends cannot_verify, on 9 of storium's own tests the sandbox refuses by design (a hard-coded /tmp/qa-registry-test, and tsx's Unix socket in TMPDIR, which needs sandbox.network.allowUnixSockets that fascicle has no key for); an item naming the gate's own command could instead be tallied from the gate's green, which the harness ran itself; and the sandboxed builder still can't load vitest's config (node_modules/.vite-temp through the worktree's root link)
 - [x] step 62: test/integration/contract_seat.test.ts ('gets read-only tools on a checkout of the baseline') is flaky: it asserts the escape read's refusal does not contain '42', and the refusal names the random temp path, which can hold '42'; it failed one full check and passed the next; assert on the file's own text instead
 - [x] step 62: the worktree's root mirror links each entry of the workspace's install as it stands (D76), so a root-level link to a workspace package (node_modules/@ws/pkg -> ../../packages/pkg) still resolves to the workspace's copy and not the build's, as it did through the whole-directory link; a package's mirror re-points such links (D72), the root's does not
-- [ ] under acp, and on the host generally, the harness's own re-runs of a verifier's commands (src/verifier/reproduce.ts: the reproduction check and the seed re-run of D58 (pass-touches-build)) start unasked with no confinement, so builder-written code runs there with the state root in reach and the tail of what it prints goes to the next builder as a confirmed failure's output; step 52 held the seed check and the hidden tests only
+- [x] under acp, and on the host generally, the harness's own re-runs of a verifier's commands (src/verifier/reproduce.ts: the reproduction check and the seed re-run of D58 (pass-touches-build)) start unasked with no confinement, so builder-written code runs there with the state root in reach and the tail of what it prints goes to the next builder as a confirmed failure's output; step 52 held the seed check and the hidden tests only
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -188,6 +189,8 @@ Harvest results this boundary:
 - 2026-11-27, at range 20 of 16's stop: 2 parked ideas, classified.
 - **tangent**: park 37 · step 62: test/integration/contract_seat.test.ts ('gets read-only tools on a checkout of the baseline') is flaky: it asserts the escape read's refusal does not contain '42', and the refusal names the random temp path, which can hold '42'; it failed one full check and passed the next; assert on the file's own text instead → a test-only fix that blocks no step, worth a line in the next step that touches the contract seat
 - **tangent**: park 38 · step 62: the worktree's root mirror links each entry of the workspace's install as it stands (D76), so a root-level link to a workspace package (node_modules/@ws/pkg -> ../../packages/pkg) still resolves to the workspace's copy and not the build's, as it did through the whole-directory link; a package's mirror re-points such links (D72), the root's does not → no run has met it, and it behaves as the whole-directory link did before
+- 2026-11-28, at the step 52 boundary: 1 parked idea, classified.
+- **blocker**: park 39 · under acp, and on the host generally, the harness's own re-runs of a verifier's commands (src/verifier/reproduce.ts: the reproduction check and the seed re-run of D58 (pass-touches-build)) start unasked with no confinement, so builder-written code runs there with the state root in reach and the tail of what it prints goes to the next builder as a confirmed failure's output; step 52 held the seed check and the hidden tests only → the harness re-runs a verifier's commands unasked and unconfined, so builder-written code can print a hidden test from the state root into the next builder's prompt, which keyframes C12 (hidden-holdout) forbids
 
 ## Log
 
@@ -2151,3 +2154,72 @@ folder, so it rides the branch into the PR.)*
   **5.** One full check went red on a test this range did not touch
 
   `test/integration/contract_seat.test.ts` failed once and passed on the next two runs. It asserts that a refused read's text does not contain `42`, and the refusal names a random temporary path. Parked as P37.
+
+- 2026-11-27 — step 52 checkpointed · caa022fc8 — fix(acp): the tester's tests asked for and held under acp (1 drift, 11m)
+
+  **Summary**: Under `volley acp --verify always` each seed-check command now asks in the editor and each hidden test asks on a prompt naming its item id alone, and both run under the sandbox with the state root denied. A hidden test's copy of the build is made in `<state root>-hidden-runs/`, which the builder's, the verifier's, the check's and the seed check's sandbox denies beside the state root. Both listings you asked to read came back denied on this Mac: the guard test printed `ls: <state root>: Operation not permitted` on the seed and again as a hidden test, the second time from a working directory under `volley-hidden-runs/`. Off acp both start as before. Two readings need your ruling before the Zed run. First, a seed-check prompt shows the test's command, and that test may be picked as hidden afterwards, so the person sees a later-hidden test's command once (no seat does). Second, a rejected hidden test is recorded as not started, which counts as failed and sends the work back for another round. The Landlock side ran nowhere: this host is macOS, so only the Seatbelt path is shown. The two stray files under `scratch/stop20/` were untracked before this step began and aren't mine; landing the step would commit them unless you move or ignore them first.
+
+  1. A seed-check prompt shows a command that may later be hidden
+  2. A rejected hidden test fails its item and sends the work back
+  3. What the test shows, and the evidence read from one run
+  4. How the copies' root is held, and the startup refusal
+  5. Parked: the harness's re-runs of a verifier's commands are still unheld
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/integration/acp_t…` · exit 0 · 6.0s
+  decisions    4 of 4 honored
+  constraints  8 of 8 honored
+  plumb        seam 7 · reach 0 · out 2
+               - scratch/stop20/stderr.txt
+               - scratch/stop20/stdout.json
+  diff         +1121 -38 across 9 files
+               - README.md +22 -4
+               - scratch/stop20/stderr.txt +622 -0
+               - scratch/stop20/stdout.json +2 -0
+               - src/acp.ts +94 -16
+               - src/acp_tools.ts +15 -3
+               - src/hidden_tests.ts +42 -3
+               - src/phases.ts +88 -7
+               - and 2 more
+  spent        11 min · 1 turn · 60s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Rule the tester held and land the step, then do the Zed real run of range 9's review. The proof command is green, the check is green, and both denied listings are on the record above. Before you reply, decide the two readings in the Summary: I'd keep the seed-check prompt showing its command, and keep a rejected hidden test as a failed one for now, and I'd take the parked reproduction re-runs as a step of their own before trusting an acp verdict on an adversarial build.
+
+  **1.** A seed-check prompt shows a command that may later be hidden
+
+  D60 (acp-tester-held) has the seed check ask "by the check's rule", and the check's prompt shows its command, so each seed-check prompt is titled with the test's command and carries `{ command }`. The hidden share is chosen after the seed check, from the tests it accepted, so at the time of asking no test is hidden yet. The step's proof says no hidden test's command reaches a card. Read strictly, the seed-check prompt for a test that is then picked as hidden breaks that. Read with D62 (hidden-test-asks-by-id)'s reason (keyframes C12 (hidden-holdout) hides a test from seats, not from the person), it doesn't: the prompt goes to the person and nothing on it reaches a seat, which the test shows.
+
+  I built the first reading of D60 because a person can't usefully approve a command they can't see, and the seed check runs before any builder exists. The other choice is to ask by item id alone on the seed too, which is a small change in `held_seed_check` in `src/phases.ts`. This one is yours to rule.
+
+  **2.** A rejected hidden test fails its item and sends the work back
+
+  D62 says a rejected hidden test "counts as a test that couldn't run". The hidden run's record has one way to say that: `ended: 'not_started'`, which is tallied as not passed. So the item joins the failed hidden items, the next builder hears its id and text, and the run goes another round, where the same test asks again. A rejected seed-check command is different: it is rejected as `unrunnable`, its item goes untested, and the run carries on. If you'd rather a rejected hidden test be left out of the count (or stop the run), that needs a third outcome in `HiddenOutcome`, which lives in `src/types.ts`, outside this step's seam.
+
+  **3.** What the test shows, and the evidence read from one run
+
+  `test/integration/acp_turn.test.ts` gained a full acp turn with three items and `--hidden-share 1`, so both accepted tests run as hidden ones. Twelve prompts arrive in this order: the seed gate, three seed-check commands (the second rejected), the builder's edit and command, the check, two hidden tests, three verifier commands. From one run of it:
+
+  - seed check, C1, accepted as a guard: working directory `…/T/volley-seedcheck-qo1sJk/build`, then `ls: …/volley: Operation not permitted`
+  - seed check, S2, rejected in the editor: `unrunnable`, "its command could not start on the seed: it asked to run and was rejected"
+  - hidden test, C1, passed: working directory `…/volley-hidden-runs/volley-hidden-yKVtGL/build`, then `ls: …/volley: Operation not permitted`
+  - hidden prompts: title `hidden test for S1`, input `{"item":"S1"}`, Allow and Reject alone
+  - the builder's approved `ls <state root>-hidden-runs` was denied
+  - none of the eight model calls made after the tester (three by the builder, the review, four by the verifier) holds a hidden test's path, command or body
+
+  The older full-run test now expects one more prompt, the seed-check command, which is the change this step makes. A second new test puts a file where the copies' root would be made and reads the startup refusal.
+
+  **4.** How the copies' root is held, and the startup refusal
+
+  `hidden_copies_root` in `src/hidden_tests.ts` names the root: the state root's own name plus `-hidden-runs`, in the same parent. `check_confinement` takes a fourth argument, the paths denied beside the state root. `volley acp` builds two launchers at startup: one denying the state root alone, for a hidden test, and one denying both, for everything else. It then makes the root and tries it from both sides with `ls`: the first launcher must list it and the second must not. Either failing, or the root not being makeable, refuses with a config error (exit 5) that names the root. A session opened on a folder inside that root, or holding it, fails its prompt before any model call. One side effect: starting `volley acp --verify always` now leaves an empty `~/.local/state/volley-hidden-runs/` beside the default state root.
+
+  The gate carries the root to the run as `CheckGate.hidden_root`. That field being set is what turns the asking and the confinement on in `src/phases.ts`, so a run off acp, where nothing sets it, takes the old path untouched. `src/flow.ts`, `src/orchestrator.ts` and `src/build_copy.ts` needed no edit.
+
+  **5.** Parked: the harness's re-runs of a verifier's commands are still unheld
+
+  `src/verifier/reproduce.ts` re-runs each verifier command (the reproduction check, and the seed re-run of D58 (pass-touches-build)) with no prompt and no sandbox, on acp and off it. That is builder-written code with the state root in reach, and the tail of what it prints goes to the next builder as a confirmed failure's output. D60 names the tester's tests only, so I left it and parked it; the README's Limits line says so. A hidden test also still runs the builder's code with only the state root denied, so code written to copy the test's files out of its working directory could carry them to the next builder, as on the CLI; the README says that too.

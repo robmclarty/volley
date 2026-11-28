@@ -194,6 +194,8 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
 - **D76 (worktree-root-install-mirrored)**: under `--worktree` the worktree's root `node_modules` is a real directory of links into the workspace's install, less the scratch entries, as D73 (gate-command-in-the-copy) makes a copy's, so a sandboxed builder's tools write their temporary files inside the build root (step 62), *because* in all three storium runs the builder could not load `vitest.config.ts`, vitest writing `node_modules/.vite-temp` through the link into the workspace's install, outside its sandbox; Rob, 2026-11-26, at range 19's stop, the rest of P36
 - **D62 (hidden-test-asks-by-id)**: under `volley acp --verify always` each hidden test asks before it runs, on a card that names its item id and nothing of its command, path or files, a rejected one counts as a test that couldn't run, and nothing shown on a card reaches a seat, which step 52's test shows (step 52), *because* the prompt goes to the person in Zed, keyframes C12 (hidden-holdout) hides a test from seats and not from the person, and unasked it ran builder-written code on the host, which D11 (acp-asks) exists to stop; Rob, 2026-11-26, settling Q40 (hidden-test-ask); amends D60 (acp-tester-held)
 
+- **D77 (reruns-held)**: under `--verify always` every re-run the harness makes of a verifier's command, the reproduction check and the seed re-run of D58 (pass-touches-build) alike, starts under the gate check's confinement with the state root out of reach (D56 (check-holds-no-hidden)), and under `volley acp` with the hidden copies' root of D61 (hidden-copies-own-root) denied too; whether a re-run asks again under acp, for a command the person already allowed once, is ruled at step 63's pause; a run without the flag re-runs nothing and is as today (step 63), *because* the re-runs in `src/verifier/reproduce.ts` start unasked with no confinement, on acp and off it, they run builder-written code, and the tail of what a confirmed failure's command printed goes into the next builder's prompt, so a build that prints a file under the state root carries a hidden test to the builder, which keyframes C12 (hidden-holdout) forbids; Rob, 2026-11-28, at the harvest of P39
+
 ## Constraints
 
 - **C1 (keyframes-first)**: no step after 3 is built until step 1's diff is approved
@@ -373,7 +375,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/verifier/reproduce.ts`, `src/verifier/index.ts`, `src/verdict.ts`, `src/phases.ts`, `src/verifier/prompt.ts`, `README.md`, `test/integration/pass_on_seed.test.ts`
     - proof: `pnpm exec vitest run test/integration/pass_on_seed.test.ts` passes; the step opens at its pause with the mechanism shown on step50-live-3's evidence, then: a verifier `pass` whose command also passes on a copy of the seed is tallied as not verified and named so in the summary, `--json` and the evidence, a `pass` whose command fails on the seed counts as today, a C item's guard keeps D38 (constraint-guards)'s rule, the verifier's prompt says its command must exercise the build, and a run without `--verify always` is as today (C2 (baseline-holds)); the rule is D58 (pass-touches-build)
     - model: opus (what a verdict counts as evidence)
-52. [ ] fix(acp): the tester's tests asked for and held under acp
+52. [x] fix(acp): the tester's tests asked for and held under acp
     - seam: `src/tester/seed_check.ts`, `src/hidden_tests.ts`, `src/build_copy.ts`, `src/phases.ts`, `src/flow.ts`, `src/orchestrator.ts`, `src/acp.ts`, `src/acp_tools.ts`, `README.md`, `test/integration/acp_turn.test.ts`
     - proof: `pnpm exec vitest run test/integration/acp_turn.test.ts test/integration/red_first.test.ts test/integration/hidden_tests.test.ts` passes; under `volley acp --verify always` each seed-check command asks in the editor when the builder's `run_command` would ask before it, a rejected one counts as a test that can't run, each approved one and each hidden test runs with the state root out of reach (shown by a test that lists the state root and is denied), a hidden test runs in a copy outside the state root that a builder's approved command is denied, it asks on a card naming its item id alone, no hidden test's command, path or files reach a card or a seat, and a run off acp starts both as today (C2 (baseline-holds)); the rules are D60 (acp-tester-held), D61 (hidden-copies-own-root) and D62 (hidden-test-asks-by-id)
     - model: opus (the tester's confinement under acp)
@@ -418,10 +420,14 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/worktree.ts`, `src/build_copy.ts`, `src/workspace.ts`, `src/changes.ts`, `README.md`, `test/integration/worktree.test.ts`, `test/unit/worktree.test.ts`, `test/unit/build_copy.test.ts`, `test/unit/changes.test.ts`
     - proof: `pnpm exec vitest run test/integration/worktree.test.ts test/unit/worktree.test.ts test/unit/build_copy.test.ts test/unit/changes.test.ts` passes; under `--worktree` the worktree's root `node_modules` is a real directory with one link per entry of the workspace's install and none of `.vite`, `.vite-temp` or `.cache`, a write to `node_modules/.vite-temp` lands in the worktree and not in the workspace, the gate, the builder's shell and the seats still get the pnpm setting and the install's read path, a copy and the seed checkout are made from it as from a link, a restart makes it again, teardown removes nothing in the workspace, and volley's commits, the change report and the patch leave it out with an ignore rule and with none; the rule is D76 (worktree-root-install-mirrored)
     - model: opus (every reader of the root link changes with it)
+63. [ ] fix(verifier): the harness's re-runs of a verifier's commands held as the check is
+    - seam: `src/verifier/reproduce.ts`, `src/verifier/run.ts`, `src/phases.ts`, `src/acp_tools.ts`, `README.md`, `test/integration/reruns_held.test.ts`, `test/integration/acp_turn.test.ts`
+    - proof: `pnpm exec vitest run test/integration/reruns_held.test.ts test/integration/pass_on_seed.test.ts test/integration/verifier_seat.test.ts test/integration/acp_turn.test.ts` passes; the step opens with a live leak attempt, a verifier command whose build prints a file under the state root, then: under `--verify always` the reproduction check's re-run and the seed re-run of that command can't read the state root (shown by the denied listing in the evidence), under `volley acp` neither can read the hidden copies' root, nothing of the state root is in the next builder's prompt, a re-run the sandbox didn't touch is tallied as it is today, and a run without `--verify always` is as today (C2 (baseline-holds)); the rule is D77 (reruns-held), and whether a re-run asks again under acp is shown both ways at the pause
+    - model: opus (every harness re-run of builder-written code)
 
 ## Build order
 
-61, 62, 52, 53, 54, 55
+63, 53, 54, 55
 
 ## Build ranges
 
@@ -474,6 +480,9 @@ Re-cut on 2026-11-24 by D54 (build-and-use): ranges 3, 4, 5 and 11 held only par
 20. `/plumbbob:build 61-62`, **stop:** run the `--items` task on storium once more under `--worktree` and read that the builder ran `pnpm check` itself, with no temporary vitest config, and that the run still ends with C1 verified
    - model: opus
    - note: added 2026-11-26 at range 19's stop and the harvest of P33 to P36, the findings of the stop's own runs stop19-storium and stop19b-storium; it runs ahead of range 16, since every real run under `--worktree` meets them
+21. `/plumbbob:build 63`, **stop:** at step 63's pause, read the denied state-root listing from a reproduction re-run and a seed re-run, and rule on whether a re-run asks again under acp, before the Zed real run of range 9's review is trusted on a build that tries to leak
+   - model: opus
+   - note: added 2026-11-28 at the harvest of P39 by D77 (reruns-held); it runs ahead of range 17
 
 ## Open questions
 

@@ -1,0 +1,19 @@
+step 63, before the fix (2eb59a3, 2026-11-28): pnpm exec vitest run test/integration/reruns_held.test.ts -t 'under --verify always on this host'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  test/integration/reruns_held.test.ts > a verifier's commands re-run by the harness, under --verify always on this host > can't read the state root from the reproduction check or the seed re-run, and the evidence holds the denied listing
+AssertionError: expected '// HIDDEN-CANARY-63\nitem-1.test.mjs\n' to match /Operation not permitted/
+"// HIDDEN-CANARY-63
+item-1.test.mjs
+    246|         expect(run?.output).not.toContain(CANARY);
+ FAIL  test/integration/reruns_held.test.ts > a verifier's commands re-run by the harness, under --verify always on this host > puts nothing of the state root in the next builder's prompt, and holds the regression re-run the same way
+AssertionError: expected 'TASK\n----\nwrite count_words\n\nCONT…' to match /Operation not permitted/
+CONFIRMED FAILURES
+  command: sh leak.sh
+  saw: it exits 1
+  output:
+// HIDDEN-CANARY-63
+item-1.test.mjs
+    289|       expect(heard).toContain('CONFIRMED FAILURES');
+    292|       expect(heard).not.toContain(CANARY);
+      Tests  2 failed | 5 skipped (7)
