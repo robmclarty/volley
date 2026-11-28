@@ -1,4 +1,6 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -127,6 +129,41 @@ describe('the bash tool under a launcher', () => {
     } finally {
       rmSync(bin, { recursive: true, force: true });
       cleanup();
+    }
+  });
+});
+
+describe("the launcher's allowed entries", () => {
+  it('allows the siblings on the way to a denied path, and nothing under a directory that is not made yet', () => {
+    // A state root on a machine that has never had one: `~/.local/state` is
+    // missing, as on a fresh CI runner. Nothing below the gap can be listed.
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'volley-landlock-entries-')));
+    try {
+      mkdirSync(join(home, '.local', 'share'), { recursive: true });
+      writeFileSync(join(home, 'kept.txt'), 'kept\n');
+      const denied = join(home, '.local', 'state', 'volley');
+      const listed = spawnSync(
+        'python3',
+        [
+          '-I',
+          '-B',
+          '-c',
+          'import json, sys\nsys.path.insert(0, sys.argv[1])\nimport landlock_launch\n' +
+            'entries = landlock_launch.allowed_entries([sys.argv[2]])\n' +
+            'print(json.dumps([entry for entry in entries if entry.startswith(sys.argv[3])]))',
+          dirname(landlock_launcher()),
+          denied,
+          home,
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(listed.stderr).toBe('');
+      const entries = JSON.parse(listed.stdout) as string[];
+      expect(entries).toContain(join(home, 'kept.txt'));
+      expect(entries).toContain(join(home, '.local', 'share'));
+      expect(entries.filter((entry) => entry === join(home, '.local') || entry.startsWith(join(home, '.local', 'state')))).toEqual([]);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
     }
   });
 });

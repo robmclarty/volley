@@ -145,7 +145,7 @@ describe('volley matrix --arms: a sweep', () => {
       expect(document.combos.map((row) => `${row.arm}:${row.builder}`)).toEqual(['A1:vendor/b', 'A2:vendor/b2']);
 
       expect(readdirSync(root).toSorted()).toEqual(['matrix', 't1-a1-r01', 't1-a2-r01']);
-      const out = join(root, 'matrix', 'T1');
+      const out = join(root, 'matrix', 't1');
       expect(existsSync(join(out, 'matrix.shard-1-of-1.json'))).toBe(true);
       expect(existsSync(join(out, 'A1', 'run-01', 'summary.json'))).toBe(true);
       expect(existsSync(join(workspace, '.volley-matrix'))).toBe(false);

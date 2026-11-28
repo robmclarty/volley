@@ -196,7 +196,7 @@ describe('score_build', () => {
       const run = await score(
         'test "$(pwd -P)" = "$VOLLEY_BUILD_ROOT" && test "$(cat link)" = balanced && test -f .env.local && ' +
           'mkdir -p test .cache && echo dropped > test/dropped.test.txt && echo over > src/ledger.txt && ' +
-          'rm .env.local && echo "$(dirname "$VOLLEY_BUILD_ROOT")" > /dev/stderr && ' +
+          'rm .env.local && echo "$(dirname "$VOLLEY_BUILD_ROOT")" >&2 && ' +
           `node -e "console.log((require('node:fs').statSync('..').mode & 0o777).toString(8))" && ` +
           'ls -A .. && echo \'{"passed": 1, "total": 1}\'',
         at,

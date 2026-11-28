@@ -128,7 +128,8 @@ function carry_link(
   const within = relative(roots.from, target);
   const escapes = within === '..' || within.startsWith(`..${sep}`) || isAbsolute(within);
   if (!escapes && path_inside(roots.from, target)) {
-    symlinkSync(relative(dirname(dest), join(roots.to, within)), dest, statSync(source).isDirectory() ? 'dir' : 'file');
+    // A link to its own directory has an empty relative path, which Linux refuses.
+    symlinkSync(relative(dirname(dest), join(roots.to, within)) || '.', dest, statSync(source).isDirectory() ? 'dir' : 'file');
     return null;
   }
   if (roots.linked_modules !== null && path_inside(roots.linked_modules, target)) {

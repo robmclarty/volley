@@ -106,7 +106,13 @@ def allowed_entries(denied):
             keep.setdefault(parent, set()).add(name)
     entries = []
     for parent in sorted(keep):
-        for name in sorted(os.listdir(parent)):
+        try:
+            names = sorted(os.listdir(parent))
+        except FileNotFoundError:
+            # A denied path that isn't made yet, under a directory that isn't
+            # either: nothing here to allow, and no rule will reach it later.
+            continue
+        for name in names:
             entry = os.path.join(parent, name)
             if entry in blocked or any(entry == d or entry.startswith(d + "/") for d in denied):
                 continue

@@ -177,8 +177,18 @@ export function install_paths(root: string): string[] {
 const MIRROR_RECORD = 'volley-mirrors.json';
 
 /** One mirrored `node_modules`: where it was made, from the worktree's root,
- * and the directory's identity on disk, which a rename keeps. */
-type MirrorEntry = { path: string; dev: string; ino: string };
+ * and the directory's identity on disk, which a rename keeps. `born` is when
+ * the directory was made: Linux hands a removed directory's inode number to
+ * the next one made, so the number alone can't tell a mirror from a directory
+ * a build made in its place. A record from before `born` has none. */
+type MirrorEntry = { path: string; dev: string; ino: string; born?: string };
+type DirectoryIdentity = { dev: string; ino: string; born: string };
+
+/** Whether the directory with `identity` is the one `entry` recorded. */
+function same_directory(entry: MirrorEntry, identity: DirectoryIdentity): boolean {
+  if (entry.dev !== identity.dev || entry.ino !== identity.ino) return false;
+  return entry.born === undefined || entry.born === identity.born;
+}
 
 /** The git directory of the linked worktree at `root`, read from its `.git`
  * file, or null when `root` is not one: a plain repository, whose `.git` is a
@@ -196,10 +206,12 @@ function worktree_git_dir(root: string): string | null {
 
 /** The identity of the real directory at `path`, or null when there is none
  * there: nothing, a file, or a link. */
-function directory_identity(path: string): { dev: string; ino: string } | null {
+function directory_identity(path: string): DirectoryIdentity | null {
   try {
     const entry = lstatSync(path, { bigint: true });
-    return entry.isDirectory() ? { dev: String(entry.dev), ino: String(entry.ino) } : null;
+    return entry.isDirectory()
+      ? { dev: String(entry.dev), ino: String(entry.ino), born: String(entry.birthtimeNs) }
+      : null;
   } catch {
     return null;
   }
@@ -233,9 +245,7 @@ export function record_mirrors(root: string, paths: readonly string[]): boolean 
 export function is_recorded_mirror(root: string, path: string): boolean {
   const identity = directory_identity(join(root, path));
   if (identity === null) return false;
-  return recorded_mirrors(root).some(
-    (entry) => entry.path === path && entry.dev === identity.dev && entry.ino === identity.ino,
-  );
+  return recorded_mirrors(root).some((entry) => entry.path === path && same_directory(entry, identity));
 }
 
 /** The record `record_mirrors` wrote for the worktree at `root`; empty when
@@ -252,7 +262,8 @@ function recorded_mirrors(root: string): MirrorEntry[] {
         entry !== null &&
         typeof (entry as MirrorEntry).path === 'string' &&
         typeof (entry as MirrorEntry).dev === 'string' &&
-        typeof (entry as MirrorEntry).ino === 'string',
+        typeof (entry as MirrorEntry).ino === 'string' &&
+        ['string', 'undefined'].includes(typeof (entry as MirrorEntry).born),
     );
   } catch {
     return [];
@@ -273,7 +284,7 @@ function mirrored_paths(root: string): string[] {
   if (recorded.length === 0) return [];
   const same = (path: string, entry: MirrorEntry): boolean => {
     const identity = directory_identity(join(root, path));
-    return identity !== null && identity.dev === entry.dev && identity.ino === entry.ino;
+    return identity !== null && same_directory(entry, identity);
   };
   const found: string[] = [];
   const moved: MirrorEntry[] = [];
