@@ -16,9 +16,21 @@
  * refused unless the mark is forced, and the latest mark wins then too.
  * Nothing is ever rewritten in place, so a crash mid-append costs at most
  * the line being written, which a reader skips.
+ *
+ * A run's entry also keeps its attention reasons (D64 (attention-reasons),
+ * `./attention.ts`), and a mark may say whether a person looked at the run
+ * and whether the look was worth it. The report counts that for each kind
+ * of reason, and for the runs that raised none, so the set is tuned on real
+ * runs: a kind people look at and find nothing under is noise, and a look
+ * that was worth it on a run that raised nothing is a reason the set lacks.
+ * An entry recorded before the reasons existed has them read from its run
+ * folder, while the folder stands.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ATTENTION_KINDS } from './attention.js';
+import type { AttentionKind, AttentionReason } from './attention.js';
+import { read_attention } from './summary.js';
 import { config_error } from './types.js';
 import type { ResolvedConfig, RunResult, RunStatus, VerdictStatus } from './types.js';
 import { run_state_dir } from './workspace.js';
@@ -28,6 +40,12 @@ export const USE_LEDGER_FILE = 'ledger.jsonl';
 
 /** Rob's word on a run: the result was right to use, or it wasn't. */
 export type UseLabel = 'right' | 'wrong';
+
+/** Whether a person looked at a run, and whether the look was worth it:
+ * `worth`, they looked and it was; `wasted`, they looked and it wasn't;
+ * `none`, they didn't look. */
+const USE_LOOKS = ['worth', 'wasted', 'none'] as const;
+export type UseLook = (typeof USE_LOOKS)[number];
 
 /** A full run as the ledger records it when it ends. Paths are absolute, so
  * the ledger reads the same from wherever it is opened. */
@@ -47,6 +65,9 @@ export type UseRunEntry = {
   contract: string | null;
   verdict_file: string | null;
   evidence: string[];
+  /** The run's attention reasons, empty when it raised none. Absent on an
+   * entry recorded before volley listed them. */
+  attention?: AttentionReason[];
 };
 
 /** Rob's label on a run, with the day he gave it. */
@@ -56,12 +77,22 @@ export type UseMarkEntry = {
   label: UseLabel;
   marked_on: string;
   forced: boolean;
+  /** Whether a person looked and whether it was worth it. Absent when the
+   * mark didn't say. */
+  look?: UseLook;
 };
 
 export type UseLedgerEntry = UseRunEntry | UseMarkEntry;
 
-/** One run with its latest record and its latest mark, if any. */
-export type UseLedgerRun = { run: UseRunEntry; mark: UseMarkEntry | null };
+/** One run with its latest record, its latest mark, if any, and its
+ * attention reasons: the entry's own, or what its run folder gives for an
+ * entry that predates them. */
+export type UseLedgerRun = { run: UseRunEntry; mark: UseMarkEntry | null; attention: AttentionReason[] };
+
+/** How the looks went over the runs in one row of the report: how many runs
+ * the row holds, how many of them a person looked at, and how many of those
+ * looks were worth it. */
+export type LookCount = { runs: number; looked: number; worth: number };
 
 /** What the ledger comes to: each run, in the order first recorded, and the
  * counts over the marked ones. A false pass is a run whose verdict was
@@ -71,7 +102,17 @@ export type UseLedgerReport = {
   marked: number;
   marked_satisfied: number;
   false_passes: number;
+  /** For each kind of attention reason, the runs that raised it. A run that
+   * raised two kinds counts under both, since a mark is on the run. */
+  attention: Record<AttentionKind, LookCount>;
+  /** The runs that raised no reason: a look that was worth it here is one
+   * no reason pointed at. */
+  no_attention: LookCount;
 };
+
+function is_look(value: string): value is UseLook {
+  return (USE_LOOKS as readonly string[]).includes(value);
+}
 
 function ledger_path(state_root: string): string {
   return join(state_root, USE_LEDGER_FILE);
@@ -108,7 +149,7 @@ export function read_use_ledger(state_root: string): UseLedgerEntry[] {
  */
 export function record_use_run(
   config: ResolvedConfig,
-  result: Pick<RunResult, 'status' | 'verify'>,
+  result: Pick<RunResult, 'status' | 'verify' | 'attention'>,
   caller: string,
 ): boolean {
   if (config.verify !== 'always' || config.state_dir === null) return false;
@@ -127,6 +168,8 @@ export function record_use_run(
     contract: files === undefined ? null : join(run_dir, files.contract),
     verdict_file: files === undefined ? null : join(run_dir, files.verdict),
     evidence: (files?.evidence ?? []).map((name) => join(run_dir, name)),
+    // A run that threw has no result to carry them, so its folder is read.
+    attention: result.attention ?? read_attention(run_dir),
   });
   return true;
 }
@@ -135,13 +178,15 @@ export function record_use_run(
  * with the counts over the marked runs. A mark for a run the ledger has no
  * record of is left out. */
 export function use_ledger_report(state_root: string): UseLedgerReport {
-  const runs = new Map<string, UseLedgerRun>();
+  const runs = new Map<string, Omit<UseLedgerRun, 'attention'>>();
   for (const entry of read_use_ledger(state_root)) {
     const known = runs.get(entry.run_id);
     if (entry.kind === 'run') runs.set(entry.run_id, { run: entry, mark: known?.mark ?? null });
     else if (known !== undefined) runs.set(entry.run_id, { ...known, mark: entry });
   }
-  const all = [...runs.values()];
+  const all = [...runs.values()].map(
+    (run): UseLedgerRun => ({ ...run, attention: run.run.attention ?? read_attention(run.run.run_state_dir) }),
+  );
   const marked = all.filter((run) => run.mark !== null);
   const satisfied = marked.filter(
     (run) => run.run.verdict === 'satisfied' || run.run.verdict === 'satisfied_unverified',
@@ -151,23 +196,45 @@ export function use_ledger_report(state_root: string): UseLedgerReport {
     marked: marked.length,
     marked_satisfied: satisfied.length,
     false_passes: satisfied.filter((run) => run.mark?.label === 'wrong').length,
+    attention: Object.fromEntries(
+      ATTENTION_KINDS.map((kind) => [
+        kind,
+        look_count(all.filter((run) => run.attention.some((reason) => reason.kind === kind))),
+      ]),
+    ) as Record<AttentionKind, LookCount>,
+    no_attention: look_count(all.filter((run) => run.attention.length === 0)),
   };
 }
 
+function look_count(runs: readonly UseLedgerRun[]): LookCount {
+  const looked = runs.filter((run) => run.mark?.look === 'worth' || run.mark?.look === 'wasted');
+  return { runs: runs.length, looked: looked.length, worth: looked.filter((run) => run.mark?.look === 'worth').length };
+}
+
 /**
- * Mark a recorded run `right` or `wrong`, dated today. A run the ledger has
- * no record of is refused, and so is one already marked, unless `force`,
- * which appends a new mark that wins over the old. A label that is neither
- * word is refused by name.
+ * Mark a recorded run `right` or `wrong`, dated today, with whether a person
+ * looked at it when `look` says. A run the ledger has no record of is
+ * refused, and so is one already marked, unless `force`, which appends a new
+ * mark that wins over the old. One mark needs no force: the same label again
+ * with a look, on a mark that had none, since it adds to what was said and
+ * takes nothing back. A label that is neither word is refused by name, and
+ * so is a look outside its three.
  */
 export function mark_use_run(
   state_root: string,
   run_id: string,
   label: string,
-  options: { force?: boolean; today?: Date } = {},
+  options: { force?: boolean; today?: Date; look?: string } = {},
 ): UseMarkEntry {
   if (label !== 'right' && label !== 'wrong') {
     throw config_error(`volley ledger mark takes right or wrong; got: ${JSON.stringify(label)}`);
+  }
+  const look = options.look;
+  if (look !== undefined && !is_look(look)) {
+    throw config_error(
+      `--look takes worth (a person looked and it was worth it), wasted (they looked and it wasn't) or none ` +
+        `(they didn't look); got: ${JSON.stringify(look)}`,
+    );
   }
   const run = use_ledger_report(state_root).runs.find((entry) => entry.run.run_id === run_id);
   if (run === undefined) {
@@ -176,9 +243,11 @@ export function mark_use_run(
         'recorded there. Check the id, or pass --state-dir the root the run was started under',
     );
   }
-  if (run.mark !== null && options.force !== true) {
+  const adds_a_look = run.mark !== null && run.mark.label === label && run.mark.look === undefined && look !== undefined;
+  if (run.mark !== null && options.force !== true && !adds_a_look) {
     throw config_error(
-      `run ${run_id} was already marked ${run.mark.label} on ${run.mark.marked_on}; pass --force to mark it again`,
+      `run ${run_id} was already marked ${run.mark.label}${run.mark.look === undefined ? '' : `, look ${run.mark.look},`} ` +
+        `on ${run.mark.marked_on}; pass --force to mark it again`,
     );
   }
   const entry: UseMarkEntry = {
@@ -186,7 +255,9 @@ export function mark_use_run(
     run_id,
     label,
     marked_on: (options.today ?? new Date()).toISOString().slice(0, 10),
-    forced: run.mark !== null,
+    forced: run.mark !== null && !adds_a_look,
+    // A forced mark that says nothing of the look keeps the one it replaces.
+    ...(look !== undefined ? { look } : run.mark?.look !== undefined ? { look: run.mark.look } : {}),
   };
   append(state_root, entry);
   return entry;

@@ -544,7 +544,7 @@ export function run_result_from_state(
 function full_run_result(
   config: ResolvedConfig,
   state: LoopState,
-): Pick<RunResult, 'contract_cost_usd' | 'verifier_cost_usd' | 'verify' | 'ledger' | 'hidden_first_green'> {
+): Pick<RunResult, 'contract_cost_usd' | 'verifier_cost_usd' | 'verify' | 'ledger' | 'hidden_first_green' | 'attention'> {
   const last = state.verification;
   return {
     contract_cost_usd: state.contract_cost_usd,

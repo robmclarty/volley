@@ -475,7 +475,13 @@ describe('a full run in summary.json', () => {
       archive_ledger(join(workspace, '.volley'), ledger);
 
       const extras = full_run_extras(config);
-      expect(extras).toEqual({ ledger, hidden_first_green: { iteration: 1, passed: 1, total: 2 } });
+      // The ledger's one lead is also the run's one reason to look (D64
+      // (attention-reasons)).
+      expect(extras).toEqual({
+        ledger,
+        hidden_first_green: { iteration: 1, passed: 1, total: 2 },
+        attention: [expect.objectContaining({ kind: 'review_lead', evidence: { file: ledger[0]?.file, line: ledger[0]?.line } })],
+      });
 
       write_run_summary(config, run_result({ status: 'satisfied', final_verdict: null, ...extras }));
       const written = JSON.parse(readFileSync(join(workspace, '.volley', 'summary.json'), 'utf8')) as RunResult;

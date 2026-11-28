@@ -9,6 +9,7 @@ import type { EffortLevel, FinishReason, Throughput, UsageTotals } from 'fascicl
 import type { LeadOutcome, LedgerEntry, OpenLead } from './ledger.js';
 import type { DroppedLead } from './review/schema.js';
 import type { ArchivedFiles, CheckedReport, VerdictRecord } from './verdict.js';
+import type { AttentionReason } from './attention.js';
 import type { StandingTests } from './standing_tests.js';
 import type { RecordedCommand, RegressionRun } from './verifier/index.js';
 
@@ -1013,6 +1014,12 @@ export type RunResult = {
    * a confirmed failure, reported and never a reason the run went back.
    * Absent on every other run. Additive. */
   ledger?: LedgerEntry[];
+  /** The full run's reasons a person might want to look, from a small fixed
+   * set, each with its kind and where to look (D64 (attention-reasons)):
+   * empty when the run raised none. No reason moves `status` or the exit
+   * code, and volley sets no threshold: the caller chooses whether to stop
+   * for one. Absent on every other run. Additive. */
+  attention?: AttentionReason[];
   /** The full run's hidden tests at its first green gate, or null when none
    * ran: no gate went green, or too few tests to hide one (D46
    * (first-green-hidden)). Absent on every other run. Additive. */

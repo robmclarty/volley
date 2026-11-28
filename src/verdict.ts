@@ -24,7 +24,9 @@
  * gate re-run with the seed's form of it (D63 (standing-tests-in-seed-form),
  * `./standing_tests.ts`). The tally keeps what that showed and names a red
  * one among the reasons, after the status is settled: it is a report, and
- * moves no status (D64 (attention-reasons)).
+ * moves no status (D64 (attention-reasons)). The tally also keeps every
+ * amendment made to the contract during the run, so the run's attention
+ * reasons (`./attention.ts`) can be read from the archive alone.
  *
  * Each confirmed failure is kept on a record across rounds with the part that
  * raised it and whether it was gone at the end (D47 (failure-source)), so a
@@ -39,11 +41,13 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { print_items } from './contract/index.js';
 import { seed_red_subjects, seed_unchanged_line } from './seed_gate.js';
+import { STANDING_EVIDENCE_PATH } from './attention.js';
 import { standing_reason } from './standing_tests.js';
 import type { StandingTests } from './standing_tests.js';
 import type { reproduce_report } from './verifier/index.js';
 import type {
   Contract,
+  ContractAmendment,
   ContractItem,
   FailureRecord,
   FailureSource,
@@ -111,6 +115,10 @@ export type VerdictRecord = {
   /** The seed-form re-run of the gate (D63 (standing-tests-in-seed-form)):
    * absent when the build changed no gate file the seed had. */
   standing_tests?: StandingTests;
+  /** Every amendment made to the contract's items during the run, oldest
+   * first: absent when none was. It moves no status, and the run's
+   * attention reasons name each one (D64 (attention-reasons)). */
+  amendments?: ContractAmendment[];
   /** Why the status is what it is, one line a reason. */
   reasons: string[];
   failures: FailureRecord[];
@@ -247,6 +255,7 @@ export function tally_verdict(input: TallyInput): VerdictRecord {
     passes_on_seed,
     guards,
     ...(standing !== null ? { standing_tests: standing } : {}),
+    ...(contract.amendments.length > 0 ? { amendments: contract.amendments.map((amendment) => ({ ...amendment })) } : {}),
     reasons,
     failures,
   };
@@ -386,7 +395,7 @@ function json(value: unknown): string {
 }
 
 /** Where the seed-form re-run's evidence goes, from the run folder. */
-const STANDING_EVIDENCE = join('evidence', 'standing-tests.json');
+const STANDING_EVIDENCE = STANDING_EVIDENCE_PATH;
 
 /** The file names the archive writes under the run folder, as paths from it. */
 export type ArchivedFiles = { contract: string; verdict: string; evidence: string[] };

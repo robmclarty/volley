@@ -21,6 +21,7 @@ import {
   load_config_file,
   resolve_config,
 } from './config.js';
+import { ATTENTION_KINDS, format_attention } from './attention.js';
 import { resolve_baseline } from './changes.js';
 import { uses_claude_cli } from './claude_cli_permissions.js';
 import { exit_code_for_error, exit_code_for_status, EXIT_SUCCESS } from './exit_codes.js';
@@ -38,6 +39,7 @@ import { parse_caller_items, parse_items } from './contract/index.js';
 import { make_contract } from './contract/schema.js';
 import { run_critique, run_verify, run_volley } from './orchestrator.js';
 import { mark_use_run, use_ledger_report } from './use_ledger.js';
+import type { LookCount } from './use_ledger.js';
 import { preflight } from './preflight.js';
 import {
   hidden_host_role,
@@ -596,41 +598,66 @@ function report_error(err: unknown): number {
   return exit_code_for_error(err);
 }
 
-/** `volley ledger`: with no words, every recorded full run with its verdict
- * and Rob's mark, then the false-pass count over the marked ones; with
- * `mark <run-id> right|wrong`, his label, dated today. People read it on
- * stderr, and `--json` puts it on stdout alone (keyframes C5
- * (machine-stdout)). */
-function ledger_command(root: string, words: readonly string[], flags: { force: boolean; json: boolean }): number {
+/** `volley ledger`: with no words, every recorded full run with its verdict,
+ * Rob's mark and its attention reasons, then the false-pass count over the
+ * marked ones and, for each kind of reason, how often a look was worth it;
+ * with `mark <run-id> right|wrong`, his label, dated today, and under
+ * `--look` whether he looked and whether it was worth it (D64
+ * (attention-reasons)). People read it on stderr, and `--json` puts it on
+ * stdout alone (keyframes C5 (machine-stdout)). */
+function ledger_command(
+  root: string,
+  words: readonly string[],
+  flags: { force: boolean; json: boolean; look?: string },
+): number {
   const [action, run_id, label, ...rest] = words;
   if (action === 'mark') {
     if (run_id === undefined || label === undefined || rest.length > 0) {
-      throw config_error('volley ledger mark takes a run id and a label: volley ledger mark <run-id> right|wrong');
+      throw config_error(
+        'volley ledger mark takes a run id and a label: volley ledger mark <run-id> right|wrong [--look worth|wasted|none]',
+      );
     }
-    const mark = mark_use_run(root, run_id, label, { force: flags.force });
+    const mark = mark_use_run(root, run_id, label, {
+      force: flags.force,
+      ...(flags.look !== undefined ? { look: flags.look } : {}),
+    });
     if (flags.json) process.stdout.write(`${JSON.stringify(mark, null, 2)}\n`);
-    else process.stderr.write(`ledger: marked ${run_id} ${mark.label} on ${mark.marked_on}\n`);
+    else {
+      process.stderr.write(
+        `ledger: marked ${run_id} ${mark.label}${mark.look === undefined ? '' : `, look ${mark.look},`} on ${mark.marked_on}\n`,
+      );
+    }
     return EXIT_SUCCESS;
   }
   if (action !== undefined) {
     throw config_error(`volley ledger takes no words, or mark <run-id> right|wrong; got: ${words.join(' ')}`);
   }
   if (flags.force) throw config_error('--force applies only to volley ledger mark');
+  if (flags.look !== undefined) throw config_error('--look applies only to volley ledger mark');
   const report = use_ledger_report(root);
   if (flags.json) {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     return EXIT_SUCCESS;
   }
-  for (const { run, mark } of report.runs) {
+  for (const { run, mark, attention } of report.runs) {
     process.stderr.write(
       `${run.run_id}  ${run.recorded_at.slice(0, 10)}  ${run.caller}  ${run.status}  ` +
-        `${run.verdict ?? 'no verdict'}  ${mark === null ? 'unmarked' : `${mark.label} (${mark.marked_on})`}\n`,
+        `${run.verdict ?? 'no verdict'}  ${mark === null ? 'unmarked' : `${mark.label} (${mark.marked_on})`}` +
+        `${mark?.look === undefined ? '' : `  look ${mark.look}`}\n`,
     );
+    // Each reason under its run, so the look is marked against what was raised.
+    attention.forEach((reason) => process.stderr.write(`  attention: ${format_attention(reason)}\n`));
   }
   process.stderr.write(
     `ledger: ${String(report.runs.length)} run(s), ${String(report.marked)} marked; false passes: ` +
       `${String(report.false_passes)} of ${String(report.marked_satisfied)} marked run(s) volley called satisfied\n`,
   );
+  // For each kind, how often a look was worth it, by which the set is tuned
+  // (D64 (attention-reasons)); then the runs that raised nothing.
+  const look_line = (name: string, count: LookCount): string =>
+    `attention: ${name}: ${String(count.runs)} run(s), ${String(count.looked)} looked at, ${String(count.worth)} worth it\n`;
+  for (const kind of ATTENTION_KINDS) process.stderr.write(look_line(kind, report.attention[kind]));
+  process.stderr.write(look_line('no reason raised', report.no_attention));
   return EXIT_SUCCESS;
 }
 
@@ -874,13 +901,18 @@ async function main(argv: string[]): Promise<number> {
   });
 
   cli
-    .command('ledger [...words]', 'The real-use ledger of full runs: list them and the false-pass count, or `ledger mark <run-id> right|wrong`')
+    .command('ledger [...words]', 'The real-use ledger of full runs: list them and the false-pass count, or `ledger mark <run-id> right|wrong [--look worth|wasted|none]`')
     .option('--state-dir <path>', 'State root the runs were started under (default: $XDG_STATE_HOME/volley, else ~/.local/state/volley)')
     .option('--force', 'With mark, mark a run already marked, the new mark winning')
+    .option('--look <look>', 'With mark, whether a person looked at the run: worth (looked, and it was worth it) | wasted (looked, and it was not) | none (did not look)')
     .option('--json', 'Machine mode: the ledger, or the mark, as JSON on stdout')
-    .action((words: string[], flags: CliFlags & { force?: boolean }) => {
+    .action((words: string[], flags: CliFlags & { force?: boolean; look?: string }) => {
       const root = flags.stateDir === undefined ? default_state_root(process.env) : resolve(flags.stateDir);
-      exit_code = ledger_command(root, words, { force: flags.force === true, json: flags.json === true });
+      exit_code = ledger_command(root, words, {
+        force: flags.force === true,
+        json: flags.json === true,
+        ...(flags.look !== undefined ? { look: String(flags.look) } : {}),
+      });
     });
 
   const verify_command = cli

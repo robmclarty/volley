@@ -5,6 +5,7 @@
  * jsonl is the durable record.
  */
 import type { StreamChunk } from 'fascicle';
+import { format_attention } from '../attention.js';
 import type { ClimbReason, LadderRung, RunResult } from '../types.js';
 import {
   GLYPH_COST,
@@ -265,6 +266,18 @@ export function create_renderer(options: RendererOptions): Renderer {
       (result.ledger ?? []).forEach((entry) =>
         line(`ledger: ${one_line(entry.slug, 80)} at ${one_line(entry.file, 120)}:${String(entry.line)}, ${one_line(entry.text, 120)}`),
       );
+      // The reasons a person might look, after everything they are read
+      // from. A full run always says, so none raised reads as none, and no
+      // reason moved the status above (D64 (attention-reasons)).
+      const attention = result.attention;
+      if (attention !== undefined) {
+        line(
+          attention.length === 0
+            ? 'attention: none'
+            : `attention: ${String(attention.length)} reason(s) a person might look; the status stands as it is`,
+        );
+        attention.forEach((reason) => line(`  ${one_line(format_attention(reason), 240)}`));
+      }
       if (result.mode === 'verify' && verify !== undefined) {
         line(
           paint(

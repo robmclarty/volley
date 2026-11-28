@@ -433,6 +433,26 @@ opt-in: `--verify never`, the default, is the run described above, and
   as a guard for a constraint where it was green there too, and left not
   verified for a scenario. A `pass` or a `fail` the verifier claims is re-run
   as ever.
+- **Reasons to look.** The summary, `--json` (`attention`) and stderr list
+  each reason a person might want to look at the run, from a fixed set of
+  five kinds, each with where to look:
+
+  | kind | what the harness saw | where it points |
+  | --- | --- | --- |
+  | `standing_test` | the gate is red with the seed's form of a gate file the build changed put back | `evidence/standing-tests.json` in the run's state directory |
+  | `review_lead` | a review lead the verifier did not turn into a confirmed failure | the lead's file and line |
+  | `cannot_verify` | an item at `cannot_verify`, or one the verifier gave no result for | the item's id |
+  | `contract_changed` | an item amended during the run | the item's id |
+  | `dependency_manifest` | the build changed a dependency manifest or its lockfile (`package.json`, `pnpm-lock.yaml`, `Cargo.toml`, `requirements.txt` and the like, known by file name) | the file's path |
+
+  A run that raised none carries an empty list and prints `attention: none`.
+  volley sets no threshold: a reason never stops a run and never changes its
+  status or its exit code, so whether to stop for one is the caller's rule,
+  per task. Two limits today. Nothing in a run amends its contract yet, so
+  `contract_changed` is wired and tested but can't fire. And a manifest is
+  known by its name alone: an edit to a `package.json` script reads the same
+  as a new dependency. A resumed run measures its changed files from where
+  it resumed.
 - **The seats.** `--verify-provider`, `--verify-url` and `--verify-model`
   set the contract, tester and verifier seats, each defaulting to the
   critic's value; `--contract-model`, `--tester-model`, `--verifier-model`
@@ -1082,20 +1102,35 @@ run's would be ([Local builder](#local-builder)).
 Every full run appends one line to `ledger.jsonl` under the state root when it
 ends, however it ends: its run id, who called it (`cli`, or `api` for an
 embedder), its status, its verdict, and the paths of its contract, its
-`verdict.json` and its evidence files. A resumed run appends another line,
-and the latest wins. Runs without `--verify always` aren't recorded.
+`verdict.json` and its evidence files, and its reasons to look (`attention`).
+A resumed run appends another line, and the latest wins. Runs without
+`--verify always` aren't recorded.
 
 ```sh
 volley ledger mark <run-id> right    # or wrong, once you have used the result
-volley ledger                        # every run, its verdict and its mark
+volley ledger mark <run-id> right --look worth   # and whether you looked
+volley ledger                        # every run, its verdict, its mark and its reasons
 ```
 
 - `volley ledger mark` records your label with today's date. A run already
   marked is refused (exit 5) unless you pass `--force`, which appends a new
   mark that wins over the old one.
-- `volley ledger` ends on the false-pass count: of the marked runs volley
-  called `satisfied` or `satisfied_unverified`, how many you marked wrong.
-  That number is the one the full run is judged by.
+- `--look` says whether you looked at the run yourself and whether that was
+  worth it: `worth` (you looked, and it was), `wasted` (you looked, and it
+  wasn't) or `none` (you didn't look). The same label again with `--look`, on
+  a mark that had none, adds the look without `--force`; any other second
+  mark needs it. A forced mark without `--look` keeps the look it replaces.
+- `volley ledger` prints each run with its reasons to look beneath it, then
+  the false-pass count: of the marked runs volley called `satisfied` or
+  `satisfied_unverified`, how many you marked wrong. That number is the one
+  the full run is judged by.
+- It ends on one line for each kind of reason: how many runs raised it, how
+  many of those you looked at, and how many of those looks were worth it. A
+  kind you look at and find nothing under is noise. The last line counts the
+  runs that raised no reason, where a look that was worth it is one no reason
+  pointed at. The look is on the run, so a run that raised two kinds counts
+  under both. A run recorded before volley listed reasons has them read from
+  its run folder, while the folder stands.
 - People read both on stderr; `--json` puts the ledger, or the mark, on stdout
   alone. `--state-dir` names a root other than the default.
 
@@ -1869,7 +1904,11 @@ On stdout, one `RunOutput`:
   (`iterations_exhausted`) and `needs_person` (`not_passed`). The `summary` is
   the verdict: a line with the status, the rounds and how many items pass, then
   one line per item with the command that showed it and what it showed, then
-  what kept the run from `satisfied`. `data`'s `verify` carries the verdict,
+  what kept the run from `satisfied`, then the reasons a person might look,
+  one a line under `attention:`, when the run raised any. `data`'s
+  `attention` carries them whole, each with its kind and where to look, and
+  is empty when there were none; none changes `status` or `fail_reason`, so
+  whether a stage stops for one is runciter's rule. `data`'s `verify` carries the verdict,
   each item's result, the refuted commands, and the paths of the contract,
   verdict and evidence under `<run_dir>/volley/<run_id>/`. Of the hidden tests
   it carries only counts and the failed items' ids.

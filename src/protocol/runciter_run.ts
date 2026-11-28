@@ -28,6 +28,7 @@ import {
   exit_code_for_error,
   exit_code_for_status,
 } from '../exit_codes.js';
+import { format_attention } from '../attention.js';
 import { items_from_lines } from '../contract/index.js';
 import { format_item } from '../render/index.js';
 import type { RunSummary } from '../summary.js';
@@ -369,15 +370,21 @@ function plural(n: number, noun: string): string {
 /** A full run's verdict as a `RunOutput`'s summary opens on it: the status,
  * the rounds, and how many items held, then one line per item with the
  * command that showed it and what it showed, as stderr ends on them, then
- * what kept the tally from `satisfied`. No critic runs beside a verdict, so
- * its feedback has no place here. */
+ * what kept the tally from `satisfied`, then the run's attention reasons
+ * when it raised any, one a line. No critic runs beside a verdict, so its
+ * feedback has no place here. */
 function verdict_text(summary: RunSummary, verdict: VerifySummary): string {
   const status_line =
     `volley: ${summary.status} after ${plural(summary.iterations_completed, 'round')}, ` +
     `${String(verdict.counts.pass)} of ${plural(verdict.items.length, 'item')} pass.`;
   const items = verdict.items.map(format_item);
   const reasons = verdict.reasons.map((reason) => `- ${reason}`);
-  return [status_line, items.join('\n'), reasons.join('\n')].filter((part) => part !== '').join('\n\n');
+  // The reasons a person might look, which moved nothing above them: runciter
+  // owns the rule for whether a stage stops on one (D64 (attention-reasons)).
+  const raised = summary.attention ?? [];
+  const attention =
+    raised.length === 0 ? '' : ['attention:', ...raised.map((reason) => `- ${format_attention(reason)}`)].join('\n');
+  return [status_line, items.join('\n'), reasons.join('\n'), attention].filter((part) => part !== '').join('\n\n');
 }
 
 /** What else goes into a `RunOutput` beside the summary: the critic's last
@@ -402,7 +409,9 @@ export type OutputExtras = {
  * (status-exit-codes)), and its summary is the verdict, item by item. Its
  * `data` is the same run summary, whose `verify` carries the verdict, each
  * item's command and what it showed, the refuted commands, and the paths of
- * the contract, verdict and evidence under `<run_dir>/volley/<run_id>/`; of
+ * the contract, verdict and evidence under `<run_dir>/volley/<run_id>/`, and
+ * whose `attention` lists the reasons a person might look, which change
+ * neither `status` nor `fail_reason`; of
  * the hidden tests it carries only counts and the failed items' ids, as
  * every other reader of the summary gets (keyframes C12 (hidden-holdout)).
  */

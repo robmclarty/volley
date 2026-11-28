@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 53 — feat(verdict): a standing test the builder changed, re-run in its seed form
+**Current step:** 54 — feat(verdict): attention reasons in the verdict, the threshold left to the caller
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -61,7 +61,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 50. feat(sandbox): D55's fallback, the hidden tests held on the host and run in a second container
 - ☑ 51. feat(verifier): a pass counts only when its command fails on the seed
 - ☑ 52. fix(acp): the tester's tests asked for and held under acp
-- ☐ 53. feat(verdict): a standing test the builder changed, re-run in its seed form
+- ☑ 53. feat(verdict): a standing test the builder changed, re-run in its seed form
 - ☐ 54. feat(verdict): attention reasons in the verdict, the threshold left to the caller
 - ☐ 55. feat(ledger): a lesson kept with a marked run, printed as a proposed item
 - ☑ 56. feat(loop): the gate checked on the seed before any seat is called
@@ -118,6 +118,10 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] step 62: test/integration/contract_seat.test.ts ('gets read-only tools on a checkout of the baseline') is flaky: it asserts the escape read's refusal does not contain '42', and the refusal names the random temp path, which can hold '42'; it failed one full check and passed the next; assert on the file's own text instead
 - [x] step 62: the worktree's root mirror links each entry of the workspace's install as it stands (D76), so a root-level link to a workspace package (node_modules/@ws/pkg -> ../../packages/pkg) still resolves to the workspace's copy and not the build's, as it did through the whole-directory link; a package's mirror re-points such links (D72), the root's does not
 - [x] under acp, and on the host generally, the harness's own re-runs of a verifier's commands (src/verifier/reproduce.ts: the reproduction check and the seed re-run of D58 (pass-touches-build)) start unasked with no confinement, so builder-written code runs there with the state root in reach and the tail of what it prints goes to the next builder as a confirmed failure's output; step 52 held the seed check and the hidden tests only
+- [ ] contract_changed can't fire in a live run: nothing in the loop calls amend_item, so D64's fourth kind is wired and tested from the tally and archive only (step 54)
+- [ ] volley acp's turn summary doesn't list the attention reasons; step 54's proof named the summary, --json, the RunOutput and stderr only
+- [ ] the ledger's --look is on the run, so a run that raised two kinds counts a worth-it look under both; a per-kind look (--look worth=review_lead) would make the per-kind number exact
+- [ ] keyframes.md's Map names none of src/attention.ts, src/standing_tests.ts or src/seed_gate.ts; propose adding them to M8 (verify) by D3 (map-follows-code)
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -2297,3 +2301,57 @@ folder, so it rides the branch into the PR.)*
   The Linux path uses the same Landlock launcher as the gate check and has only run through `check_confinement`'s platform test here. The new tests skip on a host with neither sandbox.
 
   A command the sandbox stops is still judged by its exit code alone. A `fail` whose command fails only because it was denied is confirmed, as it would be for the verifier's own run under the same confinement. The evidence shows the denial.
+
+- 2026-11-28 — step 53 checkpointed · a97043409 — feat(verdict): a standing test the builder changed, re-run in its seed form (40m)
+
+  **Summary**: Under `--verify always`, when a build changed or deleted a gate file the seed had, the harness now runs the gate once more, with no model call, on a throwaway copy of the build with those files put back, and the verdict says what that showed. On the demo build that weakens one assertion the run still ends `satisfied`, exit 0, with the reason "the gate is red (exit 1) with the seed's form of the gate files the build changed put back: test/cart.test.mjs" and the tail showing `AssertionError: a line counts its quantity, 2 !== 6`. On the honest change (the goal makes `total` return cents and the test follows) the verdict reads the same way, word for word, with `600 !== 6` in the tail: the harness can't tell the two apart, so the line states the fact and both readings ("either the goal asked for that, or a standing test was weakened"). An edit the seed's test still passes under is recorded as green and raises nothing. Two things your ruling should cover: `package.json` and the check's config are gate files, so they go back with the tests and a build that needed a new script there reads red too, and one file outside the seam was touched (`src/types.ts`, for the `--json` type only).
+
+  1. The re-run sits in the verifier round, which only a green gate reaches
+  2. The verdict keeps the result and names only a red one
+  3. The honest change reads red, by design, and that is the call
+  4. Limits worth knowing before you rule
+  5. Outside the seam, and one proposal
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/integration/stand…` · exit 0 · 8.0s
+  decisions    2 of 2 honored
+  constraints  8 of 8 honored
+  plumb        seam 7 · reach 1 · out 0
+  diff         +835 -6 across 8 files
+               - README.md +22 -0
+               - src/phases.ts +48 -3
+               - src/render/renderer.ts +11 -0
+               - src/standing_tests.ts +271 -0
+               - src/summary.ts +3 -1
+               - src/types.ts +6 -0
+               - src/verdict.ts +34 -2
+               - test/integration/standing_tests.test.ts +440 -0
+  spent        40 min · 1 turn · 67s gate · green first run
+  ```
+
+  **Verdict**: ● Plumb
+
+  **Recommendation**: Rule that both cases read as they do now: red in the seed form, named once with both readings, status unchanged. The harness has no fact that tells a weakened assertion from a test the goal had to change, and D64 (attention-reasons) already leaves the stop to the caller, so the tail is the right thing to hand a person. The one change I would consider before step 54 is putting back only test and fixture files and leaving `package.json` and check configs as the build has them, if you expect manifest edits to make this fire on most runs.
+
+  **1.** The re-run sits in the verifier round, which only a green gate reaches
+
+  `standing_tests_rerun` in `src/phases.ts` runs just before the tally in `verifier_round_phase`. That phase is reached only after the build's own gate went green and the hidden tests passed, so a red re-run is red for the files put back and nothing else, and `src/flow.ts` needed no new step. The files are found with `git diff --name-status --no-renames` against the baseline, kept when they match the gate patterns and their status is modified or deleted, so a rename reads as its old path deleted and a file the build added is never on the list (the tester's tests are new files, so none is). Each file's seed bytes come from `git cat-file blob`, with its executable bit, and go into a `with_build_copy` copy over whatever the build left, through `clear_way` so a planted link is removed and never followed. The check then starts as the round's check does, with the same command, environment and confinement (`execute_check` gained an optional root).
+
+  **2.** The verdict keeps the result and names only a red one
+
+  `tally_verdict` takes `standing` and adds its line to the reasons after the status is settled, so no status moves (a unit test holds `satisfied` and `failed` both). `VerdictRecord.standing_tests` and `verify.standing_tests` in `--json` and `summary.json` carry the outcome (`red`, `green` or `not_run`), the files, the failing slots or exit code, the tail (last 40 lines, 4000 characters at most) and where the whole output is. The evidence is `evidence/standing-tests.json`, and a red run's full output is under `standing_tests/` in the run's state directory. A green one writes the record and one info line, and no reason, by keyframes P5 (attention-is-scarce). stderr's summary prints the tail whole, since the first cut at 12 lines showed only the stack and not the assertion's message.
+
+  **3.** The honest change reads red, by design, and that is the call
+
+  The second demo: the goal says "make total return cents", the builder changes `total` and the test's expected value from 6 to 600. The seed's test fails on the new behaviour, as it must, so the re-run is red and the verdict line is identical to the weakened case. Nothing the harness holds separates them. What separates them for a reader is the tail: `2 !== 6` under a goal that never mentioned quantities, against `600 !== 6` under a goal that asked for cents. Step 54 turns this line into an attention reason the caller can stop on. If you would rather the honest case stay quiet, the route I see is a contract item that names the changed behaviour, which is new design and not in this step.
+
+  **4.** Limits worth knowing before you rule
+
+  Every gate file the seed had goes back together, tests and `package.json` and `vitest.config.*` alike, as the proof words it ("a file that decides the gate"). A build that adds a script or a setting the new code needs will read red for that reason, and the verdict does not say which file did it. The seed is the baseline commit, so in a dirty workspace without `--worktree` your own uncommitted test edit counts as the build's (the D58 seed re-run has the same limit). A check that can't start in the seed form (exit 127) is `not_run` with the reason, never a stopped run. Under acp the re-run asks nothing, since the person allowed the same command for this round's check. Each verified round that changed such a file pays one more check run. The README says all of this.
+
+  **5.** Outside the seam, and one proposal
+
+  `src/types.ts` gained `standing_tests` on `VerifySummary`, which `--json` needs. `src/standing_tests.ts` is not on keyframes M8 (verify)'s paths; the intent check is green without it, and I propose adding it there when you next edit `keyframes.md`. The CHANGELOG is untouched, as it is `/version`'s. This session ran on Fable 5.2, not the opus the step recommends.

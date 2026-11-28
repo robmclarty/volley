@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "991dc1ec9a34a82c721a408906fe80199ae2ad4d3d081525828d897a00e71d78"
+    "sha256": "81f03210726c1655d41ec0ab128cbf5d2cd92703df53d123c1f73f25735ba2f9"
   },
   "contract_paths": [],
   "decisions": [
@@ -1135,7 +1135,7 @@
         "text": "`pnpm exec vitest run test/integration/standing_tests.test.ts` passes; the step opens at its pause with the mechanism shown on a build that weakens one assertion, then: under `--verify always`, when the builder changed a file that decides the gate and was on the seed, the harness re-runs the gate check with no model call on a throwaway copy of the build with those files put back as the seed had them, a check that is red there while the build's own is green is named in the summary, `--json` and the evidence with the files and the tail of the output, a green one records the edit as changing nothing the seed's tests saw, the status and exit code stay as they were (D64 (attention-reasons)), and a run without the flag is as today (C2 (baseline-holds)); the rule is D63 (standing-tests-in-seed-form)"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-54",

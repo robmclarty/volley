@@ -17,7 +17,10 @@
  * the run's `iterations/`, so the trajectory grows as the run does.
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { EFFORT_RUNGS } from './config.js';
+import { attention_reasons } from './attention.js';
+import type { AttentionInput, AttentionReason } from './attention.js';
 import { read_ledger } from './ledger.js';
 import type {
   BuilderProvider,
@@ -177,7 +180,7 @@ type IterationArchive = {
   effort_ignored?: boolean;
   builder?: { tool_calls?: number; salvaged_tool_calls?: number } | null;
   check?: { ran?: boolean; ok?: boolean; failing_slots?: string[] } | null;
-  changes?: { gate_edits?: string[] } | null;
+  changes?: { gate_edits?: string[]; files?: Array<{ path?: unknown }> } | null;
   restored_tests?: Array<{ path?: unknown }>;
   critic?: { critic_degraded?: boolean; degrade_cause?: DegradeCause } | null;
   prefilter?: { verdict?: unknown; critic_degraded?: boolean; degrade_cause?: DegradeCause } | null;
@@ -189,14 +192,20 @@ type IterationArchive = {
  * empty/short list — the run summary still writes, just without that trajectory
  * detail. */
 function read_iteration_archives(config: ResolvedConfig): IterationArchive[] {
-  const root = state_path(config, 'iterations');
+  return read_archives_in(run_state_dir(config));
+}
+
+/** The same, for a run known only by its state directory, as the real-use
+ * ledger knows an earlier run. */
+function read_archives_in(run_dir: string): IterationArchive[] {
+  const root = join(run_dir, 'iterations');
   if (!existsSync(root)) return [];
   const dirs = readdirSync(root)
     .filter((dir) => /^\d{3}$/.test(dir))
     .toSorted();
   const archives: IterationArchive[] = [];
   for (const dir of dirs) {
-    const path = state_path(config, 'iterations', dir, 'summary.json');
+    const path = join(root, dir, 'summary.json');
     if (!existsSync(path)) continue;
     try {
       archives.push(JSON.parse(readFileSync(path, 'utf8')) as IterationArchive);
@@ -419,11 +428,56 @@ export function verify_summary_of(input: VerifySummaryInput): VerifySummary {
   };
 }
 
+/** The paths the build changed, as the last iteration that measured them
+ * archived them: the change set is measured from the run's baseline, so the
+ * last one is the build as it ended. Its gate edits are listed in full and
+ * its other files up to the change set's cap, so a manifest among the gate
+ * files is never cut. A resumed run measures from where it resumed. */
+function changed_paths(archives: readonly IterationArchive[]): string[] {
+  const changes = archives.findLast((archive) => archive.changes !== undefined && archive.changes !== null)?.changes;
+  if (changes === undefined || changes === null) return [];
+  const files = (changes.files ?? []).flatMap((file) => (typeof file.path === 'string' ? [file.path] : []));
+  return [...new Set([...(changes.gate_edits ?? []), ...files])];
+}
+
+/** The last round's tally as the run folder holds it, or null: no round
+ * reached the verifier, or the file is cut short. */
+function read_verdict(run_dir: string): AttentionInput['verdict'] {
+  try {
+    const held = JSON.parse(readFileSync(join(run_dir, 'verdict.json'), 'utf8')) as AttentionInput['verdict'];
+    return held !== null && Array.isArray(held.items) ? held : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A full run's attention reasons (D64 (attention-reasons)), read from its
+ * state directory alone: the last round's `verdict.json`, the lead ledger
+ * and the last archived change set. Reading the folder, not the loop's
+ * state, means a run recorded before the reasons existed can be read the
+ * same way (`./use_ledger.ts`). A folder that is gone has none to give.
+ */
+export function read_attention(run_dir: string): AttentionReason[] {
+  return attention_reasons({
+    verdict: read_verdict(run_dir),
+    ledger: read_ledger(run_dir),
+    changed: changed_paths(read_archives_in(run_dir)),
+  });
+}
+
 /** What a full run's result adds to the verdict: its ledger, read from the
- * run folder, and the hidden tests at its first green gate, read from the
- * iteration archive. */
-export function full_run_extras(config: ResolvedConfig): Pick<RunResult, 'ledger' | 'hidden_first_green'> {
-  return { ledger: read_ledger(run_state_dir(config)), hidden_first_green: first_green_hidden(config) };
+ * run folder, the hidden tests at its first green gate, read from the
+ * iteration archive, and its attention reasons, read from both. */
+export function full_run_extras(
+  config: ResolvedConfig,
+): Pick<RunResult, 'ledger' | 'hidden_first_green' | 'attention'> {
+  const run_dir = run_state_dir(config);
+  return {
+    ledger: read_ledger(run_dir),
+    hidden_first_green: first_green_hidden(config),
+    attention: read_attention(run_dir),
+  };
 }
 
 /** Fold the comparison block onto a `RunResult`, reading the per-iteration
