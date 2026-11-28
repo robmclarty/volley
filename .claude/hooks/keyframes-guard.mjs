@@ -15,7 +15,31 @@
 //
 // It asks rather than denies: a person can still approve the edit, which is
 // what AGENTS.md's "unless a person asks you to" means.
+//
+// On by default. For an attended session, set KEYFRAMES_GUARD=off in Claude
+// Code's environment: `"env": { "KEYFRAMES_GUARD": "off" }` in the gitignored
+// .claude/settings.local.json (works from the CLI and from an ACP client like
+// Zed), or `KEYFRAMES_GUARD=off claude` for one CLI session. The pre-commit
+// gate still holds either way. The hook reads Claude Code's own environment,
+// so an `export` inside a Bash command can't switch it off.
+//
+// Claude Code lets a command through when a hook crashes, so a payload this
+// can't read asks instead of passing silently.
 import { readFileSync } from 'node:fs';
+
+if (process.env.KEYFRAMES_GUARD === 'off') process.exit(0);
+
+function ask(reason) {
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'ask',
+        permissionDecisionReason: `keyframes.md guard: ${reason}`,
+      },
+    }),
+  );
+}
 
 const CHECKS = [
   { pattern: /keyframes\.md/, reason: 'it names keyframes.md' },
@@ -114,18 +138,14 @@ function isReadOnly(command) {
   });
 }
 
-const payload = JSON.parse(readFileSync(0, 'utf8'));
-const command = String(payload?.tool_input?.command ?? '');
+let command;
+try {
+  const payload = JSON.parse(readFileSync(0, 'utf8'));
+  command = String(payload?.tool_input?.command ?? '');
+} catch {
+  ask("it couldn't read the command to check it");
+  process.exit(0);
+}
 const reasons = CHECKS.filter((check) => check.pattern.test(command)).map((check) => check.reason);
 
-if (reasons.length > 0 && !isReadOnly(command)) {
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: 'ask',
-        permissionDecisionReason: `keyframes.md guard: ${reasons.join('; ')}`,
-      },
-    }),
-  );
-}
+if (reasons.length > 0 && !isReadOnly(command)) ask(reasons.join('; '));
