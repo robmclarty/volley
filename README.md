@@ -379,6 +379,24 @@ opt-in: `--verify never`, the default, is the run described above, and
   the run's ledger (`lead_ledger.json`, and `ledger` in the summary) and never
   sends work back, so a run whose only findings are ledger entries can end
   satisfied. A round with no diff skips the review.
+- **A standing test the builder changed.** A test that was in the workspace
+  before the run isn't locked, as the tester's are, and a build can make the
+  gate green by weakening one. So when a build changed or deleted a gate file
+  the seed had, the harness runs the check once more, with no model call, on
+  a throwaway copy of the build with those files put back as the seed had
+  them. A check that is red there while the build's own is green is named in
+  the verdict's reasons, and `verify.standing_tests` in `--json` and
+  `summary.json` carries the files, the failing checks and the tail of the
+  output, with the whole of it under `standing_tests/` in the run's state
+  directory and the record in `evidence/standing-tests.json`. A green one is
+  recorded as an edit that changed nothing the seed's tests saw. It is a
+  report and never a refusal: the status and the exit code stay as they were,
+  because the harness can't tell a weakened assertion from a test the goal
+  had to change, and both read red. Every gate file goes back together,
+  `package.json` and the check's config included, so a build that needed a
+  new script or setting there reads red too. The seed is the baseline
+  commit, so in a workspace that was dirty when the run began, without
+  `--worktree`, an uncommitted test edit of yours counts as the build's.
 - **Rounds.** Three from the seed unless `--max-iterations` says otherwise.
   From the second verified round, the harness re-runs every recorded command
   in clean copies before any model call: a `pass` that now fails opens its
@@ -1929,6 +1947,10 @@ fact that makes a green check prove less, so volley reports it by default rather
 than refusing it. To refuse it, `--fail-on-gate-edit` halts the run on the spot
 with exit 8 — success does not override it, because the pass is the thing the
 edit puts in question.
+
+Under `--verify always` a gate edit to a file the seed had is also checked:
+the harness re-runs the gate with the seed's form of it and says whether it
+still passes (see "A standing test the builder changed" above).
 
 The default gate is a broad, language-general list (`*.test.*`, `test/**`,
 `fixtures/**`, `vitest.config.*`, `package.json`, `.github/workflows/**`, and

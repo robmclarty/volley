@@ -9,6 +9,7 @@ import type { EffortLevel, FinishReason, Throughput, UsageTotals } from 'fascicl
 import type { LeadOutcome, LedgerEntry, OpenLead } from './ledger.js';
 import type { DroppedLead } from './review/schema.js';
 import type { ArchivedFiles, CheckedReport, VerdictRecord } from './verdict.js';
+import type { StandingTests } from './standing_tests.js';
 import type { RecordedCommand, RegressionRun } from './verifier/index.js';
 
 export type Verdict = 'approved' | 'changes_requested';
@@ -263,6 +264,11 @@ export type VerifySummary = {
   /** Every command refuted so far, oldest first: a full run's across its
    * rounds. Additive. */
   refuted: RefutedCommand[];
+  /** A full run's seed-form re-run of the gate, when the build changed a
+   * gate file the seed had (D63 (standing-tests-in-seed-form)): the files
+   * put back, whether the gate was red or green with them, and a red one's
+   * output tail. Absent otherwise. It never moves `status`. Additive. */
+  standing_tests?: StandingTests;
   contract_cost_usd: number;
   verifier_cost_usd: number;
   files: { contract: string; verdict: string; evidence: string[] };

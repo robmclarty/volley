@@ -388,7 +388,8 @@ export type VerifySummaryInput = {
 /** A round's verdict as `--json` and `summary.json` carry it, for `volley
  * verify` and a full run alike: each item with its status, the command the
  * verifier ran for it and what that showed, the reasons and the items not
- * verified, and every command the harness refuted. An item's command and
+ * verified, every command the harness refuted, and the seed-form re-run of
+ * the gate when a full run made one. An item's command and
  * what it showed come from its result after the harness; an item the
  * verifier gave none has neither. */
 export function verify_summary_of(input: VerifySummaryInput): VerifySummary {
@@ -411,6 +412,7 @@ export function verify_summary_of(input: VerifySummaryInput): VerifySummary {
     unverified: verdict.unverified,
     reasons: verdict.reasons,
     refuted: report.refuted.map(({ command, subject, reason }) => ({ command, subject, reason })),
+    ...(verdict.standing_tests !== undefined ? { standing_tests: verdict.standing_tests } : {}),
     contract_cost_usd: input.contract_cost_usd,
     verifier_cost_usd: input.verifier_cost_usd,
     files,

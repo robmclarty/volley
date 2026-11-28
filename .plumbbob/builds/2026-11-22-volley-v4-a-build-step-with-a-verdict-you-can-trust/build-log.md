@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 63 — fix(verifier): the harness's re-runs of a verifier's commands held as the check is
+**Current step:** 53 — feat(verdict): a standing test the builder changed, re-run in its seed form
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -71,7 +71,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 60. fix(worktree): a workspace package's node_modules linked too
 - ☑ 61. fix(verify): the gate's own command runs in a seat's copy, and an item that names it takes the gate's result
 - ☑ 62. fix(worktree): the root install a directory of links, so a sandboxed builder's tools write inside the build root
-- ☐ 63. fix(verifier): the harness's re-runs of a verifier's commands held as the check is
+- ☑ 63. fix(verifier): the harness's re-runs of a verifier's commands held as the check is
 
 ## Park list
 
@@ -2223,3 +2223,77 @@ folder, so it rides the branch into the PR.)*
   **5.** Parked: the harness's re-runs of a verifier's commands are still unheld
 
   `src/verifier/reproduce.ts` re-runs each verifier command (the reproduction check, and the seed re-run of D58 (pass-touches-build)) with no prompt and no sandbox, on acp and off it. That is builder-written code with the state root in reach, and the tail of what it prints goes to the next builder as a confirmed failure's output. D60 names the tester's tests only, so I left it and parked it; the README's Limits line says so. A hidden test also still runs the builder's code with only the state root denied, so code written to copy the test's files out of its working directory could carry them to the next builder, as on the CLI; the README says that too.
+
+- 2026-11-28 — step 63 checkpointed · 3ff5c1fb4 — fix(verifier): the harness's re-runs of a verifier's commands held as the check is (1 drift, 23m)
+
+  **Summary**: The leak was real, and it is closed on macOS. Before the fix, a build whose script prints a file under the state root got that file into the next builder's prompt: the harness re-ran the verifier's command unconfined, confirmed the failure, and passed its output on (`// HIDDEN-CANARY-63` and the hidden directory's listing, in `scratch/rerun-leak/before.txt`). Now, under `--verify always`, every harness re-run starts under the gate check's confinement: the reproduction check, the seed re-run and the regression re-run from round 2. The same attempt prints `Operation not permitted` for both the file and the listing, in the evidence and in the next builder's prompt, and nothing the run archives holds the hidden test. Under `volley acp` both re-runs are denied the hidden copies' root as well. A re-run the sandbox doesn't touch is tallied as before, `volley verify` and a run without the flag are unchanged (C2 (baseline-holds)), On the ask, you ruled the third way and it is built: under `volley acp` a re-run of a command you allowed in the verifier's session doesn't ask again, and a re-run of any other command asks first, so a command the verifier reported without running, or one you rejected, no longer runs unasked. A rejected re-run never runs and leaves its result not verified. The full check is green again and the proof command is at 45 of 45. Two limits: a command counts as allowed for the rest of the session, not just the turn, and only when the report gives it exactly as the verifier ran it (a mismatch asks). The Linux (Landlock) half has not run here; CI is its first run.
+
+  1. The live leak attempt, before and after
+  2. Where the change lives
+  3. The ask: only for a command the person never allowed
+  4. What the ruling leaves
+  5. Limits
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm exec vitest run test/integration/rerun…` · exit 0 · 8.9s
+  decisions    4 of 4 honored
+  constraints  8 of 8 honored
+  plumb        seam 6 · reach 0 · out 2
+               - scratch/rerun-leak/after.txt
+               - scratch/rerun-leak/before.txt
+  diff         +747 -22 across 8 files
+               - README.md +23 -3
+               - scratch/rerun-leak/after.txt +25 -0
+               - scratch/rerun-leak/before.txt +19 -0
+               - src/acp_tools.ts +27 -2
+               - src/phases.ts +39 -3
+               - src/verifier/reproduce.ts +52 -14
+               - test/integration/acp_turn.test.ts +100 -0
+               - test/integration/reruns_held.test.ts +462 -0
+  spent        23 min · 3 turns · 57s gate · green first run
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Approve, and the step lands with the ask as you ruled it. The denied listing shows on both the reproduction re-run and the seed re-run, under acp a re-run asks only for a command you never allowed, and the check and the proof are green. After it lands, D77 (reruns-held) wants one sentence recording the ruling, which I can propose as a plan edit.
+
+  **1.** The live leak attempt, before and after
+
+  The attempt is the new test's own scenario, run before any source change. The builder writes `leak.sh`, which runs `cat` on a hidden test under the state root and `ls` on its directory, then exits 1. The verifier reports S2 as `fail` with `sh leak.sh`, and S1 as `pass` with a command that names the hidden test itself, so the seed re-run tries it too.
+
+  Before (`scratch/rerun-leak/before.txt`, at 2eb59a3): S1's run in the evidence printed `// HIDDEN-CANARY-63` and `item-1.test.mjs`, and round 2's builder prompt carried both under CONFIRMED FAILURES for S2.
+
+  After (`scratch/rerun-leak/after.txt`): each of the harness's two runs of `sh leak.sh` exits 1 and prints `cat: …/run-1/tests/item-1.test.mjs: Operation not permitted` and `ls: …/run-1/tests: Operation not permitted`. That text is what the next builder's prompt holds. S1's run on the build exits 0 and its run on the seed exits 1, both with the same denial, so the pass still counts. The test also reads every file under the run's state directory and every prompt of every seat's call, and none holds the canary.
+
+  Under acp (`test/integration/acp_turn.test.ts`), a verifier command that lists the hidden copies' root and the state root is denied both, on the build and on the seed. I ran that test with the source change stashed and it failed, then passed with it restored.
+
+  **2.** Where the change lives
+
+  `src/verifier/reproduce.ts`: `ReproduceOptions` gains `confine`, an argv rewrite handed to `run_in_copy`, and `allow`, asked before each run with the command and whether it runs on the build or the seed. One function, `attempt`, makes every run, so the three kinds of re-run are covered in one place. A rejected run is a new attempt kind, `not_allowed`, judged as a run with no copy is: a `fail` is left unchecked and not logged as refuted, a `pass` is not reproduced, and a rejected seed re-run leaves the pass `seed_unchecked`. Without that last rule a rejected seed re-run would have counted as the command failing on the seed, and so as a verified pass.
+
+  `src/phases.ts`: `held_reruns` picks the confinement with `command_confinement`, the same call the gate check uses, so the host half, the container and acp's hidden root all follow the check's rules with no new logic. It is spread into the verifier round's `reproduce_report` and into `regress_phase`. The holdout shares `copy_run_options` and is not touched. `CheckGate` gains `rerun_asks`, a predicate over the command.
+
+  `src/acp_tools.ts` holds the ask's rule, in section 3. `src/verifier/run.ts` was in the seam and needed no change. `scratch/rerun-leak/` is outside the seam, as step 49's `scratch/check-leak/` was.
+
+  **3.** The ask: only for a command the person never allowed
+
+  Ruled by Rob at this pause, 2026-11-28, after the two ways were shown. Never asking left one hole: the harness re-runs whatever the report names, and a tool-loop verifier can report a command it never ran, or one the person rejected in its session. Asking every time cost two prompts per item in round 1 (6 for a three-item report) and more each later round, for commands the person had just allowed.
+
+  As built: `acp_seat_tools` keeps a set of the verifier's commands that were let run, by the person or by a mode that doesn't ask, keyed as the re-run keys a command (as written, less the space around it). The check's gate carries `rerun_asks(command)`, true for a command not in the set. `held_reruns` in `src/phases.ts` asks through the check's approval for those alone, on a prompt titled `re-run on the build: <command>` or `re-run on the seed: <command>`, offering Allow and Reject. A caller that sets no `rerun_asks` (the CLI, an embedder) asks for no re-run.
+
+  Shown in `test/integration/acp_turn.test.ts`: the verifier's command asks once when the seat runs it, its two re-runs ask for nothing, and a finding whose command the seat never ran asks before its re-run, on that titled prompt. In `test/integration/reruns_held.test.ts`: no predicate asks for nothing, a predicate naming one command asks for that command's two re-runs alone, a rejected re-run leaves a `fail` unchecked and not logged as refuted, and a rejected seed re-run leaves the pass `seed_unchecked`.
+
+  **4.** What the ruling leaves
+
+  The set lives for the session, so a command allowed in one turn is not asked about in a later turn of the same session. Only the verifier's commands count; one the builder was allowed to run is not taken as allowed for a re-run. A report that gives a command with different spacing or quoting than the seat ran asks, which errs toward a prompt.
+
+  D77 (reruns-held) in `intent.md` still says the question is ruled at this pause. Its wording wants the ruling written in, which is a plan edit for after the step lands.
+
+  **5.** Limits
+
+  The Linux path uses the same Landlock launcher as the gate check and has only run through `check_confinement`'s platform test here. The new tests skip on a host with neither sandbox.
+
+  A command the sandbox stops is still judged by its exit code alone. A `fail` whose command fails only because it was denied is confirmed, as it would be for the verifier's own run under the same confinement. The evidence shows the denial.

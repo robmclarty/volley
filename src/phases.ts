@@ -44,6 +44,7 @@ import {
 import type { HiddenRunOptions } from './hidden_tests.js';
 import { archive_holdout_log, score_build } from './holdout.js';
 import {
+  archive_check,
   archive_contract,
   archive_iteration,
   archive_red_first,
@@ -75,6 +76,8 @@ import { asked_share, hidden_tests_on_host, host_held_share, request_hidden, req
 import type { TestsReply } from './hidden_host.js';
 import { seatbelt_argv, unconfined_check_reason } from './seatbelt.js';
 import { names_gate_command } from './verifier/gate_command.js';
+import { rerun_in_seed_form, standing_line, STANDING_TESTS_DIR } from './standing_tests.js';
+import type { StandingTests } from './standing_tests.js';
 import { archive_seed_gate, seed_gate_red_ok, seed_gate_refusal, seed_red_of, seed_unchanged_after } from './seed_gate.js';
 import { config_error, error_kind, phase_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
@@ -314,11 +317,12 @@ function command_confinement(deps: PhaseDeps): CheckLaunch | undefined {
 
 /** Run the configured check, checkride or a command, with `check_env`, and
  * confined under a full run (`check_confinement`). */
-async function execute_check(deps: PhaseDeps, abort: AbortSignal): Promise<CheckResult> {
+async function execute_check(deps: PhaseDeps, abort: AbortSignal, over?: string): Promise<CheckResult> {
   const { config } = deps;
   // The check gates the tree the builder actually wrote: the worktree
-  // under `--worktree`, else the workspace.
-  const root = build_root(config.workspace, config.worktree);
+  // under `--worktree`, else the workspace. The seed-form re-run names a
+  // throwaway copy of it instead (`over`).
+  const root = over ?? build_root(config.workspace, config.worktree);
   const confine = command_confinement(deps);
   const options = { abort, env: check_env(deps), ...(confine !== undefined ? { confine } : {}) };
   return config.check_resolved === 'checkride'
@@ -1007,9 +1011,11 @@ export async function verifier_round_phase(
     ...lead_slugs(leads),
     ...s.recorded.filter((entry) => entry.lead === true).map((entry) => entry.subject),
   ]);
+  const standing = await standing_tests_rerun(deps, root, ctx);
   const verdict = tally_verdict({
     contract,
     report,
+    standing,
     gate_green: true,
     hidden: s.hidden === null ? null : { passed: s.hidden.passed, total: s.hidden.total, failed_items: s.hidden.failed_items },
     round: n,
@@ -1039,6 +1045,45 @@ export async function verifier_round_phase(
     recorded: record_commands(report, n, slugs),
     verified_hashes: Object.fromEntries(snapshot_changes(change_options(deps, root))),
   };
+}
+
+/**
+ * The seed-form re-run of the gate (D63 (standing-tests-in-seed-form)), in a
+ * full run's verified round, which is reached only after the build's own
+ * gate went green: when the build changed or deleted a gate file that was on
+ * the seed, the gate check runs once more, with no model call, on a
+ * throwaway copy of the build with those files put back as the seed had
+ * them. It starts as the round's check did, with its environment and its
+ * confinement, and asks nothing under acp, where the person allowed this
+ * command for this round's check already. A red one's output is kept under
+ * the run's `standing_tests/`. Null when the build changed no such file,
+ * the run has no gate or no baseline, or `volley verify` judges a build with
+ * no run behind it.
+ */
+async function standing_tests_rerun(deps: PhaseDeps, root: string, ctx: RunContext): Promise<StandingTests | null> {
+  const { config, renderer } = deps;
+  if (config.verify !== 'always' || deps.baseline === null || check_command(config) === null) return null;
+  const run_dir = run_state_dir(config);
+  const standing = await rerun_in_seed_form({
+    ...change_options(deps, root),
+    baseline: deps.baseline,
+    copy: {
+      build_root: resolve(root),
+      linked_modules: linked_modules(config.workspace, config.worktree),
+      keep_out: [config.workspace, run_dir],
+    },
+    run_check: (copy_root) => execute_check(deps, ctx.abort, copy_root),
+    archive: (check) => {
+      archive_check(join(run_dir, STANDING_TESTS_DIR), check);
+      return STANDING_TESTS_DIR;
+    },
+    abort: ctx.abort,
+  });
+  if (standing === null) return null;
+  const line = standing_line(standing);
+  if (standing.outcome === 'green') renderer.info(line);
+  else renderer.warn(line);
+  return standing;
 }
 
 /**

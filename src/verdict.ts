@@ -20,6 +20,12 @@
  * `cannot_verify`, and the tally names it among the reasons as a pass that
  * never touched the build, beside the constraint items kept as guards.
  *
+ * Under a full run a build that changed a gate file the seed had gets the
+ * gate re-run with the seed's form of it (D63 (standing-tests-in-seed-form),
+ * `./standing_tests.ts`). The tally keeps what that showed and names a red
+ * one among the reasons, after the status is settled: it is a report, and
+ * moves no status (D64 (attention-reasons)).
+ *
  * Each confirmed failure is kept on a record across rounds with the part that
  * raised it and whether it was gone at the end (D47 (failure-source)), so a
  * later analysis can say which part earned a fix.
@@ -29,10 +35,12 @@
  * (D14 (atomic-verdict-writes)), since a resume and the ledger read them
  * back.
  */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { print_items } from './contract/index.js';
 import { seed_red_subjects, seed_unchanged_line } from './seed_gate.js';
+import { standing_reason } from './standing_tests.js';
+import type { StandingTests } from './standing_tests.js';
 import type { reproduce_report } from './verifier/index.js';
 import type {
   Contract,
@@ -74,6 +82,10 @@ export type TallyInput = {
   /** Slugs of the findings the verifier made from a review lead; a confirmed
    * one is the lead's failure, not a finding beyond the contract. */
   lead_slugs?: ReadonlySet<string>;
+  /** What the gate showed with the seed's form of the gate files the build
+   * changed put back; null or absent when the build changed none, or no
+   * re-run was due. It never moves the status. */
+  standing?: StandingTests | null;
 };
 
 /** One item's place in the verdict: what the harness's runs support. */
@@ -96,6 +108,9 @@ export type VerdictRecord = {
   /** The constraint items whose `pass` exits 0 on the seed too, kept as a
    * guard never seen to fail (D38 (constraint-guards)). */
   guards: string[];
+  /** The seed-form re-run of the gate (D63 (standing-tests-in-seed-form)):
+   * absent when the build changed no gate file the seed had. */
+  standing_tests?: StandingTests;
   /** Why the status is what it is, one line a reason. */
   reasons: string[];
   failures: FailureRecord[];
@@ -208,6 +223,11 @@ export function tally_verdict(input: TallyInput): VerdictRecord {
   if (from_gate.length > 0) {
     reasons.push(`named the run's own gate, so taken from the gate the harness ran green this round: ${from_gate.join(', ')}`);
   }
+  // Named after the status is settled, which it never moves: a report, not
+  // a refusal (D63 (standing-tests-in-seed-form)).
+  const standing = input.standing ?? null;
+  const standing_line = standing_reason(standing);
+  if (standing_line !== null) reasons.push(standing_line);
 
   const status: VerdictStatus = failed ? 'failed' : unverified.length > 0 ? 'satisfied_unverified' : 'satisfied';
   return {
@@ -226,6 +246,7 @@ export function tally_verdict(input: TallyInput): VerdictRecord {
     unverified,
     passes_on_seed,
     guards,
+    ...(standing !== null ? { standing_tests: standing } : {}),
     reasons,
     failures,
   };
@@ -364,13 +385,17 @@ function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+/** Where the seed-form re-run's evidence goes, from the run folder. */
+const STANDING_EVIDENCE = join('evidence', 'standing-tests.json');
+
 /** The file names the archive writes under the run folder, as paths from it. */
 export type ArchivedFiles = { contract: string; verdict: string; evidence: string[] };
 
 /**
  * Write the round's archive into `run_dir`: `contract.md`, `verdict.json`,
  * and under `evidence/` one `<item id>.json` per contract item and one
- * `finding-<slug>.json` per finding beyond it (a repeated slug numbered). Each file is written by rename,
+ * `finding-<slug>.json` per finding beyond it (a repeated slug numbered),
+ * and `standing-tests.json` when the gate was re-run in its seed form. Each file is written by rename,
  * so a reader never meets a half-written one, and a later round's archive
  * replaces the last one's file by file.
  */
@@ -398,6 +423,13 @@ export function archive_verdict(
     const name = join('evidence', `finding-${finding.slug}${times === 1 ? '' : `-${String(times)}`}.json`);
     write_atomic(join(run_dir, name), json(finding_evidence(finding, verdict.failures)));
     evidence.push(name);
+  }
+  if (verdict.standing_tests !== undefined) {
+    write_atomic(join(run_dir, STANDING_EVIDENCE), json({ round: verdict.round, ...verdict.standing_tests }));
+    evidence.push(STANDING_EVIDENCE);
+  } else {
+    // A later round that changed no standing file leaves no stale evidence.
+    rmSync(join(run_dir, STANDING_EVIDENCE), { force: true });
   }
   write_atomic(join(run_dir, 'contract.md'), contract_markdown(contract));
   write_atomic(join(run_dir, 'verdict.json'), json(verdict));

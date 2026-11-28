@@ -248,6 +248,17 @@ export function create_renderer(options: RendererOptions): Renderer {
             : `hidden tests at the first green gate: ${String(hidden.passed)} of ${String(hidden.total)} passed (iteration ${String(hidden.iteration)})`,
         );
       }
+      // The seed-form re-run of the gate: a red one is among the reasons
+      // above, so here go where its output is and the tail the verdict
+      // carries, since an assertion's message sits above its stack; a green
+      // one gets its one line.
+      const standing = verify?.standing_tests;
+      if (standing?.outcome === 'green') {
+        line(`standing tests: green in their seed form, so the build's edit changed nothing they saw: ${standing.files.join(', ')}`);
+      } else if (standing?.outcome === 'red') {
+        line(`standing tests: red in their seed form; the whole output is in ${standing.output ?? 'the run folder'}/, and it ends:`);
+        (standing.tail ?? '').split('\n').forEach((text) => line(`  | ${text}`));
+      }
       (verify?.refuted ?? []).forEach((refuted) =>
         line(`refuted: ${one_line(refuted.subject, 80)}, \`${one_line(refuted.command, 120)}\`: ${one_line(refuted.reason, 120)}`),
       );
