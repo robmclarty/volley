@@ -1134,6 +1134,32 @@ volley ledger                        # every run, its verdict, its mark and its 
 - People read both on stderr; `--json` puts the ledger, or the mark, on stdout
   alone. `--state-dir` names a root other than the default.
 
+A run you mark can keep a lesson: what it got wrong, in a sentence a later
+run could be held to. Every seat starts fresh, so a mistake you correct once
+is made again unless the project's own files say otherwise.
+
+```sh
+volley ledger mark <run-id> wrong --lesson "The importer never writes outside the data directory."
+volley ledger lessons                    # each unfiled lesson, as a proposed item
+volley ledger lessons --filed <run-id>   # once you have filed it
+```
+
+- `--lesson` keeps the text with the run's mark. The same label again with
+  `--lesson`, on a mark that had none, adds it without `--force`.
+- `volley ledger lessons` prints each lesson no one has filed with its run,
+  its workspace and a proposed item in keyframes form, such as
+  `- **C? (importer-never-writes-outside)**: …` with a `because:` line naming
+  the run. `C` or `S` is a guess from the wording, the slug is the lesson's
+  first words, and the number is left as `?` for the project's own.
+- You file it by hand: a checkable lesson as a C or S item in the project's
+  `keyframes.md`, which comes back to a run through `--items`, and a habit as
+  a line in its `AGENTS.md`, which a builder already reads. volley writes
+  neither file and nothing under a workspace, since a rule no person approved
+  would be one seat steering the next.
+- `--filed <run-id>` records that you filed it, which takes it off the list.
+  volley takes your word and checks no project file. A forced mark with
+  another lesson puts the run back on the list.
+
 ### Verify a fixed build
 
 `volley verify` drafts a contract for a goal and verifies a build that

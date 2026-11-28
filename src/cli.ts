@@ -38,7 +38,7 @@ import {
 import { parse_caller_items, parse_items } from './contract/index.js';
 import { make_contract } from './contract/schema.js';
 import { run_critique, run_verify, run_volley } from './orchestrator.js';
-import { mark_use_run, use_ledger_report } from './use_ledger.js';
+import { file_use_lesson, mark_use_run, use_ledger_lessons, use_ledger_report } from './use_ledger.js';
 import type { LookCount } from './use_ledger.js';
 import { preflight } from './preflight.js';
 import {
@@ -603,14 +603,23 @@ function report_error(err: unknown): number {
  * marked ones and, for each kind of reason, how often a look was worth it;
  * with `mark <run-id> right|wrong`, his label, dated today, and under
  * `--look` whether he looked and whether it was worth it (D64
- * (attention-reasons)). People read it on stderr, and `--json` puts it on
- * stdout alone (keyframes C5 (machine-stdout)). */
+ * (attention-reasons)) and under `--lesson` what the run got wrong; with
+ * `lessons`, the lessons no one has filed (`lessons_command`). People read
+ * it on stderr, and `--json` puts it on stdout alone (keyframes C5
+ * (machine-stdout)). */
 function ledger_command(
   root: string,
   words: readonly string[],
-  flags: { force: boolean; json: boolean; look?: string },
+  flags: { force: boolean; json: boolean; look?: string; lesson?: string; filed?: string },
 ): number {
   const [action, run_id, label, ...rest] = words;
+  if (flags.filed !== undefined && action !== 'lessons') throw config_error('--filed applies only to volley ledger lessons');
+  if (flags.lesson !== undefined && action !== 'mark') throw config_error('--lesson applies only to volley ledger mark');
+  if (action === 'lessons') {
+    if (run_id !== undefined) throw config_error('volley ledger lessons takes no words: volley ledger lessons [--filed <run-id>]');
+    if (flags.force || flags.look !== undefined) throw config_error('--force and --look apply only to volley ledger mark');
+    return lessons_command(root, flags);
+  }
   if (action === 'mark') {
     if (run_id === undefined || label === undefined || rest.length > 0) {
       throw config_error(
@@ -620,17 +629,19 @@ function ledger_command(
     const mark = mark_use_run(root, run_id, label, {
       force: flags.force,
       ...(flags.look !== undefined ? { look: flags.look } : {}),
+      ...(flags.lesson !== undefined ? { lesson: flags.lesson } : {}),
     });
     if (flags.json) process.stdout.write(`${JSON.stringify(mark, null, 2)}\n`);
     else {
       process.stderr.write(
-        `ledger: marked ${run_id} ${mark.label}${mark.look === undefined ? '' : `, look ${mark.look},`} on ${mark.marked_on}\n`,
+        `ledger: marked ${run_id} ${mark.label}${mark.look === undefined ? '' : `, look ${mark.look},`} on ${mark.marked_on}` +
+          `${flags.lesson === undefined ? '' : '; its lesson is kept, and volley ledger lessons prints it as a proposed item'}\n`,
       );
     }
     return EXIT_SUCCESS;
   }
   if (action !== undefined) {
-    throw config_error(`volley ledger takes no words, or mark <run-id> right|wrong; got: ${words.join(' ')}`);
+    throw config_error(`volley ledger takes no words, mark <run-id> right|wrong, or lessons; got: ${words.join(' ')}`);
   }
   if (flags.force) throw config_error('--force applies only to volley ledger mark');
   if (flags.look !== undefined) throw config_error('--look applies only to volley ledger mark');
@@ -658,6 +669,41 @@ function ledger_command(
     `attention: ${name}: ${String(count.runs)} run(s), ${String(count.looked)} looked at, ${String(count.worth)} worth it\n`;
   for (const kind of ATTENTION_KINDS) process.stderr.write(look_line(kind, report.attention[kind]));
   process.stderr.write(look_line('no reason raised', report.no_attention));
+  return EXIT_SUCCESS;
+}
+
+/** `volley ledger lessons`: each lesson no one has filed yet, with its run,
+ * its workspace and the item volley proposes for the project, in keyframes
+ * form; with `--filed <run-id>`, a person's word that one is filed, which
+ * takes it off the list. It reads and appends to the ledger alone: a
+ * project's `keyframes.md` and `AGENTS.md` are a person's to write (D66
+ * (lessons-to-the-project)). */
+function lessons_command(root: string, flags: { json: boolean; filed?: string }): number {
+  if (flags.filed !== undefined) {
+    const filed = file_use_lesson(root, flags.filed);
+    if (flags.json) process.stdout.write(`${JSON.stringify(filed, null, 2)}\n`);
+    else process.stderr.write(`ledger: ${filed.run_id}'s lesson filed on ${filed.filed_on}\n`);
+    return EXIT_SUCCESS;
+  }
+  const lessons = use_ledger_lessons(root);
+  if (flags.json) {
+    process.stdout.write(`${JSON.stringify(lessons, null, 2)}\n`);
+    return EXIT_SUCCESS;
+  }
+  for (const lesson of lessons) {
+    process.stderr.write(
+      `${lesson.run_id}  marked ${lesson.label} on ${lesson.marked_on}\n` +
+        `  workspace: ${lesson.workspace}\n` +
+        `  proposed, for its keyframes.md (a habit goes in its AGENTS.md as a line instead):\n` +
+        `${lesson.proposed}\n\n`,
+    );
+  }
+  process.stderr.write(
+    lessons.length === 0
+      ? 'ledger: no lesson is waiting to be filed\n'
+      : `ledger: ${String(lessons.length)} lesson(s) to file by hand; volley writes neither file. ` +
+          'Once one is in its project: volley ledger lessons --filed <run-id>\n',
+  );
   return EXIT_SUCCESS;
 }
 
@@ -901,17 +947,21 @@ async function main(argv: string[]): Promise<number> {
   });
 
   cli
-    .command('ledger [...words]', 'The real-use ledger of full runs: list them and the false-pass count, or `ledger mark <run-id> right|wrong [--look worth|wasted|none]`')
+    .command('ledger [...words]', 'The real-use ledger of full runs: list them and the false-pass count, `ledger mark <run-id> right|wrong [--look worth|wasted|none] [--lesson <text>]`, or `ledger lessons [--filed <run-id>]`')
     .option('--state-dir <path>', 'State root the runs were started under (default: $XDG_STATE_HOME/volley, else ~/.local/state/volley)')
     .option('--force', 'With mark, mark a run already marked, the new mark winning')
     .option('--look <look>', 'With mark, whether a person looked at the run: worth (looked, and it was worth it) | wasted (looked, and it was not) | none (did not look)')
     .option('--json', 'Machine mode: the ledger, or the mark, as JSON on stdout')
-    .action((words: string[], flags: CliFlags & { force?: boolean; look?: string }) => {
+    .option('--lesson <text>', 'With mark, what the run got wrong, kept with the mark for its project: `volley ledger lessons` prints it as a proposed item')
+    .option('--filed <run-id>', "With lessons, record that a run's lesson is filed in its project, which takes it off the list")
+    .action((words: string[], flags: CliFlags & { force?: boolean; look?: string; lesson?: string; filed?: string }) => {
       const root = flags.stateDir === undefined ? default_state_root(process.env) : resolve(flags.stateDir);
       exit_code = ledger_command(root, words, {
         force: flags.force === true,
         json: flags.json === true,
         ...(flags.look !== undefined ? { look: String(flags.look) } : {}),
+        ...(flags.lesson !== undefined ? { lesson: String(flags.lesson) } : {}),
+        ...(flags.filed !== undefined ? { filed: String(flags.filed) } : {}),
       });
     });
 

@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "81f03210726c1655d41ec0ab128cbf5d2cd92703df53d123c1f73f25735ba2f9"
+    "sha256": "cb972b987cce26a4e6ca30a48a08aa22f4047a389db0d8c6635638899f0e381d"
   },
   "contract_paths": [],
   "decisions": [
@@ -1163,7 +1163,7 @@
         "text": "`pnpm exec vitest run test/integration/attention.test.ts` passes; under `--verify always` the summary, `--json`, the runciter `RunOutput` and stderr carry one entry per attention reason of D64 (attention-reasons)'s five kinds, each with its kind and its evidence (a file and line, an item id or a path), a run with none carries an empty list, no reason changes the status or the exit code (keyframes C6 (stable-exit-codes)), `volley ledger mark` takes whether a person looked and whether it was worth it, `volley ledger` prints for each kind how often a look was worth it, and a run without the flag is as today (C2 (baseline-holds))"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-55",

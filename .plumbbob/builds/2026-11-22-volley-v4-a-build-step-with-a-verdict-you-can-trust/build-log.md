@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 54 — feat(verdict): attention reasons in the verdict, the threshold left to the caller
+**Current step:** 55 — feat(ledger): a lesson kept with a marked run, printed as a proposed item
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -62,7 +62,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 51. feat(verifier): a pass counts only when its command fails on the seed
 - ☑ 52. fix(acp): the tester's tests asked for and held under acp
 - ☑ 53. feat(verdict): a standing test the builder changed, re-run in its seed form
-- ☐ 54. feat(verdict): attention reasons in the verdict, the threshold left to the caller
+- ☑ 54. feat(verdict): attention reasons in the verdict, the threshold left to the caller
 - ☐ 55. feat(ledger): a lesson kept with a marked run, printed as a proposed item
 - ☑ 56. feat(loop): the gate checked on the seed before any seat is called
 - ☑ 57. feat(loop): a red seed whose failure hasn't changed stops for a person
@@ -2355,3 +2355,5 @@ folder, so it rides the branch into the PR.)*
   **5.** Outside the seam, and one proposal
 
   `src/types.ts` gained `standing_tests` on `VerifySummary`, which `--json` needs. `src/standing_tests.ts` is not on keyframes M8 (verify)'s paths; the intent check is green without it, and I propose adding it there when you next edit `keyframes.md`. The CHANGELOG is untouched, as it is `/version`'s. This session ran on Fable 5.2, not the opus the step recommends.
+
+- 2026-11-28 — step 54 checkpointed · b5fcdc93d — feat(verdict): attention reasons in the verdict, the threshold left to the caller (11m)

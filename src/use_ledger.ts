@@ -25,6 +25,17 @@
  * that was worth it on a run that raised nothing is a reason the set lacks.
  * An entry recorded before the reasons existed has them read from its run
  * folder, while the folder stands.
+ *
+ * A mark may also keep a lesson: what the run got wrong, in the person's
+ * words (D66 (lessons-to-the-project), keyframes D14
+ * (lessons-to-the-project)). Every seat starts fresh, so a mistake a person
+ * corrects once is made again unless the project's own files say otherwise.
+ * `volley ledger lessons` prints each unfiled lesson as a proposed item in
+ * keyframes form, and a person files it: a checkable one as a C or S item in
+ * the project's `keyframes.md`, a habit as a line in its `AGENTS.md`. volley
+ * writes neither file, and nothing under a workspace: a rule no person
+ * approved would be one seat steering the next. `lessons --filed <run-id>`
+ * appends a `filed` entry, which takes the lesson off the list.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -80,9 +91,30 @@ export type UseMarkEntry = {
   /** Whether a person looked and whether it was worth it. Absent when the
    * mark didn't say. */
   look?: UseLook;
+  /** What the run got wrong, in the person's words, for the project to
+   * keep. Absent when the mark gave none. */
+  lesson?: string;
 };
 
-export type UseLedgerEntry = UseRunEntry | UseMarkEntry;
+/** A person's word that a run's lesson is filed in its project, with the
+ * day they said so. It is about the lesson the run's mark held then: a
+ * later mark with another lesson is unfiled again. */
+export type UseFiledEntry = { kind: 'filed'; run_id: string; filed_on: string };
+
+export type UseLedgerEntry = UseRunEntry | UseMarkEntry | UseFiledEntry;
+
+/** One unfiled lesson, as `volley ledger lessons` prints it: the run and
+ * the workspace it came from, the mark that holds it, and the item volley
+ * proposes for the project, in keyframes form, for a person to edit and
+ * file. */
+export type UseLesson = {
+  run_id: string;
+  workspace: string;
+  label: UseLabel;
+  marked_on: string;
+  lesson: string;
+  proposed: string;
+};
 
 /** One run with its latest record, its latest mark, if any, and its
  * attention reasons: the entry's own, or what its run folder gives for an
@@ -134,7 +166,7 @@ export function read_use_ledger(state_root: string): UseLedgerEntry[] {
       if (line.trim() === '') return [];
       try {
         const entry = JSON.parse(line) as UseLedgerEntry;
-        return entry.kind === 'run' || entry.kind === 'mark' ? [entry] : [];
+        return entry.kind === 'run' || entry.kind === 'mark' || entry.kind === 'filed' ? [entry] : [];
       } catch {
         return [];
       }
@@ -182,7 +214,7 @@ export function use_ledger_report(state_root: string): UseLedgerReport {
   for (const entry of read_use_ledger(state_root)) {
     const known = runs.get(entry.run_id);
     if (entry.kind === 'run') runs.set(entry.run_id, { run: entry, mark: known?.mark ?? null });
-    else if (known !== undefined) runs.set(entry.run_id, { ...known, mark: entry });
+    else if (entry.kind === 'mark' && known !== undefined) runs.set(entry.run_id, { ...known, mark: entry });
   }
   const all = [...runs.values()].map(
     (run): UseLedgerRun => ({ ...run, attention: run.run.attention ?? read_attention(run.run.run_state_dir) }),
@@ -224,7 +256,7 @@ export function mark_use_run(
   state_root: string,
   run_id: string,
   label: string,
-  options: { force?: boolean; today?: Date; look?: string } = {},
+  options: { force?: boolean; today?: Date; look?: string; lesson?: string } = {},
 ): UseMarkEntry {
   if (label !== 'right' && label !== 'wrong') {
     throw config_error(`volley ledger mark takes right or wrong; got: ${JSON.stringify(label)}`);
@@ -243,11 +275,23 @@ export function mark_use_run(
         'recorded there. Check the id, or pass --state-dir the root the run was started under',
     );
   }
-  const adds_a_look = run.mark !== null && run.mark.label === label && run.mark.look === undefined && look !== undefined;
-  if (run.mark !== null && options.force !== true && !adds_a_look) {
+  const lesson = options.lesson?.trim().replace(/\s+/g, ' ');
+  if (lesson !== undefined && lesson === '') {
+    throw config_error('--lesson needs the lesson: what the run got wrong, in a sentence a later run could be held to');
+  }
+  // The same label again, giving a look or a lesson the mark lacked and
+  // changing neither: it adds to what was said.
+  const before = run.mark;
+  const adds =
+    before !== null &&
+    before.label === label &&
+    (look !== undefined || lesson !== undefined) &&
+    (look === undefined || before.look === undefined) &&
+    (lesson === undefined || before.lesson === undefined);
+  if (before !== null && options.force !== true && !adds) {
     throw config_error(
-      `run ${run_id} was already marked ${run.mark.label}${run.mark.look === undefined ? '' : `, look ${run.mark.look},`} ` +
-        `on ${run.mark.marked_on}; pass --force to mark it again`,
+      `run ${run_id} was already marked ${before.label}${before.look === undefined ? '' : `, look ${before.look},`} ` +
+        `on ${before.marked_on}${before.lesson === undefined ? '' : ', with a lesson'}; pass --force to mark it again`,
     );
   }
   const entry: UseMarkEntry = {
@@ -255,9 +299,100 @@ export function mark_use_run(
     run_id,
     label,
     marked_on: (options.today ?? new Date()).toISOString().slice(0, 10),
-    forced: run.mark !== null && !adds_a_look,
-    // A forced mark that says nothing of the look keeps the one it replaces.
-    ...(look !== undefined ? { look } : run.mark?.look !== undefined ? { look: run.mark.look } : {}),
+    forced: before !== null && !adds,
+    // A mark that says nothing of the look or the lesson keeps the one it
+    // replaces.
+    ...(look !== undefined ? { look } : before?.look !== undefined ? { look: before.look } : {}),
+    ...(lesson !== undefined ? { lesson } : before?.lesson !== undefined ? { lesson: before.lesson } : {}),
+  };
+  append(state_root, entry);
+  return entry;
+}
+
+/** Words that carry no meaning a slug needs. */
+const SLUG_SKIPPED: ReadonlySet<string> = new Set(['a', 'an', 'the', 'of', 'to', 'in', 'on', 'for', 'and', 'or', 'is', 'it', 'be', 'that', 'this']);
+
+/** A slug for a lesson: its first few words that say something, lower-case
+ * and joined by hyphens. */
+function lesson_slug(lesson: string): string {
+  const words = lesson
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word !== '' && !SLUG_SKIPPED.has(word));
+  return words.slice(0, 4).join('-') || 'lesson';
+}
+
+/** Whether a lesson reads as a rule that must always hold (a C item) or as
+ * a behaviour that must work (an S item). It is a guess from the wording,
+ * for the person filing it to correct. */
+function lesson_kind(lesson: string): 'C' | 'S' {
+  return /\b(never|always|only|must|no|not|don't|doesn't|without|every|nothing)\b/i.test(lesson) ? 'C' : 'S';
+}
+
+/** A lesson as an item in keyframes form: its kind with the number left for
+ * the project (`C?`), a slug, the lesson, and where it came from. */
+function proposed_item(lesson: string, run_id: string, mark: UseMarkEntry): string {
+  return (
+    `- **${lesson_kind(lesson)}? (${lesson_slug(lesson)})**: ${lesson}\n` +
+    `  - because: volley run ${run_id} was marked ${mark.label} on ${mark.marked_on}.`
+  );
+}
+
+/** The ledger folded to its lessons: for each run, its latest mark's lesson
+ * and whether a `filed` entry came after the mark that first held it. */
+function fold_lessons(state_root: string): Array<{ run: UseRunEntry; mark: UseMarkEntry; lesson: string; filed: boolean }> {
+  const runs = new Map<string, UseRunEntry>();
+  const held = new Map<string, { mark: UseMarkEntry; lesson: string; filed: boolean }>();
+  for (const entry of read_use_ledger(state_root)) {
+    if (entry.kind === 'run') runs.set(entry.run_id, entry);
+    else if (entry.kind === 'mark') {
+      const known = held.get(entry.run_id);
+      if (entry.lesson === undefined) held.delete(entry.run_id);
+      else held.set(entry.run_id, { mark: entry, lesson: entry.lesson, filed: known?.lesson === entry.lesson && known.filed });
+    } else {
+      const known = held.get(entry.run_id);
+      if (known !== undefined) held.set(entry.run_id, { ...known, filed: true });
+    }
+  }
+  return [...held].flatMap(([run_id, lesson]) => {
+    const run = runs.get(run_id);
+    return run === undefined ? [] : [{ run, ...lesson }];
+  });
+}
+
+/** Every lesson no one has filed yet, in the order first marked, each with
+ * the item volley proposes for it. Reads the ledger and writes nothing. */
+export function use_ledger_lessons(state_root: string): UseLesson[] {
+  return fold_lessons(state_root)
+    .filter((held) => !held.filed)
+    .map(({ run, mark, lesson }) => ({
+      run_id: run.run_id,
+      workspace: run.workspace,
+      label: mark.label,
+      marked_on: mark.marked_on,
+      lesson,
+      proposed: proposed_item(lesson, run.run_id, mark),
+    }));
+}
+
+/**
+ * Record that a person filed a run's lesson in its project, dated today, so
+ * it leaves the list. volley takes their word: it reads no project file to
+ * check. A run with no lesson waiting is refused, with what to check.
+ */
+export function file_use_lesson(state_root: string, run_id: string, options: { today?: Date } = {}): UseFiledEntry {
+  const held = fold_lessons(state_root).find((lesson) => lesson.run.run_id === run_id);
+  if (held === undefined) {
+    throw config_error(
+      `run ${run_id} has no lesson in the ledger at ${ledger_path(state_root)}: check the id against volley ledger lessons, ` +
+        'or keep one with volley ledger mark <run-id> wrong --lesson <text>',
+    );
+  }
+  if (held.filed) throw config_error(`run ${run_id}'s lesson was already filed; volley ledger lessons lists the ones still waiting`);
+  const entry: UseFiledEntry = {
+    kind: 'filed',
+    run_id,
+    filed_on: (options.today ?? new Date()).toISOString().slice(0, 10),
   };
   append(state_root, entry);
   return entry;
