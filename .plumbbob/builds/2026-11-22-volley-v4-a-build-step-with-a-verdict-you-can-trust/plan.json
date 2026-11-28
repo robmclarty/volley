@@ -6,7 +6,7 @@
   },
   "source": {
     "path": ".plumbbob/builds/2026-11-22-volley-v4-a-build-step-with-a-verdict-you-can-trust/intent.md",
-    "sha256": "cb972b987cce26a4e6ca30a48a08aa22f4047a389db0d8c6635638899f0e381d"
+    "sha256": "e00280efb5b71ebc7985c0ef82e62edb78d1fd54dbda1ba2870326c285412427"
   },
   "contract_paths": [],
   "decisions": [
@@ -1186,7 +1186,7 @@
         "text": "`pnpm exec vitest run test/integration/use_ledger.test.ts` passes; `volley ledger mark <run> wrong --lesson <text>` keeps the lesson with the run's mark, `volley ledger lessons` prints each unfiled lesson with its run, workspace and a proposed C or S item in keyframes form, `volley ledger lessons --filed <run>` drops one from that list, and nothing under the workspace is written; the rule is D66 (lessons-to-the-project)"
       },
       "context": [],
-      "landed": false
+      "landed": true
     },
     {
       "id": "step-56",

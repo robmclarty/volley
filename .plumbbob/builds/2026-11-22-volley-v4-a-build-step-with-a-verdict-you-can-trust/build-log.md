@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: volley v4: a build step with a verdict you can trust
 
-**Current step:** 55 — feat(ledger): a lesson kept with a marked run, printed as a proposed item
+**Current step:** none (at the boundary)
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -63,7 +63,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 52. fix(acp): the tester's tests asked for and held under acp
 - ☑ 53. feat(verdict): a standing test the builder changed, re-run in its seed form
 - ☑ 54. feat(verdict): attention reasons in the verdict, the threshold left to the caller
-- ☐ 55. feat(ledger): a lesson kept with a marked run, printed as a proposed item
+- ☑ 55. feat(ledger): a lesson kept with a marked run, printed as a proposed item
 - ☑ 56. feat(loop): the gate checked on the seed before any seat is called
 - ☑ 57. feat(loop): a red seed whose failure hasn't changed stops for a person
 - ☑ 58. feat(cli): a caller's line kept as a constraint
@@ -118,10 +118,10 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] step 62: test/integration/contract_seat.test.ts ('gets read-only tools on a checkout of the baseline') is flaky: it asserts the escape read's refusal does not contain '42', and the refusal names the random temp path, which can hold '42'; it failed one full check and passed the next; assert on the file's own text instead
 - [x] step 62: the worktree's root mirror links each entry of the workspace's install as it stands (D76), so a root-level link to a workspace package (node_modules/@ws/pkg -> ../../packages/pkg) still resolves to the workspace's copy and not the build's, as it did through the whole-directory link; a package's mirror re-points such links (D72), the root's does not
 - [x] under acp, and on the host generally, the harness's own re-runs of a verifier's commands (src/verifier/reproduce.ts: the reproduction check and the seed re-run of D58 (pass-touches-build)) start unasked with no confinement, so builder-written code runs there with the state root in reach and the tail of what it prints goes to the next builder as a confirmed failure's output; step 52 held the seed check and the hidden tests only
-- [ ] contract_changed can't fire in a live run: nothing in the loop calls amend_item, so D64's fourth kind is wired and tested from the tally and archive only (step 54)
-- [ ] volley acp's turn summary doesn't list the attention reasons; step 54's proof named the summary, --json, the RunOutput and stderr only
-- [ ] the ledger's --look is on the run, so a run that raised two kinds counts a worth-it look under both; a per-kind look (--look worth=review_lead) would make the per-kind number exact
-- [ ] keyframes.md's Map names none of src/attention.ts, src/standing_tests.ts or src/seed_gate.ts; propose adding them to M8 (verify) by D3 (map-follows-code)
+- [x] contract_changed can't fire in a live run: nothing in the loop calls amend_item, so D64's fourth kind is wired and tested from the tally and archive only (step 54)
+- [x] volley acp's turn summary doesn't list the attention reasons; step 54's proof named the summary, --json, the RunOutput and stderr only
+- [x] the ledger's --look is on the run, so a run that raised two kinds counts a worth-it look under both; a per-kind look (--look worth=review_lead) would make the per-kind number exact
+- [x] keyframes.md's Map names none of src/attention.ts, src/standing_tests.ts or src/seed_gate.ts; propose adding them to M8 (verify) by D3 (map-follows-code)
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -195,6 +195,11 @@ Harvest results this boundary:
 - **tangent**: park 38 · step 62: the worktree's root mirror links each entry of the workspace's install as it stands (D76), so a root-level link to a workspace package (node_modules/@ws/pkg -> ../../packages/pkg) still resolves to the workspace's copy and not the build's, as it did through the whole-directory link; a package's mirror re-points such links (D72), the root's does not → no run has met it, and it behaves as the whole-directory link did before
 - 2026-11-28, at the step 52 boundary: 1 parked idea, classified.
 - **blocker**: park 39 · under acp, and on the host generally, the harness's own re-runs of a verifier's commands (src/verifier/reproduce.ts: the reproduction check and the seed re-run of D58 (pass-touches-build)) start unasked with no confinement, so builder-written code runs there with the state root in reach and the tail of what it prints goes to the next builder as a confirmed failure's output; step 52 held the seed check and the hidden tests only → the harness re-runs a verifier's commands unasked and unconfined, so builder-written code can print a hidden test from the state root into the next builder's prompt, which keyframes C12 (hidden-holdout) forbids
+- 2026-11-28, at range 18 of 17's stop: 4 parked ideas, classified.
+- **tangent**: park 40 · contract_changed can't fire in a live run: nothing in the loop calls amend_item, so D64's fourth kind is wired and tested from the tally and archive only (step 54) → nothing amends a contract today, so the kind costs nothing while it waits for the feature that would
+- **tangent**: park 41 · volley acp's turn summary doesn't list the attention reasons; step 54's proof named the summary, --json, the RunOutput and stderr only → Zed shows the verdict without the reasons, which is a gap and not a wrong answer
+- **tangent**: park 42 · the ledger's --look is on the run, so a run that raised two kinds counts a worth-it look under both; a per-kind look (--look worth=review_lead) would make the per-kind number exact → the per-kind number is rough only on runs that raise two kinds, and real marks will show whether that matters
+- **tangent**: park 43 · keyframes.md's Map names none of src/attention.ts, src/standing_tests.ts or src/seed_gate.ts; propose adding them to M8 (verify) by D3 (map-follows-code) → the intent check is green without it, and the Map is yours to change
 
 ## Log
 
@@ -2357,3 +2362,78 @@ folder, so it rides the branch into the PR.)*
   `src/types.ts` gained `standing_tests` on `VerifySummary`, which `--json` needs. `src/standing_tests.ts` is not on keyframes M8 (verify)'s paths; the intent check is green without it, and I propose adding it there when you next edit `keyframes.md`. The CHANGELOG is untouched, as it is `/version`'s. This session ran on Fable 5.2, not the opus the step recommends.
 
 - 2026-11-28 — step 54 checkpointed · b5fcdc93d — feat(verdict): attention reasons in the verdict, the threshold left to the caller (11m)
+- 2026-11-28 — step 55 checkpointed · 8023771c1 — feat(ledger): a lesson kept with a marked run, printed as a proposed item (4m)
+- 2026-11-28 — range 18 of 17's stop recorded — read the attention reasons on the marked real runs, mark whether each look was worth it, and file one lesson into a project by hand
+
+  **Summary**: A full run now lists its reasons a person might want to look (`attention`) in `--json`, `summary.json`, the runciter `RunOutput` and on stderr, and none of them moves the status or the exit code. `volley ledger mark` takes `--look worth|wasted|none` and `--lesson <text>`, `volley ledger` prints each run's reasons and how often a look was worth it for each kind, and `volley ledger lessons` prints each unfiled lesson as a proposed keyframes item that you file by hand. One of the five kinds can't fire yet: nothing in a run amends its contract, so `contract_changed` is tested from the tally and the archive only, never from a live run (P40). Runs you marked before today show their reasons too, read from their run folders.
+
+  1. `contract_changed` is wired but nothing in a run can raise it
+  2. The reasons are read from the run folder, not from the loop's state
+  3. The look is one flag on the run's mark
+  4. A lesson's proposed item is a guess for you to edit
+  5. Three files outside the seams, and the model
+
+  **Readout**:
+
+  ```text
+  steps        2 of 2 landed
+               - 54 b5fcdc9 · 55 8023771
+  check        green: 1 of 1 checks, 2 landings
+  proof        met
+  decisions    3 of 3 honored
+  constraints  8 of 8 honored
+  seam         held: 2 of 2 steps, no strays
+  diff         +1412 -70 across 13 files
+               - README.md +72 -7
+               - src/attention.ts +199 -0
+               - src/cli.ts +104 -22
+               - src/iteration.ts +1 -1
+               - src/protocol/runciter_run.ts +13 -4
+               - src/render/renderer.ts +13 -0
+               - src/summary.ts +61 -7
+               - and 6 more
+  spent        16 min · green first run at every landing
+  ```
+
+  **Verdict**: ● Plumb
+
+  **Harvested**: **4** of 43 parked ideas open
+
+  | Park | Why it matters | Lean |
+  | --- | --- | --- |
+  | **P40**: [contract_changed can't fire](#park-list) | one of D64's five kinds is inert until a run can amend its contract | tangent: nothing amends a contract today, so the kind costs nothing while it waits for the feature that would |
+  | **P41**: [reasons missing under acp](#park-list) | a person running from Zed doesn't see why they might look | tangent: Zed shows the verdict without the reasons, which is a gap and not a wrong answer |
+  | **P42**: [per-kind look](#park-list) | a worth-it look is credited to every kind the run raised | tangent: the per-kind number is rough only on runs that raise two kinds, and real marks will show whether that matters |
+  | **P43**: [Map lacks three files](#park-list) | `src/attention.ts`, `src/standing_tests.ts` and `src/seed_gate.ts` belong to no part of the Map | tangent: the intent check is green without it, and the Map is yours to change |
+
+  **Recommendation**: Do the stop by hand now, then reply `looks good`. The four parks are tangents and none blocks it. List the runs with their reasons, add a look to each marked run using the label it already has, keep one lesson on a run that got something wrong, file it in that project's `keyframes.md` or `AGENTS.md`, and mark it filed:
+
+  ```sh
+  pnpm exec tsx src/cli.ts ledger
+  pnpm exec tsx src/cli.ts ledger mark <run-id> <its-label> --look worth
+  pnpm exec tsx src/cli.ts ledger mark <run-id> wrong --lesson "<what it got wrong>"
+  pnpm exec tsx src/cli.ts ledger lessons
+  pnpm exec tsx src/cli.ts ledger lessons --filed <run-id>
+  ```
+
+  The commands run from source because `dist/` isn't rebuilt by the check. What I'd watch for as you mark: a kind you look at and find nothing under, and a look that was worth it on a run that raised nothing.
+
+  **1.** `contract_changed` is wired but nothing in a run can raise it
+
+  D64 (attention-reasons) names "a contract changed mid-run" as one of the five kinds. The contract module has `amend_item`, which records an amendment, but no phase of the loop calls it, so a live run's contract never carries one. Step 54 keeps the amendments on the tally (`verdict.json` gains `amendments` when there are any), and the reason is read back from there. The test builds an amended contract by hand, tallies it, archives it and reads the reason from the archive. It shows the status is the same with and without the amendment. The README says the kind can't fire today. Parked as P40.
+
+  **2.** The reasons are read from the run folder, not from the loop's state
+
+  `read_attention` in `src/summary.ts` reads the last round's `verdict.json`, the lead ledger and the last archived change set. That kept the step out of `src/phases.ts`, and it means the list is made after the tally is done, so it can't move a status. It also means `volley ledger` can show the reasons of a run recorded before this step, as long as its run folder still stands, which is what the stop asks you to read. Two limits follow: a resumed run measures its changed files from where it resumed, and a dependency manifest is known by its file name alone, so an edit to a `package.json` script reads the same as a new dependency. An item the verifier gave no result for is listed under `cannot_verify` with its own wording, since the tally already counts both as not verified.
+
+  **3.** The look is one flag on the run's mark
+
+  `volley ledger mark <run-id> right|wrong --look worth|wasted|none` records whether you looked and whether it was worth it. I chose one flag with three values over two flags so that "worth it" without "looked" can't be said. The same label again with `--look`, on a mark that had none, adds the look without `--force`, so the runs you already marked can take one. `volley ledger` ends on one line per kind (runs that raised it, how many were looked at, how many looks were worth it) and one line for runs that raised nothing, where a worth-it look is one no reason pointed at. The look is on the run, so a run that raised two kinds counts under both (P42).
+
+  **4.** A lesson's proposed item is a guess for you to edit
+
+  `volley ledger lessons` prints `- **C? (slug)**: <lesson>` with a `because:` line naming the run. C or S is chosen from the wording (never, always, only, must and the like read as C), the slug is the lesson's first four words that say something, and the number is left as `?`. `--filed <run-id>` appends a `filed` entry and takes volley's word for it. The test compares the workspace's files and `git status` before and after every lesson command, and nothing changed. D66 (lessons-to-the-project) words the command with `wrong`; `--lesson` is taken with `right` as well, since a run can be right to use and still teach something.
+
+  **5.** Three files outside the seams, and the model
+
+  Step 54 touched `src/types.ts` (the result's `attention` field), `src/iteration.ts` (one type that names the full run's extras) and `test/unit/summary.test.ts`, which pinned those extras to exactly two fields. The plan recommended Opus for step 54 and Sonnet for step 55; both were built on Fable, the session's model. `volley acp`'s turn summary doesn't list the reasons, since the proof didn't name it (P41), and `keyframes.md`'s Map doesn't name `src/attention.ts` (P43); I did not edit `keyframes.md`.

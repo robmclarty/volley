@@ -387,7 +387,7 @@ All are proposals until Rob approves the plan; D12 and D18 to D44 record leans h
     - seam: `src/attention.ts`, `src/verdict.ts`, `src/summary.ts`, `src/render/`, `src/protocol/runciter_run.ts`, `src/use_ledger.ts`, `src/cli.ts`, `README.md`, `test/integration/attention.test.ts`
     - proof: `pnpm exec vitest run test/integration/attention.test.ts` passes; under `--verify always` the summary, `--json`, the runciter `RunOutput` and stderr carry one entry per attention reason of D64 (attention-reasons)'s five kinds, each with its kind and its evidence (a file and line, an item id or a path), a run with none carries an empty list, no reason changes the status or the exit code (keyframes C6 (stable-exit-codes)), `volley ledger mark` takes whether a person looked and whether it was worth it, `volley ledger` prints for each kind how often a look was worth it, and a run without the flag is as today (C2 (baseline-holds))
     - model: opus (what a caller is told to look at)
-55. [ ] feat(ledger): a lesson kept with a marked run, printed as a proposed item
+55. [x] feat(ledger): a lesson kept with a marked run, printed as a proposed item
     - seam: `src/use_ledger.ts`, `src/cli.ts`, `README.md`, `test/integration/use_ledger.test.ts`
     - proof: `pnpm exec vitest run test/integration/use_ledger.test.ts` passes; `volley ledger mark <run> wrong --lesson <text>` keeps the lesson with the run's mark, `volley ledger lessons` prints each unfiled lesson with its run, workspace and a proposed C or S item in keyframes form, `volley ledger lessons --filed <run>` drops one from that list, and nothing under the workspace is written; the rule is D66 (lessons-to-the-project)
     - model: sonnet (two commands over an append-only file)
