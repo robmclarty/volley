@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.13.1 — 2026-11-28
+
+v0.13.0 was tagged but never reached npm: its publish failed on tests that had only run on macOS. This is the first published release of that work.
+
+### Fixed
+- **`--verify always` starts on a Linux machine that has no `~/.local/state` yet.** The Landlock launcher stopped at the missing directory and refused every full run. It now passes over it, and the state root stays out of reach once it is made.
+- **Under `--worktree` on Linux, a directory a build makes in place of a mirrored `node_modules` is no longer taken for the mirror.** Linux reuses a removed directory's inode number, so the record now also holds when the directory was made.
+- **A copy of the build no longer fails on a link to its own directory.** Linux refuses the empty link target that link gave, so the holdout and every seat's copy now write `.`.
+
+### Internal
+- `pnpm check:linux` runs the whole check in a Linux container before a push, and CI gains a `container` job for the suites that start real containers.
+- Tests for the preflight's real probes and for the host half's handling of requests it doesn't trust; two tests that only held on macOS are fixed.
+
 ## v0.13.0 — 2026-11-28
 
 ### Added
