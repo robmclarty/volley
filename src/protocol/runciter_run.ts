@@ -33,7 +33,7 @@ import { items_from_lines } from '../contract/index.js';
 import { format_item } from '../render/index.js';
 import type { RunSummary } from '../summary.js';
 import { config_error } from '../types.js';
-import type { ContractItem, RunStatus, VerifySummary, VolleyConfig } from '../types.js';
+import type { ContractItem, NeedsPersonReason, RunStatus, VerifySummary, VolleyConfig } from '../types.js';
 
 /** The protocol's name and version; every `RunInput` and `RunOutput` carries
  * it. */
@@ -355,9 +355,9 @@ function error_detail(error: unknown): string | null {
 /** The fail reason for a run that didn't pass, by its status, or null for a
  * pass. A full run's four statuses map as their exit codes read (D31
  * (status-exit-codes)): the two `satisfied` ones pass, `not_converged` used
- * its rounds, and `needs_person`, which runciter has no word for, didn't
- * pass. Any other status without a reason of its own, `tester_passed_early`
- * among them, is `not_passed`. */
+ * its rounds, and `needs_person` is runciter 0.5.1's word of the same name.
+ * Any other status without a reason of its own, `tester_passed_early` among
+ * them, is `not_passed`. */
 export function fail_reason_of(status: RunStatus, error?: unknown): RunnerFailReason | null {
   switch (status) {
     case 'success':
@@ -373,9 +373,10 @@ export function fail_reason_of(status: RunStatus, error?: unknown): RunnerFailRe
       return 'gate_edit_blocked';
     case 'interrupted':
       return 'interrupted';
+    case 'needs_person':
+      return 'needs_person';
     case 'error':
       return error_fail_reason(error);
-    case 'needs_person':
     default:
       return 'not_passed';
   }
@@ -383,6 +384,42 @@ export function fail_reason_of(status: RunStatus, error?: unknown): RunnerFailRe
 
 function cut(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+/** What a `needs_person` ending says when the run left it no line of its
+ * own, by its reason, so a stop for a person is never an empty detail. */
+const NEEDS_PERSON_FALLBACK: Readonly<Record<NeedsPersonReason, string>> = {
+  test_conflict: 'a build flagged a test as conflicting with the goal',
+  same_failure_again: 'the same failure came back',
+  items_contradict: 'two items contradict',
+  red_seed_unchanged: 'the check was red on the seed and the rounds left it red the same way',
+};
+
+/** The reasons whose call is in the note a build wrote: a flagged test, or
+ * two items the note names as contradicting each other. */
+const NOTED_REASONS: ReadonlySet<NeedsPersonReason> = new Set(['test_conflict', 'items_contradict']);
+
+/** Whether a run's `needs_person` ending is one a build's conflict note
+ * explains, so the note is worth reading for its detail. */
+export function needs_person_noted(summary: RunSummary): boolean {
+  return summary.needs_person !== undefined && NOTED_REASONS.has(summary.needs_person.reason);
+}
+
+/** A `needs_person` output's detail (D2 (detail-states-the-call)): the
+ * ending's one line, what stopped the run, then for a conflict the opening of
+ * the note the build wrote, which holds its own question, cut to 4000
+ * characters. Never empty: a run that left no line says what its reason is. */
+function needs_person_detail(summary: RunSummary, note: string | null): string {
+  const ending = summary.needs_person;
+  const line =
+    ending === undefined
+      ? 'the run stopped for a person'
+      : ending.line.trim() === ''
+        ? NEEDS_PERSON_FALLBACK[ending.reason]
+        : ending.line.trim();
+  const body = note?.trim() ?? '';
+  const noted = body === '' || !needs_person_noted(summary) ? line : `${line}\n\nThe build's note:\n\n${body}`;
+  return cut(noted, DETAIL_MAX_CHARS);
 }
 
 function plural(n: number, noun: string): string {
@@ -411,11 +448,13 @@ function verdict_text(summary: RunSummary, verdict: VerifySummary): string {
 
 /** What else goes into a `RunOutput` beside the summary: the critic's last
  * feedback (`feedback.md`), the artifacts copied into `<run_dir>/artifacts/`,
- * and what threw, when the run ended on an error. */
+ * what threw, when the run ended on an error, and the text of the conflict
+ * note a build wrote, when the run stopped for a person over it. */
 export type OutputExtras = {
   feedback?: string | null;
   artifacts?: RunArtifact[];
   error?: unknown;
+  conflict_note?: string | null;
 };
 
 /**
@@ -424,7 +463,8 @@ export type OutputExtras = {
  * line and then the critic's last feedback, cut to 4000 characters, never
  * empty; the run's totals as usage, an estimate, as Claude Code's cost is; the
  * summary whole as `data`; the artifacts it was handed; and no lessons. An
- * error's message is the detail.
+ * error's message is the detail, and a stop for a person's is the call it
+ * asks for (D2 (detail-states-the-call)).
  *
  * A full run (`--verify always`) passes on `satisfied` and
  * `satisfied_unverified`, the two statuses that exit 0 (D31
@@ -450,7 +490,8 @@ export function result_to_output(summary: RunSummary, extras: OutputExtras = {})
         ? status_line
         : `${status_line}\n\n${feedback}`;
   const artifacts = extras.artifacts ?? [];
-  const detail = error_detail(extras.error);
+  const detail =
+    reason === 'needs_person' ? needs_person_detail(summary, extras.conflict_note ?? null) : error_detail(extras.error);
   return {
     protocol: RUN_PROTOCOL,
     status: reason === null ? 'passed' : 'failed',

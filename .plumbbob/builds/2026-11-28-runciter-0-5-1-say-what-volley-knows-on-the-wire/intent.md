@@ -210,7 +210,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
 
 ## Steps
 
-1. [ ] feat(protocol): take runciter 0.5.1's fail reasons and attention
+1. [x] feat(protocol): take runciter 0.5.1's fail reasons and attention
    - seam: `src/protocol/runciter_run.ts`, `test/unit/protocol.test.ts`, `test/fixtures/runciter_attentive_outputs.json`
    - proof: `pnpm vitest run test/unit/protocol.test.ts` passes; volley's schema copy parses the six outputs of runciter's `attentive.ts` fixture, takes `needs_person` and `seed_red`, and refuses an attention entry with a fourth key, an empty string or a string past its cap
    - model: sonnet (a schema transcribed field for field)

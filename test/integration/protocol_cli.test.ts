@@ -29,6 +29,7 @@ import {
   PROTOCOL_EXIT_CONTRACT_VIOLATION,
   PROTOCOL_EXIT_OUTPUT,
 } from '../../src/exit_codes.js';
+import { TEST_CONFLICT_FILE } from '../../src/builder.js';
 import { run_output_schema, serve_protocol } from '../../src/protocol/index.js';
 import type { ProtocolIo } from '../../src/protocol/index.js';
 import { create_renderer } from '../../src/render/renderer.js';
@@ -304,8 +305,10 @@ function commit_seed(): void {
 
 /** The seats of a full run that ends satisfied: a contract seat that drafts
  * nothing past the caller's items, a test per item, a builder that writes
- * every feature, a quiet review and a verifier that finds each holding. */
-function full_run_engine(log: string): MockEngine {
+ * every feature, a quiet review and a verifier that finds each holding.
+ * Given a `conflict_note`, the builder also writes it as the file that flags
+ * a test as conflicting with the goal, and the run stops for a person. */
+function full_run_engine(log: string, conflict_note?: string): MockEngine {
   return mock_engine((call) => {
     const seat = seat_of(call);
     if (seat === 'contract writer') return { content: { items: [] }, cost_usd: 0.01 };
@@ -359,68 +362,94 @@ function full_run_engine(log: string): MockEngine {
           mkdirSync(join(workspace, 'src'), { recursive: true });
           writeFileSync(join(workspace, feature_path(name)), `${name}\n`);
         }
+        if (conflict_note !== undefined) writeFileSync(join(workspace, TEST_CONFLICT_FILE), conflict_note);
       },
     };
   });
 }
 
+/** A full run of the three features through `serve_protocol`, its check the
+ * tests the tester wrote, on `engine_for(log)`. */
+async function serve_full_run(engine_for: (log: string) => MockEngine): Promise<{ served: Served; engine: MockEngine }> {
+  commit_seed();
+  // Beside the state root, never in it: the check can't reach the state root.
+  const log_dir = realpathSync(mkdtempSync(join(tmpdir(), 'volley-protocol-log-')));
+  const log = join(log_dir, 'order.log');
+  writeFileSync(log, '');
+  try {
+    const input = run_input('for f in test/*.test.sh; do sh "$f" || exit 1; done');
+    const task = { ...(input['task'] as Record<string, unknown>), criteria: FULL_CRITERIA };
+    const engine = engine_for(log);
+    const served = await serve(JSON.stringify({ ...input, task }), engine, {
+      // The stage's verify is red until the build, by design (D67 (seed-gate-first)).
+      flags: {
+        verify: 'always',
+        seed_gate: 'red-ok',
+        critic_provider: 'lmstudio',
+        critic_model: 'qwen',
+        allow_unsandboxed_builder: true,
+      },
+    });
+    return { served, engine };
+  } finally {
+    rmSync(log_dir, { recursive: true, force: true });
+  }
+}
+
+const CONFLICT_NOTE =
+  'S2\n\nThe task says src/beta.txt must stay empty, and S2 tests that it holds a line. Which is it?\n';
+
 describe('volley run --protocol runciter.run/1 --verify always, on the mock engine', () => {
   it("hands each line of task.criteria to the contract as a caller item, and returns the verdict as the RunOutput", async () => {
-    commit_seed();
-    // Beside the state root, never in it: the check can't reach the state root.
-    const log_dir = realpathSync(mkdtempSync(join(tmpdir(), 'volley-protocol-log-')));
-    const log = join(log_dir, 'order.log');
-    writeFileSync(log, '');
-    try {
-      const input = run_input('for f in test/*.test.sh; do sh "$f" || exit 1; done');
-      const task = { ...(input['task'] as Record<string, unknown>), criteria: FULL_CRITERIA };
-      const engine = full_run_engine(log);
-      const served = await serve(JSON.stringify({ ...input, task }), engine, {
-        // The stage's verify is red until the build, by design (D67 (seed-gate-first)).
-        flags: {
-          verify: 'always',
-          seed_gate: 'red-ok',
-          critic_provider: 'lmstudio',
-          critic_model: 'qwen',
-          allow_unsandboxed_builder: true,
-        },
-      });
-      expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    const { served, engine } = await serve_full_run((log) => full_run_engine(log));
+    expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
 
-      // The contract seat is handed the three lines as the caller's, and
-      // asked only for what they lack.
-      const contract_call = engine.calls.find((call) => seat_of(call) === 'contract writer');
-      for (const name of FEATURES) expect(prompt_text(contract_call)).toContain(`running the tool writes ${feature_path(name)}`);
-      const state = join(run_dir, 'volley', '01JCZ7Q3V8M2K4T6R9X0B5N1HD');
-      const contract = readFileSync(join(state, 'contract.md'), 'utf8');
-      expect(contract).toContain('- **S1 (running-the-tool-writes-src)**: running the tool writes src/alpha.txt');
-      expect(contract).toContain('- **S3 (running-the-tool-writes-src-gamma)**: running the tool writes src/gamma.txt');
+    // The contract seat is handed the three lines as the caller's, and
+    // asked only for what they lack.
+    const contract_call = engine.calls.find((call) => seat_of(call) === 'contract writer');
+    for (const name of FEATURES) expect(prompt_text(contract_call)).toContain(`running the tool writes ${feature_path(name)}`);
+    const state = join(run_dir, 'volley', '01JCZ7Q3V8M2K4T6R9X0B5N1HD');
+    const contract = readFileSync(join(state, 'contract.md'), 'utf8');
+    expect(contract).toContain('- **S1 (running-the-tool-writes-src)**: running the tool writes src/alpha.txt');
+    expect(contract).toContain('- **S3 (running-the-tool-writes-src-gamma)**: running the tool writes src/gamma.txt');
 
-      const output = one_output(served.stdout);
-      expect(output.status).toBe('passed');
-      expect(output).not.toHaveProperty('fail_reason');
-      expect(output.summary.split('\n')[0]).toBe('volley: satisfied after 1 round, 3 of 3 items pass.');
-      expect(output.summary).toContain('S2 (running-the-tool-writes-src-beta): pass, `test -f src/beta.txt` showed: the file is there');
-      const data = output.data as RunSummary;
-      expect(data.status).toBe('satisfied');
-      expect(data.verify?.items.map((item) => [item.id, item.status])).toEqual([
-        ['S1', 'pass'],
-        ['S2', 'pass'],
-        ['S3', 'pass'],
-      ]);
-      expect(data.verify?.files.verdict).toBeDefined();
-      for (const path of [data.verify?.files.verdict ?? '', ...(data.verify?.files.evidence ?? [])]) {
-        expect(existsSync(join(state, path)), path).toBe(true);
-      }
-      // One of the three tests was hidden and ran at the green gate; of it the
-      // host learns counts, never a name or a path.
-      expect(data.hidden_first_green).toMatchObject({ passed: 1, total: 1 });
-      const wire = JSON.stringify(output);
-      for (const name of FEATURES) expect(wire).not.toContain(`${name}.test.sh`);
-      expect(wire).not.toContain(`echo "ran`);
-    } finally {
-      rmSync(log_dir, { recursive: true, force: true });
+    const output = one_output(served.stdout);
+    expect(output.status).toBe('passed');
+    expect(output).not.toHaveProperty('fail_reason');
+    expect(output.summary.split('\n')[0]).toBe('volley: satisfied after 1 round, 3 of 3 items pass.');
+    expect(output.summary).toContain('S2 (running-the-tool-writes-src-beta): pass, `test -f src/beta.txt` showed: the file is there');
+    const data = output.data as RunSummary;
+    expect(data.status).toBe('satisfied');
+    expect(data.verify?.items.map((item) => [item.id, item.status])).toEqual([
+      ['S1', 'pass'],
+      ['S2', 'pass'],
+      ['S3', 'pass'],
+    ]);
+    expect(data.verify?.files.verdict).toBeDefined();
+    for (const path of [data.verify?.files.verdict ?? '', ...(data.verify?.files.evidence ?? [])]) {
+      expect(existsSync(join(state, path)), path).toBe(true);
     }
+    // One of the three tests was hidden and ran at the green gate; of it the
+    // host learns counts, never a name or a path.
+    expect(data.hidden_first_green).toMatchObject({ passed: 1, total: 1 });
+    const wire = JSON.stringify(output);
+    for (const name of FEATURES) expect(wire).not.toContain(`${name}.test.sh`);
+    expect(wire).not.toContain(`echo "ran`);
+  });
+
+  it('says needs_person on a test conflict, its detail the ending line and the note the build wrote, and exits 0', async () => {
+    const { served } = await serve_full_run((log) => full_run_engine(log, CONFLICT_NOTE));
+    expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    const output = one_output(served.stdout);
+    expect(output.status).toBe('failed');
+    expect(output.fail_reason).toBe('needs_person');
+    const data = output.data as RunSummary;
+    expect(data.needs_person?.reason).toBe('test_conflict');
+    const line = data.needs_person?.line ?? '';
+    expect(line).toContain('S2');
+    expect(output.detail?.startsWith(`${line}\n\n`)).toBe(true);
+    expect(output.detail).toContain('src/beta.txt must stay empty');
+    expect(output.detail?.length ?? 0).toBeLessThanOrEqual(4000);
   });
 
   it('refuses criteria a contract cannot hold before any seat is called, naming the item past the cap', async () => {

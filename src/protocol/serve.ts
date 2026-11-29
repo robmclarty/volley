@@ -20,10 +20,11 @@
  * linked to a credentials file would otherwise put its bytes in the artifacts,
  * as runciter's `volley` kind guarded against.
  */
-import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import type { StdioFailure } from 'fascicle/stdio';
+import { TEST_CONFLICT_FILE } from '../builder.js';
 import { resolve_config } from '../config.js';
 import {
   EXIT_CONFIG_ERROR,
@@ -41,6 +42,7 @@ import { state_path } from '../workspace.js';
 import {
   CRITIC_FEEDBACK_ARTIFACT,
   input_to_config,
+  needs_person_noted,
   result_to_output,
   run_input_schema,
   run_output_schema,
@@ -216,6 +218,33 @@ function keep_feedback(
   }
 }
 
+/** The conflict note a build wrote, when the run stopped for a person over
+ * it: the archived `VOLLEY_TEST_CONFLICT.md` of the latest iteration that
+ * kept one, read without following a link, for the output's detail (D2
+ * (detail-states-the-call)). The note's text isn't in state, only on disk.
+ * Null on every other ending, and when no note can be read, which costs the
+ * detail its note and never the output. */
+function conflict_note(config: ResolvedConfig, summary: RunSummary, renderer: Renderer): string | null {
+  if (!needs_person_noted(summary)) return null;
+  const iterations = state_path(config, 'iterations');
+  let rounds: string[];
+  try {
+    rounds = readdirSync(iterations).filter((name) => /^\d+$/.test(name));
+  } catch {
+    return null;
+  }
+  for (const round of rounds.sort().reverse()) {
+    try {
+      const note = read_unfollowed(join(iterations, round, TEST_CONFLICT_FILE));
+      if (note !== null) return note;
+    } catch (err) {
+      renderer.warn(`the build's conflict note isn't read, so the detail names only the ending: ${message_of(err)}`);
+      return null;
+    }
+  }
+  return null;
+}
+
 /** The summary a run that threw left behind: `summary.json`, which the
  * orchestrator stamps with the run's last status before it rethrows. */
 function summary_left(config: ResolvedConfig): RunSummary | null {
@@ -278,8 +307,13 @@ async function serve(argv: ProtocolArgv, io: ProtocolIo, deps: ProtocolDeps): Pr
   const kept = keep_feedback(config, read.input, renderer);
   renderer.final_summary(ran.summary);
 
+  const note = conflict_note(config, ran.summary, renderer);
   const checked = run_output_schema.safeParse(
-    result_to_output(ran.summary, { ...kept, ...('error' in ran ? { error: ran.error } : {}) }),
+    result_to_output(ran.summary, {
+      ...kept,
+      conflict_note: note,
+      ...('error' in ran ? { error: ran.error } : {}),
+    }),
   );
   if (!checked.success) {
     return contract_violation({

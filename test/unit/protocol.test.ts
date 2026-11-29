@@ -371,26 +371,27 @@ describe('result_to_output', () => {
   });
 });
 
-describe('result_to_output for a full run', () => {
-  function verdict(overrides: Partial<VerifySummary> = {}): VerifySummary {
-    return {
-      status: 'satisfied',
-      contract_source: 'drafted',
-      items: [
-        { id: 'S1', slug: 'the-card-shows-the-sum', status: 'pass', command: 'pnpm test total', saw: '1 passed' },
-        { id: 'S2', slug: 'a-task-with-no-runs', status: 'pass', command: 'pnpm test empty', saw: '1 passed' },
-      ],
-      counts: { pass: 2, fail: 0, cannot_verify: 0, no_result: 0, findings_confirmed: 0 },
-      unverified: [],
-      reasons: [],
-      refuted: [],
-      contract_cost_usd: 0.02,
-      verifier_cost_usd: 0.05,
-      files: { contract: 'contract.md', verdict: 'verdict.json', evidence: ['evidence/r1/S1.txt'] },
-      ...overrides,
-    };
-  }
+/** A full run's verdict, two items passing, with `overrides` over it. */
+function verdict(overrides: Partial<VerifySummary> = {}): VerifySummary {
+  return {
+    status: 'satisfied',
+    contract_source: 'drafted',
+    items: [
+      { id: 'S1', slug: 'the-card-shows-the-sum', status: 'pass', command: 'pnpm test total', saw: '1 passed' },
+      { id: 'S2', slug: 'a-task-with-no-runs', status: 'pass', command: 'pnpm test empty', saw: '1 passed' },
+    ],
+    counts: { pass: 2, fail: 0, cannot_verify: 0, no_result: 0, findings_confirmed: 0 },
+    unverified: [],
+    reasons: [],
+    refuted: [],
+    contract_cost_usd: 0.02,
+    verifier_cost_usd: 0.05,
+    files: { contract: 'contract.md', verdict: 'verdict.json', evidence: ['evidence/r1/S1.txt'] },
+    ...overrides,
+  };
+}
 
+describe('result_to_output for a full run', () => {
   it('passes on satisfied, its summary the verdict item by item, its data the verdict and evidence', () => {
     const summary = run_summary({ status: 'satisfied', final_verdict: null, iterations_completed: 1, verify: verdict() });
     const output = result_to_output(summary, { feedback: 'a builder note that is not the verdict' });
@@ -410,7 +411,7 @@ describe('result_to_output for a full run', () => {
       ['satisfied', 'passed', undefined],
       ['satisfied_unverified', 'passed', undefined],
       ['not_converged', 'failed', 'iterations_exhausted'],
-      ['needs_person', 'failed', 'not_passed'],
+      ['needs_person', 'failed', 'needs_person'],
     ];
     for (const [status, passed, reason] of cases) {
       const output = result_to_output(
@@ -436,6 +437,63 @@ describe('result_to_output for a full run', () => {
   });
 });
 
+describe('result_to_output for a stop for a person', () => {
+  const stopped = (needs_person: RunSummary['needs_person']): RunSummary =>
+    run_summary({
+      status: 'needs_person',
+      final_verdict: null,
+      ...(needs_person !== undefined ? { needs_person } : {}),
+      verify: verdict({
+        status: 'failed',
+        items: [{ id: 'S2', slug: 'burst', status: 'fail', command: 'pnpm test burst', saw: 'limit 10, wanted 100' }],
+        counts: { pass: 0, fail: 1, cannot_verify: 0, no_result: 0, findings_confirmed: 0 },
+        reasons: [],
+      }),
+    });
+
+  it('says needs_person, its detail the ending line and then the opening of the build\'s note', () => {
+    const line = 'a build flagged a test as conflicting with the goal: S2';
+    const note = 'S2 conflicts with the goal.\n\nWhich limit is it, 10 or 100?\n';
+    const output = result_to_output(stopped({ reason: 'test_conflict', subjects: ['S2'], line }), {
+      conflict_note: note,
+    });
+    expect(output.status).toBe('failed');
+    expect(output.fail_reason).toBe('needs_person');
+    expect(output.detail?.startsWith(`${line}\n\n`)).toBe(true);
+    expect(output.detail).toContain('Which limit is it, 10 or 100?');
+    expect(run_output_schema.safeParse(output).success).toBe(true);
+  });
+
+  it('gives each of the four reasons a detail that is never empty and never past 4000 characters', () => {
+    const reasons = ['test_conflict', 'same_failure_again', 'items_contradict', 'red_seed_unchanged'] as const;
+    for (const reason of reasons) {
+      for (const line of ['', `the ${reason} line`]) {
+        for (const note of [null, '', 'x'.repeat(9000)]) {
+          const output = result_to_output(stopped({ reason, subjects: ['S2'], line }), { conflict_note: note });
+          expect(output.fail_reason, reason).toBe('needs_person');
+          expect(output.detail?.trim().length ?? 0, `${reason} ${line}`).toBeGreaterThan(0);
+          expect(output.detail?.length ?? 0, reason).toBeLessThanOrEqual(4000);
+          expect(run_output_schema.safeParse(output).success, reason).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('reads the note only for an ending a note explains, never for the same failure again', () => {
+    const output = result_to_output(
+      stopped({ reason: 'same_failure_again', subjects: ['S2'], line: 'the same failure again after the restart: S2' }),
+      { conflict_note: 'a stale note from an earlier round' },
+    );
+    expect(output.detail).toBe('the same failure again after the restart: S2');
+  });
+
+  it('still gives a detail when the summary carries no ending at all', () => {
+    const output = result_to_output(stopped(undefined));
+    expect(output.fail_reason).toBe('needs_person');
+    expect(output.detail).toBe('the run stopped for a person');
+  });
+});
+
 describe('fail_reason_of', () => {
   it("maps each status onto runciter's runner fail reasons", () => {
     const table: Array<[RunStatus, string | null]> = [
@@ -444,7 +502,7 @@ describe('fail_reason_of', () => {
       ['satisfied', null],
       ['satisfied_unverified', null],
       ['not_converged', 'iterations_exhausted'],
-      ['needs_person', 'not_passed'],
+      ['needs_person', 'needs_person'],
       ['cost_cap_reached', 'cost_cap'],
       ['gate_edit_blocked', 'gate_edit_blocked'],
       ['interrupted', 'interrupted'],

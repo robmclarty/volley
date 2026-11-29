@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: runciter 0.5.1: say what volley knows on the wire
 
-**Current step:** 1 — feat(protocol): take runciter 0.5.1's fail reasons and attention
+**Current step:** 2 — feat(protocol): say needs_person, with the question in detail
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -23,7 +23,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 line above. Only ONE step is in flight; a step is done only after a checkpoint:
 check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 
-- ☐ 1. feat(protocol): take runciter 0.5.1's fail reasons and attention
+- ☑ 1. feat(protocol): take runciter 0.5.1's fail reasons and attention
 - ☐ 2. feat(protocol): say needs_person, with the question in detail
 - ☐ 3. feat(protocol): send the attention reasons at the top level
 - ☐ 4. feat(protocol): list the contract, verdict and conflict note as artifacts
@@ -43,6 +43,8 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 > Mid-step, every new problem / idea / "ooh what if" lands HERE, untouched, and you
 > go straight back to the step. Acting the instant an idea arrives is the disease.
 > Capture is one line (`/plumbbob:park` composes it). Harvest happens only at the boundary.
+
+- [ ] test/integration/narrow_rounds.test.ts:285 flakes: it asserts the narrow prompt has no 'S1', but the prompt carries mkdtemp paths whose random suffix can hold 'S1'; match the item form (e.g. '- S1:') instead
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -92,3 +94,5 @@ folder, so it rides the branch into the PR.)*
   root, and not what Claude Code's sandbox allows outside the working directory by default.
   Step 14 denies the path for both either way, so the plan doesn't turn on the answer; the
   step's test will show it.
+
+- 2026-11-29 — step 1 checkpointed · 2c79196fb — feat(protocol): take runciter 0.5.1's fail reasons and attention (1 drift, 7m)
