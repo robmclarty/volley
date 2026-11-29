@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.14.0 — 2026-11-28
 
 Protocol mode now says what volley knows in runciter 0.5.1's words. An older runciter refuses an output that carries `needs_person`, `seed_red` or a top-level `attention` as a `protocol_error`, so run volley under runciter 0.5.1 or later.
 
