@@ -3,7 +3,7 @@ name: version
 description: Bump the root package.json version (major|minor|patch), summarize every change since the last release into a new CHANGELOG.md entry, and commit the result with a `vX.Y.Z` message. Use when cutting a release or tagging a new version of volley.
 argument-hint: "[major|minor|patch]"
 disable-model-invocation: true
-allowed-tools: Read, Edit, Write, Bash(pnpm version*), Bash(git log*), Bash(git diff*), Bash(git status*), Bash(git add *), Bash(git commit *), Bash(git tag *), Bash(node -e *), Bash(cat *)
+allowed-tools: Read, Edit, Write, Bash(pnpm version*), Bash(pnpm check:linux*), Bash(gh run list*), Bash(git rev-parse*), Bash(git fetch*), Bash(git log*), Bash(git diff*), Bash(git status*), Bash(git add *), Bash(git commit *), Bash(git tag *), Bash(node -e *), Bash(cat *)
 ---
 
 # version
@@ -29,6 +29,12 @@ The "last release commit" line finds the most recent commit whose message is a b
 1. **Validate the bump type.** `$ARGUMENTS` must be exactly `major`, `minor`, or `patch`. If it's empty or anything else, stop and tell the user the valid options — don't guess.
 
 2. **Refuse to run on a dirty tree.** If `git status --short` above shows *any* uncommitted changes, stop. A release commit must contain *only* the version bump and changelog. The user needs to commit or stash first.
+
+   Then **make sure this commit has run on Linux.** volley is written on a Mac and CI runs on Linux, and v0.13.0's publish failed on eight tests that had only ever run on macOS. Either is enough:
+   - HEAD is already on `origin/main` and its CI run is green: `git fetch origin`, compare `git rev-parse HEAD origin/main`, then `gh run list --commit <sha> --workflow CI --json conclusion`.
+   - `pnpm check:linux` passes. It runs the whole check in a Linux container and needs Docker running.
+
+   If neither holds, stop and say which failed. If Docker isn't running and HEAD isn't pushed, tell the user and ask whether to go on without it — don't skip it silently.
 
 3. **Compute the new version.** Use the current version from the preflight context and apply the bump per semver:
    - `major`: `X.Y.Z` → `(X+1).0.0`
@@ -96,7 +102,7 @@ The "last release commit" line finds the most recent commit whose message is a b
    ```
    The pushed tag is what ships the release: `publish.yaml` publishes to npm through trusted publishing (pausing for approval in the `npm-publish` environment) and `release.yaml` creates the GitHub Release with this CHANGELOG section as its notes.
 
-8. **Report back.** Tell the user: the old version, the new version, the commit SHA, and the number of commits summarized. Do *not* push — publishing to `origin` is the user's call, and they may want to fold the release into a larger push. Tell them the push that ships it: `git push origin main vX.Y.Z`.
+8. **Report back.** Tell the user: the old version, the new version, the commit SHA, and the number of commits summarized. Do *not* push — publishing to `origin` is the user's call, and they may want to fold the release into a larger push. Tell them the two pushes that ship it, in order: `git push origin main`, then, once CI is green on that commit, `git push origin vX.Y.Z`. The tag is what publishes, so it goes last: a tag pushed with a red `main` leaves a GitHub Release for a version npm never got.
 
 ## When to use this skill
 
@@ -114,4 +120,4 @@ The "last release commit" line finds the most recent commit whose message is a b
 - **`CHANGELOG.md` exists but has no `# Changelog` heading.** Prepend the new heading plus the new section; leave the old content below untouched.
 - **Commit list contains merge commits.** Drop them from the summary unless they introduced something not present in the squashed commits. `--no-merges` on the log is fine if the output is noisy.
 - **A commit is marked with `BREAKING:` or `!:` but the user asked for `patch` or `minor`.** Warn the user and ask if they meant `major`. Don't override silently.
-- **No verify step is needed.** A version-string + CHANGELOG diff cannot affect the code-facing checkride slots (`types`, `lint`, `struct`, `dead`, `dupes`, `test`). The `links` slot does check relative markdown links, so if the new entry links to a file, run `pnpm check` before committing. Release-readiness of the actual code is the user's concern before invoking this skill.
+- **The release commit itself needs no check.** A version-string + CHANGELOG diff cannot affect the code-facing checkride slots (`types`, `lint`, `struct`, `dead`, `dupes`, `test`), so step 2's Linux run on the commit before it stands for the release. The `links` slot does check relative markdown links, so if the new entry links to a file, run `pnpm check` before committing.

@@ -2151,8 +2151,25 @@ pnpm install
 pnpm test          # vitest
 pnpm typecheck     # tsc --noEmit
 pnpm check         # checkride — volley dogfoods its own definition of done
+pnpm check:linux   # the same check on Linux, in a container (needs Docker)
 pnpm build         # tsdown → dist/
 pnpm diagram       # draw the flow from src/flow.ts with describe.diagram
+```
+
+`pnpm check` runs on the machine you are on, and volley holds a seat out of
+the state root one way on macOS (Seatbelt) and another on Linux (Landlock).
+`pnpm check:linux` copies the working tree, uncommitted edits included, into a
+`node:24` container and runs the check there as CI does, so a Mac finds a
+Linux-only failure before a push. `pnpm check:linux test/unit/x.test.ts` runs
+only those test files. Its kernel is Docker Desktop's, not GitHub's, so CI is
+still the last word.
+
+The suites that start real containers are opt-in, and CI's `container` job
+runs them on every push:
+
+```sh
+docker build -t volley-sandbox:latest .
+VOLLEY_SANDBOX_TEST=1 pnpm test
 ```
 
 Live smoke tests against the real `claude` CLI and real checkride are opt-in:

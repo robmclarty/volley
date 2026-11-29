@@ -67,6 +67,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "check": "checkride",
+    "check:linux": "bash scripts/check_linux.sh",
     "diagram": "fascicle-diagram src/diagram.ts"
   },
   "dependencies": {

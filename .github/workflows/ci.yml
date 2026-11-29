@@ -30,8 +30,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The full checkride gate volley dogfoods: types, lint, struct, dead, test,
-      # links. Live tests (VOLLEY_LIVE) and the real-Docker sandbox test (needs
-      # the volley-sandbox image) gate themselves off on a hosted runner.
+      # links. Live tests (VOLLEY_LIVE) gate themselves off on a hosted runner,
+      # and the real-Docker suites run in the `container` job below.
       - name: Check suite
         run: pnpm check
       - name: Build
@@ -65,3 +65,35 @@ jobs:
             !.check/coverage/**
           retention-days: 14
           if-no-files-found: ignore
+
+  # The suites that start real containers: the hardened sandbox, the Landlock
+  # launcher inside it, and the gate check held out of the state root there.
+  # They need the volley-sandbox image, so they gate themselves off in `check`
+  # and nothing ran them until this job. A job of its own, so the image build
+  # never slows the check's verdict.
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the sandbox image
+        run: docker build -t volley-sandbox:latest .
+      # The suites skip, and the job would pass having run nothing, when the
+      # daemon or the image isn't there. Fail here instead.
+      - name: The image and the daemon are there
+        run: docker info > /dev/null && docker image inspect volley-sandbox:latest > /dev/null
+      - name: Container suites
+        env:
+          VOLLEY_SANDBOX_TEST: '1'
+        run: >-
+          pnpm exec vitest run
+          test/integration/sandbox.test.ts
+          test/integration/landlock.test.ts
+          test/integration/check_confined.test.ts
