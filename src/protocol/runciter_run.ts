@@ -28,7 +28,8 @@ import {
   exit_code_for_error,
   exit_code_for_status,
 } from '../exit_codes.js';
-import { format_attention } from '../attention.js';
+import { evidence_text, format_attention } from '../attention.js';
+import type { AttentionReason } from '../attention.js';
 import { items_from_lines } from '../contract/index.js';
 import { format_item } from '../render/index.js';
 import type { RunSummary } from '../summary.js';
@@ -151,6 +152,8 @@ const attention_entry_schema = z.strictObject({
   where: text.max(ATTENTION_TEXT_MAX_CHARS),
   fact: text.max(ATTENTION_TEXT_MAX_CHARS),
 });
+
+export type RunAttention = z.output<typeof attention_entry_schema>;
 
 /** `RunOutput` (§5.4). Strict: a misspelled or unknown key is runciter's
  * `protocol_error`, so a field is never silently lost. */
@@ -386,6 +389,28 @@ function cut(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
 
+/** `value` cut to `max`, or `fallback` when nothing is left of it. */
+function cut_or(value: string, max: number, fallback: string): string {
+  return value.trim() === '' ? fallback : cut(value, max);
+}
+
+/** The run's attention reasons as the `RunOutput` sends them, one entry a
+ * reason and every one the run raised (D3 (cut-not-refuse)): its kind, where
+ * to look as stderr prints it (D11 (where-as-typed)), and the fact. Each
+ * string is cut to its cap rather than refused, since runciter refuses the
+ * whole output for one string over it, and a string that would be empty is
+ * the kind. runciter keeps the first 20 itself. */
+export function attention_entries(reasons: readonly AttentionReason[]): RunAttention[] {
+  return reasons.map((reason) => {
+    const kind = cut_or(reason.kind, ATTENTION_KIND_MAX_CHARS, 'attention');
+    return {
+      kind,
+      where: cut_or(evidence_text(reason.evidence), ATTENTION_TEXT_MAX_CHARS, kind),
+      fact: cut_or(reason.text, ATTENTION_TEXT_MAX_CHARS, kind),
+    };
+  });
+}
+
 /** What a `needs_person` ending says when the run left it no line of its
  * own, by its reason, so a stop for a person is never an empty detail. */
 const NEEDS_PERSON_FALLBACK: Readonly<Record<NeedsPersonReason, string>> = {
@@ -473,7 +498,10 @@ export type OutputExtras = {
  * item's command and what it showed, the refuted commands, and the paths of
  * the contract, verdict and evidence under `<run_dir>/volley/<run_id>/`, and
  * whose `attention` lists the reasons a person might look, which change
- * neither `status` nor `fail_reason`; of
+ * neither `status` nor `fail_reason` (C4 (no-threshold)). They also go at
+ * the top level as `attention`, on a pass or a failure, whenever the run
+ * raised any (D12 (attention-on-any-output)), since runciter reads them there
+ * and stores `data` unread; of
  * the hidden tests it carries only counts and the failed items' ids, as
  * every other reader of the summary gets (keyframes C12 (hidden-holdout)).
  */
@@ -490,6 +518,7 @@ export function result_to_output(summary: RunSummary, extras: OutputExtras = {})
         ? status_line
         : `${status_line}\n\n${feedback}`;
   const artifacts = extras.artifacts ?? [];
+  const attention = attention_entries(summary.attention ?? []);
   const detail =
     reason === 'needs_person' ? needs_person_detail(summary, extras.conflict_note ?? null) : error_detail(extras.error);
   return {
@@ -499,6 +528,7 @@ export function result_to_output(summary: RunSummary, extras: OutputExtras = {})
     ...(reason === null ? {} : { fail_reason: reason }),
     ...(detail === null ? {} : { detail }),
     ...(artifacts.length === 0 ? {} : { artifacts }),
+    ...(attention.length === 0 ? {} : { attention }),
     lessons: [],
     usage: {
       cost_usd: summary.total_cost_usd,

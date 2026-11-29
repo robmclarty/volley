@@ -307,8 +307,12 @@ function commit_seed(): void {
  * nothing past the caller's items, a test per item, a builder that writes
  * every feature, a quiet review and a verifier that finds each holding.
  * Given a `conflict_note`, the builder also writes it as the file that flags
- * a test as conflicting with the goal, and the run stops for a person. */
-function full_run_engine(log: string, conflict_note?: string): MockEngine {
+ * a test as conflicting with the goal, and the run stops for a person; given
+ * `files`, it writes each of them too. */
+function full_run_engine(
+  log: string,
+  build: { conflict_note?: string; files?: Record<string, string> } = {},
+): MockEngine {
   return mock_engine((call) => {
     const seat = seat_of(call);
     if (seat === 'contract writer') return { content: { items: [] }, cost_usd: 0.01 };
@@ -362,7 +366,8 @@ function full_run_engine(log: string, conflict_note?: string): MockEngine {
           mkdirSync(join(workspace, 'src'), { recursive: true });
           writeFileSync(join(workspace, feature_path(name)), `${name}\n`);
         }
-        if (conflict_note !== undefined) writeFileSync(join(workspace, TEST_CONFLICT_FILE), conflict_note);
+        for (const [path, content] of Object.entries(build.files ?? {})) writeFileSync(join(workspace, path), content);
+        if (build.conflict_note !== undefined) writeFileSync(join(workspace, TEST_CONFLICT_FILE), build.conflict_note);
       },
     };
   });
@@ -417,6 +422,7 @@ describe('volley run --protocol runciter.run/1 --verify always, on the mock engi
     expect(output.status).toBe('passed');
     expect(output).not.toHaveProperty('fail_reason');
     expect(output.summary.split('\n')[0]).toBe('volley: satisfied after 1 round, 3 of 3 items pass.');
+    expect(output).not.toHaveProperty('attention');
     expect(output.summary).toContain('S2 (running-the-tool-writes-src-beta): pass, `test -f src/beta.txt` showed: the file is there');
     const data = output.data as RunSummary;
     expect(data.status).toBe('satisfied');
@@ -437,8 +443,26 @@ describe('volley run --protocol runciter.run/1 --verify always, on the mock engi
     expect(wire).not.toContain(`echo "ran`);
   });
 
+  it('sends the reasons the run raised as top-level attention, and none when it raised none', async () => {
+    const files = { 'requirements.txt': 'requests==2.32.3\n', 'go.mod': 'module example.com/tool\n' };
+    const { served } = await serve_full_run((log) => full_run_engine(log, { files }));
+    expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    const output = one_output(served.stdout);
+    expect(output.status).toBe('passed');
+    expect(output.attention).toEqual([
+      { kind: 'dependency_manifest', where: 'go.mod', fact: 'the build changed go.mod, which names what the project depends on' },
+      {
+        kind: 'dependency_manifest',
+        where: 'requirements.txt',
+        fact: 'the build changed requirements.txt, which names what the project depends on',
+      },
+    ]);
+    for (const entry of output.attention ?? []) expect(Object.keys(entry).sort()).toEqual(['fact', 'kind', 'where']);
+    expect((output.data as RunSummary).attention).toHaveLength(2);
+  });
+
   it('says needs_person on a test conflict, its detail the ending line and the note the build wrote, and exits 0', async () => {
-    const { served } = await serve_full_run((log) => full_run_engine(log, CONFLICT_NOTE));
+    const { served } = await serve_full_run((log) => full_run_engine(log, { conflict_note: CONFLICT_NOTE }));
     expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
     const output = one_output(served.stdout);
     expect(output.status).toBe('failed');

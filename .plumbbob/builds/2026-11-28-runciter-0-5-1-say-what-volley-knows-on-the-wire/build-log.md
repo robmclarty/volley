@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: runciter 0.5.1: say what volley knows on the wire
 
-**Current step:** 2 — feat(protocol): say needs_person, with the question in detail
+**Current step:** 3 — feat(protocol): send the attention reasons at the top level
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -24,7 +24,7 @@ line above. Only ONE step is in flight; a step is done only after a checkpoint:
 check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 
 - ☑ 1. feat(protocol): take runciter 0.5.1's fail reasons and attention
-- ☐ 2. feat(protocol): say needs_person, with the question in detail
+- ☑ 2. feat(protocol): say needs_person, with the question in detail
 - ☐ 3. feat(protocol): send the attention reasons at the top level
 - ☐ 4. feat(protocol): list the contract, verdict and conflict note as artifacts
 - ☐ 5. feat(protocol): end a red seed as a seed_red RunOutput
@@ -96,3 +96,4 @@ folder, so it rides the branch into the PR.)*
   step's test will show it.
 
 - 2026-11-29 — step 1 checkpointed · 2c79196fb — feat(protocol): take runciter 0.5.1's fail reasons and attention (1 drift, 7m)
+- 2026-11-29 — step 2 checkpointed · 87b2b00c6 — feat(protocol): say needs_person, with the question in detail (1 red, 9m)

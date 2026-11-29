@@ -214,7 +214,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
    - seam: `src/protocol/runciter_run.ts`, `test/unit/protocol.test.ts`, `test/fixtures/runciter_attentive_outputs.json`
    - proof: `pnpm vitest run test/unit/protocol.test.ts` passes; volley's schema copy parses the six outputs of runciter's `attentive.ts` fixture, takes `needs_person` and `seed_red`, and refuses an attention entry with a fourth key, an empty string or a string past its cap
    - model: sonnet (a schema transcribed field for field)
-2. [ ] feat(protocol): say needs_person, with the question in detail
+2. [x] feat(protocol): say needs_person, with the question in detail
    - seam: `src/protocol/runciter_run.ts`, `src/protocol/serve.ts`, `test/unit/protocol.test.ts`, `test/integration/protocol_cli.test.ts`
    - proof: `pnpm vitest run test/unit/protocol.test.ts test/integration/protocol_cli.test.ts` passes; a protocol run that ends on a test conflict writes `status: "failed"`, `fail_reason: "needs_person"`, a `detail` that opens on the ending's line and holds the note's opening, and exits 0; each of the four `needs_person` reasons gives a non-empty `detail` of at most 4000 characters
    - model: opus (four endings, one of them read from disk)

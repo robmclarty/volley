@@ -9,6 +9,7 @@ import { EMPTY_USAGE } from '../../src/cost.js';
 import {
   ATTENTION_KIND_MAX_CHARS,
   ATTENTION_TEXT_MAX_CHARS,
+  attention_entries,
   check_from_verify,
   criteria_items,
   CRITIC_FEEDBACK_ARTIFACT,
@@ -19,7 +20,9 @@ import {
   run_output_schema,
   SUMMARY_MAX_CHARS,
 } from '../../src/protocol/index.js';
-import type { RunciterRunInput } from '../../src/protocol/index.js';
+import type { RunAttention, RunciterRunInput } from '../../src/protocol/index.js';
+import { ATTENTION_KINDS } from '../../src/attention.js';
+import type { AttentionReason } from '../../src/attention.js';
 import type { RunSummary } from '../../src/summary.js';
 import { check_error, phase_error } from '../../src/types.js';
 import type { RunStatus, VerifySummary } from '../../src/types.js';
@@ -491,6 +494,80 @@ describe('result_to_output for a stop for a person', () => {
     const output = result_to_output(stopped(undefined));
     expect(output.fail_reason).toBe('needs_person');
     expect(output.detail).toBe('the run stopped for a person');
+  });
+});
+
+describe('the attention reasons at the top level', () => {
+  const two: AttentionReason[] = [
+    { kind: 'review_lead', evidence: { file: 'src/limiter.ts', line: 42 }, text: 'burst: the window resets early' },
+    { kind: 'cannot_verify', evidence: { item: 'S2' }, text: 'S2 (burst) stands at cannot_verify' },
+  ];
+
+  it('sends one entry a reason, with no key but kind, where and fact, where as stderr prints it', () => {
+    const output = result_to_output(
+      run_summary({ status: 'satisfied', final_verdict: null, verify: verdict(), attention: two }),
+    );
+    const expected: RunAttention[] = [
+      { kind: 'review_lead', where: 'src/limiter.ts:42', fact: 'burst: the window resets early' },
+      { kind: 'cannot_verify', where: 'S2', fact: 'S2 (burst) stands at cannot_verify' },
+    ];
+    expect(output.attention).toEqual(expected);
+    for (const entry of output.attention ?? []) expect(Object.keys(entry).sort()).toEqual(['fact', 'kind', 'where']);
+    expect(run_output_schema.safeParse(output).success).toBe(true);
+    // The summary's own lines and data stay as they were (D6 (summary-and-data-stay)).
+    expect(output.summary).toContain('attention:\n- review_lead at src/limiter.ts:42: burst: the window resets early');
+    expect((output.data as RunSummary).attention).toEqual(two);
+  });
+
+  it('sends them on a failure too, and no attention key when the run raised none', () => {
+    const failed = result_to_output(
+      run_summary({ status: 'not_converged', final_verdict: null, verify: verdict(), attention: two }),
+    );
+    expect(failed.status).toBe('failed');
+    expect(failed.attention).toHaveLength(2);
+    for (const attention of [[], undefined]) {
+      const quiet = result_to_output(
+        run_summary({ status: 'satisfied', final_verdict: null, verify: verdict(), ...(attention ? { attention } : {}) }),
+      );
+      expect(quiet).not.toHaveProperty('attention');
+    }
+  });
+
+  it('holds each of the five kinds to the caps, cutting a 600-character text rather than refusing it', () => {
+    const long = 'x'.repeat(600);
+    const evidence: Record<(typeof ATTENTION_KINDS)[number], AttentionReason['evidence']> = {
+      standing_test: { path: long },
+      review_lead: { file: long, line: 7 },
+      cannot_verify: { item: long },
+      contract_changed: { item: long },
+      dependency_manifest: { path: long },
+    };
+    for (const kind of ATTENTION_KINDS) {
+      const [entry] = attention_entries([{ kind, evidence: evidence[kind], text: long }]);
+      expect(entry?.kind, kind).toBe(kind);
+      expect(entry?.where.length, kind).toBe(ATTENTION_TEXT_MAX_CHARS);
+      expect(entry?.fact.length, kind).toBe(ATTENTION_TEXT_MAX_CHARS);
+      const output = result_to_output(
+        run_summary({
+          status: 'satisfied',
+          final_verdict: null,
+          verify: verdict(),
+          attention: [{ kind, evidence: evidence[kind], text: long }],
+        }),
+      );
+      expect(run_output_schema.safeParse(output).success, kind).toBe(true);
+    }
+  });
+
+  it('gives an entry that would be empty its kind as text, and sends every reason past runciter\'s 20', () => {
+    const [blank] = attention_entries([{ kind: 'dependency_manifest', evidence: { path: '' }, text: '  ' }]);
+    expect(blank).toEqual({ kind: 'dependency_manifest', where: 'dependency_manifest', fact: 'dependency_manifest' });
+    const many = Array.from({ length: 25 }, (_, n): AttentionReason => ({
+      kind: 'cannot_verify',
+      evidence: { item: `S${String(n + 1)}` },
+      text: 'no reproduced command',
+    }));
+    expect(attention_entries(many)).toHaveLength(25);
   });
 });
 

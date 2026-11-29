@@ -6,6 +6,7 @@
 export {
   ATTENTION_KIND_MAX_CHARS,
   ATTENTION_TEXT_MAX_CHARS,
+  attention_entries,
   check_from_verify,
   criteria_items,
   CRITIC_FEEDBACK_ARTIFACT,
@@ -17,6 +18,6 @@ export {
   run_output_schema,
   SUMMARY_MAX_CHARS,
 } from './runciter_run.js';
-export type { RunciterRunInput } from './runciter_run.js';
+export type { RunAttention, RunciterRunInput } from './runciter_run.js';
 export { process_io, serve_protocol } from './serve.js';
 export type { ProtocolIo } from './serve.js';

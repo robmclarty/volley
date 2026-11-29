@@ -187,8 +187,10 @@ export function attention_reasons(input: AttentionInput): AttentionReason[] {
   return reasons;
 }
 
-/** Where a reason points, as a line names it. */
-function evidence_text(evidence: AttentionEvidence): string {
+/** Where a reason points, as a line names it and a person types it into an
+ * editor: `path:line` for a file and line, the item's id, or the path (D11
+ * (where-as-typed) in the runciter 0.5.1 build). */
+export function evidence_text(evidence: AttentionEvidence): string {
   if ('file' in evidence) return `${evidence.file}:${String(evidence.line)}`;
   return 'item' in evidence ? evidence.item : evidence.path;
 }
