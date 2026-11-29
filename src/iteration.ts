@@ -362,24 +362,32 @@ function archived_restart(recorded: unknown): LoopState['restart'] {
 /** Write what a check that ran left, into `dir`: checkride's summary, each
  * slot's raw output and the digest, or a command's log and exit code. An
  * iteration's archive keeps it under `check/`, and the seed gate keeps its own
- * under the run's `seed_gate/`. */
-export function archive_check(dir: string, check: CheckResult): void {
+ * under the run's `seed_gate/`. The names it wrote, each a file directly in
+ * `dir`, in the order it wrote them. */
+export function archive_check(dir: string, check: CheckResult): string[] {
   mkdirSync(dir, { recursive: true });
+  const written: string[] = [];
+  const put = (name: string, content: string | Buffer): void => {
+    writeFileSync(join(dir, name), content);
+    if (!written.includes(name)) written.push(name);
+  };
   if (check.runner === 'checkride') {
-    if (check.summary !== undefined) write_json(join(dir, 'summary.json'), check.summary);
-    for (const artifact of check.detail) {
-      if (artifact.path !== null && existsSync(artifact.path)) {
-        writeFileSync(join(dir, basename(artifact.path)), readFileSync(artifact.path));
-      }
+    if (check.summary !== undefined) {
+      write_json(join(dir, 'summary.json'), check.summary);
+      written.push('summary.json');
     }
-    if (check.digest !== undefined) writeFileSync(join(dir, 'digest.md'), check.digest);
+    for (const artifact of check.detail) {
+      if (artifact.path !== null && existsSync(artifact.path)) put(basename(artifact.path), readFileSync(artifact.path));
+    }
+    if (check.digest !== undefined) put('digest.md', check.digest);
     // A checkride check has a log only when it was rejected, and the log
     // says so.
-    if (check.log !== undefined) writeFileSync(join(dir, 'check.log'), check.log);
-    return;
+    if (check.log !== undefined) put('check.log', check.log);
+    return written;
   }
-  writeFileSync(join(dir, 'check.log'), check.log ?? '');
-  writeFileSync(join(dir, 'check.exit'), `${String(check.exit_code)}\n`);
+  put('check.log', check.log ?? '');
+  put('check.exit', `${String(check.exit_code)}\n`);
+  return written;
 }
 
 /** Archive one completed iteration: verdict files, check artifacts, the

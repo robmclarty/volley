@@ -1042,7 +1042,11 @@ export type VolleyPhase = 'builder' | 'critic' | 'tester' | 'check' | 'contract'
 /** Recoverable domain failures surface as `kind`-tagged Error values (the
  * same discrimination style as fascicle's error taxonomy) so the top-level
  * handler maps them to exit codes without string matching or instanceof. */
-export type ConfigError = Error & { kind: 'config_error' };
+export type ConfigError = Error & { kind: 'config_error'; seed_red?: SeedGateKept };
+
+/** Where a red seed gate kept its output: the directory, and the names of
+ * the files it wrote there, each directly in it. */
+export type SeedGateKept = { dir: string; files: string[] };
 
 export type CheckError = Error & { kind: 'check_error' };
 
@@ -1055,6 +1059,21 @@ export type PhaseError = Error & {
 
 export function config_error(message: string): ConfigError {
   return Object.assign(new Error(message), { kind: 'config_error' as const });
+}
+
+/** The seed gate's refusal: a config error, which the plain CLI exits 5 on
+ * as on any other, that says it is a red seed and where its output is kept,
+ * so protocol mode can end it as a `seed_red` output rather than a broken
+ * runner (D5 (seed-red-is-an-output)). */
+export function seed_red_error(message: string, kept: SeedGateKept): ConfigError {
+  return Object.assign(new Error(message), { kind: 'config_error' as const, seed_red: kept });
+}
+
+/** The red seed a config error names, or null for any other error. */
+export function seed_red_of_error(err: unknown): SeedGateKept | null {
+  if (error_kind(err) !== 'config_error' || typeof err !== 'object' || err === null || !('seed_red' in err)) return null;
+  const { seed_red } = err as { seed_red?: SeedGateKept };
+  return seed_red ?? null;
 }
 
 export function check_error(message: string): CheckError {

@@ -22,7 +22,7 @@ import { run_volley } from '../../src/orchestrator.js';
 import { seed_gate_phase } from '../../src/phases.js';
 import { same_as_seed, SEED_GATE_DIR, seed_red_of, seed_unchanged_after } from '../../src/seed_gate.js';
 import type { Renderer } from '../../src/render/renderer.js';
-import { error_kind } from '../../src/types.js';
+import { error_kind, seed_red_of_error } from '../../src/types.js';
 import type { ResolvedConfig } from '../../src/types.js';
 import { run_state_dir } from '../../src/workspace.js';
 import { silent_renderer, temp_git_workspace, test_config } from '../helpers/harness.js';
@@ -130,6 +130,11 @@ describe('the seed gate under --verify always', () => {
       expect(check_runs(f)).toBe(1);
 
       const dir = join(run_state_dir(f.config), SEED_GATE_DIR);
+      // It says it is a red seed, and which files it kept, for protocol
+      // mode's seed_red output; the plain CLI still exits 5 on it (D5
+      // (seed-red-is-an-output)).
+      expect(seed_red_of_error(failed)).toEqual({ dir, files: ['check.log', 'check.exit'] });
+      expect(seed_red_of_error(new Error('other'))).toBeNull();
       const message = (failed as Error).message;
       expect(message).toContain('the gate is red on the seed, before any build');
       expect(message).toContain('the check exited 1');

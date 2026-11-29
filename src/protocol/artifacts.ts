@@ -19,12 +19,13 @@
  * run's output.
  */
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { STANDING_EVIDENCE_PATH } from '../attention.js';
 import { TEST_CONFLICT_FILE } from '../builder.js';
 import { HIDDEN_RUNS_DIR } from '../hidden_tests.js';
 import { CRITIC_FEEDBACK_ARTIFACT, needs_person_noted, verdict_report } from './runciter_run.js';
 import type { RunArtifact, VerdictOfRun } from './runciter_run.js';
+import type { SeedGateKept } from '../types.js';
 
 /** Where a warning goes: the run's renderer. */
 type Warn = (message: string) => void;
@@ -120,6 +121,54 @@ const STANDING_ARTIFACT: RunArtifact = {
   title: "The gate re-run with the seed's tests",
 };
 
+/** What a seed gate's file is, by its name. */
+function media_type_of(name: string): string {
+  if (name.endsWith('.json')) return 'application/json';
+  return name.endsWith('.md') ? 'text/markdown' : 'text/plain';
+}
+
+/** Copy one source's text into the artifacts, to its artifact when it
+ * landed, warning and listing nothing when it didn't. */
+function copy_out(dir: string, source: Source, warn: Warn): { text: string | null; artifact: RunArtifact | null } {
+  let text: string | null;
+  try {
+    text = source.text();
+  } catch (err) {
+    warn(`${source.what} isn't read, so it isn't listed: ${message_of(err)}`);
+    return { text: null, artifact: null };
+  }
+  if (text === null) return { text: null, artifact: null };
+  try {
+    mkdirSync(dirname(join(dir, source.artifact.path)), { recursive: true });
+    write_unfollowed(join(dir, source.artifact.path), text);
+    return { text, artifact: source.artifact };
+  } catch (err) {
+    warn(`${source.what} couldn't be copied to ${dir}, so it isn't listed: ${message_of(err)}`);
+    return { text, artifact: null };
+  }
+}
+
+/** Copy the files a red seed gate kept into `<run_dir>/artifacts/seed-gate/`
+ * (D5 (seed-red-is-an-output)), by the names the gate wrote, never a walk of
+ * its directory. The gate ran before any seat, so no hidden test exists yet,
+ * and the names are held to the same rules as every other copy. */
+export function keep_seed_gate(kept: SeedGateKept, run_dir: string, warn: Warn): RunArtifact[] {
+  const dir = join(run_dir, 'artifacts');
+  const artifacts: RunArtifact[] = [];
+  for (const name of kept.files) {
+    if (name === '' || name.includes('/') || name.includes('\\') || name === '..' || name === '.') continue;
+    const artifact: RunArtifact = {
+      name: `seed-gate/${name}`,
+      path: `seed-gate/${name}`,
+      media_type: media_type_of(name),
+      title: `The seed gate's ${name}`,
+    };
+    const copied = copy_out(dir, { artifact, text: () => read_under(kept.dir, name), what: `the seed gate's ${name}` }, warn);
+    if (copied.artifact !== null) artifacts.push(copied.artifact);
+  }
+  return artifacts;
+}
+
 /** The path, from the run's state directory, of the latest iteration's
  * archived conflict note, or null when no iteration kept one. */
 function conflict_note_path(state: string): string | null {
@@ -177,23 +226,10 @@ export function keep_artifacts(state: string, summary: VerdictOfRun, run_dir: st
   const kept: Kept = { feedback: null, conflict_note: null, artifacts: [] };
   const dir = join(run_dir, 'artifacts');
   for (const source of sources) {
-    let text: string | null;
-    try {
-      text = source.text();
-    } catch (err) {
-      warn(`${source.what} isn't read, so it isn't listed: ${message_of(err)}`);
-      continue;
-    }
-    if (text === null) continue;
-    if (source.artifact === CRITIC_FEEDBACK_ARTIFACT) kept.feedback = text;
-    if (source.artifact === CONFLICT_ARTIFACT) kept.conflict_note = text;
-    try {
-      mkdirSync(dir, { recursive: true });
-      write_unfollowed(join(dir, source.artifact.path), text);
-      kept.artifacts.push(source.artifact);
-    } catch (err) {
-      warn(`${source.what} couldn't be copied to ${dir}, so it isn't listed: ${message_of(err)}`);
-    }
+    const copied = copy_out(dir, source, warn);
+    if (source.artifact === CRITIC_FEEDBACK_ARTIFACT) kept.feedback = copied.text;
+    if (source.artifact === CONFLICT_ARTIFACT) kept.conflict_note = copied.text;
+    if (copied.artifact !== null) kept.artifacts.push(copied.artifact);
   }
   return kept;
 }

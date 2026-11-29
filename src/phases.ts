@@ -79,7 +79,7 @@ import { names_gate_command } from './verifier/gate_command.js';
 import { rerun_in_seed_form, standing_line, STANDING_TESTS_DIR } from './standing_tests.js';
 import type { StandingTests } from './standing_tests.js';
 import { archive_seed_gate, seed_gate_red_ok, seed_gate_refusal, seed_red_of, seed_unchanged_after } from './seed_gate.js';
-import { config_error, error_kind, phase_error } from './types.js';
+import { config_error, error_kind, phase_error, seed_red_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
 import type { CheckedReport } from './verdict.js';
 import { merge_narrow, record_commands, reproduce_report, rerun_recorded, standing_items } from './verifier/index.js';
@@ -1601,9 +1601,9 @@ export async function seed_gate_phase(
     renderer.info('seed gate: green');
     return s;
   }
-  const dir = archive_seed_gate(config, result);
-  if (config.seed_gate !== 'red-ok') throw config_error(seed_gate_refusal(result, dir));
-  renderer.warn(seed_gate_red_ok(result, dir));
+  const kept = archive_seed_gate(config, result);
+  if (config.seed_gate !== 'red-ok') throw seed_red_error(seed_gate_refusal(result, kept.dir), kept);
+  renderer.warn(seed_gate_red_ok(result, kept.dir));
   // Kept for the rounds to compare against: a half whose first two end red
   // the same way stops for a person (D68 (red-seed-unchanged-stops)).
   return { ...s, seed_red: seed_red_of(result) };

@@ -474,6 +474,24 @@ function verdict_text(summary: VerdictOfRun, verdict: VerifySummary): string {
   return [status_line, items.join('\n'), reasons.join('\n'), attention].filter((part) => part !== '').join('\n\n');
 }
 
+/** The `RunOutput` for a run the seed gate stopped before any seat (D5
+ * (seed-red-is-an-output)): failed, `seed_red`, the refusal as the detail,
+ * one line for a summary, zero cost, and the seed gate's files as its
+ * artifacts. No run summary exists that early, so it carries no `data` and
+ * no `attention`. */
+export function seed_red_output(refusal: string, artifacts: RunArtifact[] = []): RunciterRunOutput {
+  return {
+    protocol: RUN_PROTOCOL,
+    status: 'failed',
+    summary: 'volley: the check was red on the seed, before any build, so nothing was built and no seat was called.',
+    fail_reason: 'seed_red',
+    detail: cut(refusal.trim() === '' ? 'the check was red on the seed' : refusal, DETAIL_MAX_CHARS),
+    ...(artifacts.length === 0 ? {} : { artifacts }),
+    lessons: [],
+    usage: { cost_usd: 0, cost_source: 'estimated', input_tokens: 0, output_tokens: 0 },
+  };
+}
+
 /** A full run's verdict as a person reads it, uncut, for the `verdict.md`
  * artifact (D4 (artifacts-by-name)); null for a run with no verdict. */
 export function verdict_report(summary: VerdictOfRun): string | null {

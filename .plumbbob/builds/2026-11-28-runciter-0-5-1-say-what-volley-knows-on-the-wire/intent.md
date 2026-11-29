@@ -222,7 +222,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
    - seam: `src/protocol/runciter_run.ts`, `src/attention.ts`, `test/unit/protocol.test.ts`, `test/integration/protocol_cli.test.ts`
    - proof: `pnpm vitest run test/unit/protocol.test.ts test/integration/protocol_cli.test.ts` passes; a full run that raises two reasons writes two entries with no key but `kind`, `where` and `fact`, one that raises none writes no `attention` key, and each of the five kinds is held to the caps with a 600-character text
    - model: sonnet (a pure mapping with caps)
-4. [ ] feat(protocol): list the contract, verdict and conflict note as artifacts
+4. [x] feat(protocol): list the contract, verdict and conflict note as artifacts
    - seam: `src/protocol/artifacts.ts`, `src/protocol/serve.ts`, `src/protocol/runciter_run.ts`, `test/unit/protocol_artifacts.test.ts`, `test/integration/protocol_cli.test.ts`
    - like: `src/protocol/serve.ts`
    - proof: `pnpm vitest run test/unit/protocol_artifacts.test.ts test/integration/protocol_cli.test.ts` passes; a `needs_person` run's output lists the conflict note and the contract on a failed output, each file is in `<run_dir>/artifacts/`, a link at a source path is not followed, and with files planted under `tests/hidden/` no copied file comes from there

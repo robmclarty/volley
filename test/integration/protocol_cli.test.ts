@@ -488,6 +488,41 @@ describe('volley run --protocol runciter.run/1 --verify always, on the mock engi
     }
   });
 
+  it('ends a seed whose check is red as a seed_red RunOutput, exit 0, its files listed, and calls no seat', async () => {
+    commit_seed();
+    const input = run_input('echo "looked for done.txt"; test -f done.txt');
+    const engine = mock_engine(() => approve_reply());
+    const served = await serve(JSON.stringify(input), engine, {
+      flags: { verify: 'always', critic_provider: 'lmstudio', critic_model: 'qwen', allow_unsandboxed_builder: true },
+    });
+    expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    expect(engine.calls).toHaveLength(0);
+    const output = one_output(served.stdout);
+    expect(output.status).toBe('failed');
+    expect(output.fail_reason).toBe('seed_red');
+    expect(output.detail).toContain('the gate is red on the seed, before any build (the check exited 1)');
+    expect(output.detail).toContain('--seed-gate red-ok');
+    expect(output.summary).toContain('red on the seed');
+    expect(output.usage).toEqual({ cost_usd: 0, cost_source: 'estimated', input_tokens: 0, output_tokens: 0 });
+    expect(output).not.toHaveProperty('data');
+    expect(output).not.toHaveProperty('attention');
+    expect((output.artifacts ?? []).map((artifact) => artifact.path)).toEqual(['seed-gate/check.log', 'seed-gate/check.exit']);
+    const artifacts = join(run_dir, 'artifacts');
+    expect(readFileSync(join(artifacts, 'seed-gate', 'check.log'), 'utf8')).toContain('looked for done.txt');
+    expect(readFileSync(join(artifacts, 'seed-gate', 'check.exit'), 'utf8').trim()).toBe('1');
+  });
+
+  it('still exits 2 with no RunOutput for a bad flag under --verify always', async () => {
+    commit_seed();
+    const engine = mock_engine(() => approve_reply());
+    const served = await serve(JSON.stringify(run_input()), engine, {
+      flags: { verify: 'always', seed_gate: 'sometimes', critic_provider: 'lmstudio', critic_model: 'qwen' },
+    });
+    expect(served.code).toBe(PROTOCOL_EXIT_CONTRACT_VIOLATION);
+    expect(served.stdout).toBe('');
+    expect(engine.calls).toHaveLength(0);
+  });
+
   it('refuses criteria a contract cannot hold before any seat is called, naming the item past the cap', async () => {
     const input = run_input();
     const criteria = Array.from({ length: 13 }, (_, n) => `- criterion ${String(n + 1)}`).join('\n');

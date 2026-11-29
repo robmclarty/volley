@@ -24,17 +24,17 @@
  * `src/loop_state.ts`.
  */
 import { archive_check } from './iteration.js';
-import type { CheckResult, ResolvedConfig, SeedRed } from './types.js';
+import type { CheckResult, ResolvedConfig, SeedGateKept, SeedRed } from './types.js';
 import { state_path } from './workspace.js';
 
 /** The directory under the run's state where the seed gate's output is kept. */
 export const SEED_GATE_DIR = 'seed_gate';
 
-/** Keep a red seed gate's output with the run, and say where. */
-export function archive_seed_gate(config: ResolvedConfig, check: CheckResult): string {
+/** Keep a red seed gate's output with the run, and say where and which
+ * files it kept. */
+export function archive_seed_gate(config: ResolvedConfig, check: CheckResult): SeedGateKept {
   const dir = state_path(config, SEED_GATE_DIR);
-  archive_check(dir, check);
-  return dir;
+  return { dir, files: archive_check(dir, check) };
 }
 
 /** Which checks failed, as a person reads it: checkride's failing slots by

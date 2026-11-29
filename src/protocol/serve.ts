@@ -7,8 +7,11 @@
  *
  * The exit code is the protocol's (D11). A run that ends, however it ends, a
  * builder, check or critic error included, exits 0 with a `RunOutput` that says
- * so, which keeps the summary and `data` in runciter's drawer (D28). Bad input,
- * a refused flag (D13) or a config error exits 2, and a failure that leaves no
+ * so, which keeps the summary and `data` in runciter's drawer (D28). A seed
+ * whose check is red ends the same way, as a `seed_red` output, since the
+ * contract was fine and the repo was red (D5 (seed-red-is-an-output)). Bad
+ * input, a refused flag (D13) or any other config error exits 2, and a
+ * failure that leaves no
  * `RunOutput` to write exits 1; either way the last stderr line is a
  * `StdioFailure`, the shape fascicle's `run_stdio` gives it, which runciter
  * takes as the failure's detail.
@@ -33,11 +36,12 @@ import { run_volley } from '../orchestrator.js';
 import type { OrchestratorDeps } from '../orchestrator.js';
 import { build_run_summary } from '../summary.js';
 import type { RunSummary } from '../summary.js';
-import type { ResolvedConfig } from '../types.js';
+import { seed_red_of_error } from '../types.js';
+import type { ResolvedConfig, SeedGateKept } from '../types.js';
 import { run_state_dir, state_path } from '../workspace.js';
-import { keep_artifacts } from './artifacts.js';
-import { input_to_config, result_to_output, run_input_schema, run_output_schema } from './runciter_run.js';
-import type { ProtocolFlags, RunciterRunInput } from './runciter_run.js';
+import { keep_artifacts, keep_seed_gate } from './artifacts.js';
+import { input_to_config, result_to_output, run_input_schema, run_output_schema, seed_red_output } from './runciter_run.js';
+import type { ProtocolFlags, RunciterRunInput, RunciterRunOutput } from './runciter_run.js';
 
 type Renderer = OrchestratorDeps['renderer'];
 
@@ -162,18 +166,29 @@ function summary_left(config: ResolvedConfig): RunSummary | null {
   }
 }
 
+/** A run the seed gate stopped before any seat: its refusal, and where the
+ * gate kept its output. */
+type SeedRedStop = { seed_red: SeedGateKept; refusal: string };
+
 /** The run, to its summary: the result's, or the one an error left behind,
- * with the error. */
+ * with the error; or the seed gate's refusal, which is the repo's state and
+ * not a fault in the input, so it ends as an output (D5
+ * (seed-red-is-an-output)). Every other config error is still the input's. */
 async function run(
   config: ResolvedConfig,
   renderer: Renderer,
   deps: ProtocolDeps,
-): Promise<{ summary: RunSummary; error?: unknown } | Failed> {
+): Promise<{ summary: RunSummary; error?: unknown } | SeedRedStop | Failed> {
   const { renderer_for: _renderer_for, before_run: _before_run, env: _env, ...orchestrator } = deps;
   try {
     const result = await run_volley(config, { ...orchestrator, renderer });
     return { summary: build_run_summary(config, result) };
   } catch (err) {
+    const seed_red = seed_red_of_error(err);
+    if (seed_red !== null) {
+      renderer.error(message_of(err));
+      return { seed_red, refusal: message_of(err) };
+    }
     if (exit_code_for_error(err) === EXIT_CONFIG_ERROR) return failed_on(err, 'run');
     renderer.error(message_of(err));
     const summary = summary_left(config);
@@ -210,14 +225,21 @@ async function serve(argv: ProtocolArgv, io: ProtocolIo, deps: ProtocolDeps): Pr
 
   const ran = await run(config, renderer, deps);
   if ('failure' in ran) return ran;
-  const kept = keep_artifacts(run_state_dir(config), ran.summary, read.input.run_dir, (message) => {
+  const warn = (message: string): void => {
     renderer.warn(message);
-  });
+  };
+  if ('seed_red' in ran) {
+    return write_output(io, seed_red_output(ran.refusal, keep_seed_gate(ran.seed_red, read.input.run_dir, warn)));
+  }
+  const kept = keep_artifacts(run_state_dir(config), ran.summary, read.input.run_dir, warn);
   renderer.final_summary(ran.summary);
+  return write_output(io, result_to_output(ran.summary, { ...kept, ...('error' in ran ? { error: ran.error } : {}) }));
+}
 
-  const checked = run_output_schema.safeParse(
-    result_to_output(ran.summary, { ...kept, ...('error' in ran ? { error: ran.error } : {}) }),
-  );
+/** The one `RunOutput`, held to volley's own strict copy of the schema (C1
+ * (strict-wire)) and written to stdout, to the exit code. */
+async function write_output(io: ProtocolIo, output: RunciterRunOutput): Promise<number | Failed> {
+  const checked = run_output_schema.safeParse(output);
   if (!checked.success) {
     return contract_violation({
       error: "volley's RunOutput failed its own schema",
