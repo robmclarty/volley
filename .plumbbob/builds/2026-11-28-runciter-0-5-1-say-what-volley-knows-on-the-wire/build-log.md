@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: runciter 0.5.1: say what volley knows on the wire
 
-**Current step:** 6 — fix(render): never send a negative done in runciter.progress
+**Current step:** 7 — docs(protocol): the README and CHANGELOG for the 0.5.1 words
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -28,7 +28,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 3. feat(protocol): send the attention reasons at the top level
 - ☑ 4. feat(protocol): list the contract, verdict and conflict note as artifacts
 - ☑ 5. feat(protocol): end a red seed as a seed_red RunOutput
-- ☐ 6. fix(render): never send a negative done in runciter.progress
+- ☑ 6. fix(render): never send a negative done in runciter.progress
 - ☐ 7. docs(protocol): the README and CHANGELOG for the 0.5.1 words
 - ☐ 8. fix(seats): tell the seats the tester's files are the run's own
 - ☐ 9. feat(summary): list the tester's kept tests on the run's record
@@ -100,3 +100,4 @@ folder, so it rides the branch into the PR.)*
 - 2026-11-29 — step 3 checkpointed · 4d5e6f522 — feat(protocol): send the attention reasons at the top level (6m)
 - 2026-11-29 — step 4 checkpointed · 122529f26 — feat(protocol): list the contract, verdict and conflict note as artifacts (9m)
 - 2026-11-29 — step 5 checkpointed · a10f311dd — feat(protocol): end a red seed as a seed_red RunOutput (5m)
+- 2026-11-29 — step 6 checkpointed · fda482e04 — fix(render): never send a negative done in runciter.progress (4m)

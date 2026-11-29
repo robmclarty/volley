@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Protocol mode now says what volley knows in runciter 0.5.1's words. An older runciter refuses an output that carries `needs_person`, `seed_red` or a top-level `attention` as a `protocol_error`, so run volley under runciter 0.5.1 or later.
+
+### Changed
+- **A full run that stops for a person says so on the wire.** Under `--protocol runciter.run/1 --verify always`, a `needs_person` ending is `fail_reason: "needs_person"`, not `not_passed`, and its `detail` is the call it asks for: the line that says why the run stopped, then, for a test the build flagged as conflicting with the goal or two items it named as contradicting, the opening of the note the build wrote, all cut to 4,000 characters. It used to read `failed: didn't pass` with an empty detail.
+- **A red seed is a `seed_red` output, not a broken runner.** Under the protocol, a seed whose check is red now ends as a failed `RunOutput` with `fail_reason: "seed_red"`, the seed gate's refusal as `detail`, zero cost and the gate's kept files as artifacts, and exits 0. It used to exit 2, which runciter records as a `contract_violation`. Every other config error still exits 2, and the plain CLI still exits 5 on a red seed.
+- **`runciter.progress` never sends a negative `done`.** The contract and tester phases of a full run come before the first build, and their lines said `done: -1`, which runciter drops. They now say `done: 0`, the phase's name alone as the message, and no `total`.
+
+### Added
+- **The reasons to look go at the top level as `attention`.** runciter reads `attention` there and stores `data` unread, so until now no volley run was ever held for a look. Each reason is `{ kind, where, fact }`, `where` as stderr prints it (`path:line`, an item's id, or a path), sent on a pass or a failure and left out when there are none. Each string is cut to runciter's cap rather than refused, and every reason is sent. The summary's `attention:` lines and `data` are unchanged.
+- **A full run lists what a person reads as artifacts.** `contract.md`, `verdict.md` (the verdict as the summary opens on it, uncut), `test-conflict.md` when the run stopped for a person over a build's note, and `standing-tests.json` when a `standing_test` reason points at it now go into `<run_dir>/artifacts/` beside `critic-feedback.md`. They are copied by a fixed list of names from the run's state directory, never by walking it, and no copy follows a link, so nothing under `tests/hidden/` can reach the artifacts.
+
+### Internal
+- `test/fixtures/runciter_attentive_outputs.json` holds the six outputs of runciter 0.5.1's `attentive.ts` fixture, and volley's copy of the `RunOutput` schema is held to parse each.
+
 ## v0.13.1 — 2026-11-28
 
 v0.13.0 was tagged but never reached npm: its publish failed on tests that had only run on macOS. This is the first published release of that work.

@@ -231,7 +231,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
    - seam: `src/types.ts`, `src/phases.ts`, `src/protocol/serve.ts`, `src/protocol/runciter_run.ts`, `src/protocol/artifacts.ts`, `test/integration/protocol_cli.test.ts`, `test/integration/seed_gate.test.ts`
    - proof: `pnpm vitest run test/integration/protocol_cli.test.ts test/integration/seed_gate.test.ts` passes; a protocol run on a workspace whose check is red writes `fail_reason: "seed_red"` with the refusal as `detail`, zero cost and the seed gate's files as artifacts, exits 0 and calls no seat; a bad flag still exits 2; the plain CLI still exits 5; `--seed-gate red-ok` goes on as before
    - model: opus (an error path that must stay exit 5 outside the protocol)
-6. [ ] fix(render): never send a negative done in runciter.progress
+6. [x] fix(render): never send a negative done in runciter.progress
    - seam: `src/render/renderer.ts`, `test/unit/renderer.test.ts`, `test/integration/protocol_cli.test.ts`
    - proof: `pnpm vitest run test/unit/renderer.test.ts test/integration/protocol_cli.test.ts` passes; every `runciter.progress` line of a full run has a whole `done` of 0 or more, and the contract and tester phases each send one whose message is the phase's name, with no `total`
    - model: sonnet (one function and its lines)

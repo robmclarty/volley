@@ -333,7 +333,9 @@ opt-in: `--verify never`, the default, is the run described above, and
   moved the gate, so the run stops as `needs_person` (exit 9), saying the gate
   was red before the build and the same checks are still red; a round that
   changes which checks fail keeps the run going. A run with `--check none`
-  has no gate to check, and a resumed run checked when it began.
+  has no gate to check, and a resumed run checked when it began. Under
+  `--protocol runciter.run/1` a red seed ends as a `seed_red` `RunOutput`
+  with exit 0 instead ([Run volley from runciter](#run-volley-from-runciter)).
 - **The contract.** Before anything is built, a contract seat reads the goal
   (and `--criteria`, which is optional here) and a throwaway copy of the
   workspace, and drafts at most 12 items in keyframes form. They are written
@@ -1916,41 +1918,75 @@ as it does on the command line.
 
 ### What it writes
 
-On stdout, one `RunOutput`:
+On stdout, one `RunOutput`. `needs_person`, `seed_red` and the top-level
+`attention` are runciter 0.5.1's words: an older runciter refuses an output
+that carries one as a `protocol_error`, so run volley under runciter 0.5.1
+or later.
 
-- **`status`** is `passed` when the run succeeded, else `failed`, with a
-  `fail_reason`: `iterations_exhausted` when it ran out of iterations,
-  `cost_cap`, `gate_edit_blocked`, `interrupted`, `builder_error` for a builder's
-  or the red-first tester's error, `check_error`, `critic_error`, and `not_passed` for any
-  other outcome.
+- **`status`** is `passed` when the run succeeded, else `failed`, with one of
+  the ten `fail_reason`s a runner may report: `iterations_exhausted` when it
+  ran out of iterations, `cost_cap`, `gate_edit_blocked`, `interrupted`,
+  `builder_error` for a builder's or the red-first tester's error,
+  `check_error`, `critic_error`, `needs_person` when a full run stopped for a
+  person, `seed_red` when the check was red on the seed before any build, and
+  `not_passed` for any other outcome.
 - **`summary`** is a status line, then the critic's last feedback, cut to 4,000
-  characters. **`detail`** is the error's message, when the run ended on one.
+  characters.
+- **`detail`** is the call a failure asks for, cut to 4,000 characters: the
+  error's message when the run ended on one; on `needs_person`, the line that
+  says why the run stopped, then, when a build flagged a test as conflicting
+  with the goal or two items as contradicting each other, the opening of the
+  note it wrote, which holds its own question; on `seed_red`, the seed gate's
+  refusal, naming what failed.
 - **Under `--verify always`**, `status` is `passed` on `satisfied` and
   `satisfied_unverified`, and `failed` on `not_converged`
-  (`iterations_exhausted`) and `needs_person` (`not_passed`). The `summary` is
+  (`iterations_exhausted`) and `needs_person` (`needs_person`). The `summary` is
   the verdict: a line with the status, the rounds and how many items pass, then
   one line per item with the command that showed it and what it showed, then
   what kept the run from `satisfied`, then the reasons a person might look,
   one a line under `attention:`, when the run raised any. `data`'s
   `attention` carries them whole, each with its kind and where to look, and
-  is empty when there were none; none changes `status` or `fail_reason`, so
-  whether a stage stops for one is runciter's rule. `data`'s `verify` carries the verdict,
+  is empty when there were none. `data`'s `verify` carries the verdict,
   each item's result, the refuted commands, and the paths of the contract,
   verdict and evidence under `<run_dir>/volley/<run_id>/`. Of the hidden tests
   it carries only counts and the failed items' ids.
+- **`attention`** lists the same reasons at the top level, where runciter
+  reads them, on a pass or a failure, and is left out when the run raised
+  none. Each entry is `{ kind, where, fact }`: the reason's kind, where to look
+  as stderr prints it (`path:line` for a file and line, an item's id, or a
+  path), and the fact. `kind` is cut to 64 characters and the other two to 500
+  rather than refused, and every reason is sent; runciter keeps the first 20.
+  None changes `status`, `fail_reason` or the exit code, so whether a stage
+  stops for one is runciter's rule: a passed run that carries any is held at
+  an `auto` gate.
 - **`usage`** is the run's totals, its cost marked `estimated`, as Claude Code's
   cost is.
 - **`data`** is the run's `summary.json` whole, which runciter keeps as the
   run's `data.json`.
-- **`artifacts`** names `critic-feedback.md`, the critic's last `feedback.md`,
-  which volley copies into `<run_dir>/artifacts/`, following no link in either
-  file's place. **`lessons`** is empty.
+- **`artifacts`** are files volley copies into `<run_dir>/artifacts/` from the
+  run's state directory, by a fixed list of names and following no link at
+  the file or on the way to it, so none can come from a hidden test:
+  `contract.md` when the run wrote a contract; `verdict.md`, the verdict as
+  the summary opens on it but uncut; `test-conflict.md`, the note a build
+  wrote, when the run stopped for a person over one; `standing-tests.json`
+  when a `standing_test` reason points at it; `critic-feedback.md`, the
+  critic's last `feedback.md`; and on a red seed, the seed gate's kept files
+  under `seed-gate/` (`check.log` and `check.exit` for a command, or
+  checkride's `summary.json`, slot files and `digest.md`). A file that can't
+  be copied is left off the list, never the output. **`lessons`** is empty.
+- **On a red seed** the output is `failed` with `seed_red`, a one-line
+  summary, the refusal as `detail`, zero cost, the seed gate's files as
+  artifacts, and no `data` or `attention`, since no run summary exists that
+  early.
 
 On stderr, the run's progress without color, with runciter's typed lines among
 it: a `runciter.progress` line as each phase starts and ends
-(`iteration 2: check failing: test`, with `done` and `total` counting
-iterations), and a `runciter.usage` line as each iteration ends, the run's
-spend so far, and once more after the run, with its tokens.
+(`iteration 2: check failing: test`, with `done` the iterations finished and
+`total` the cap), and a `runciter.usage` line as each iteration ends, the run's
+spend so far, and once more after the run, with its tokens. A full run's
+contract and tester phases, which come before the first build, send no
+iteration: the phase's name is the message as it starts (`contract`,
+`tester`), `done` is 0 and there is no `total`. `done` is never below 0.
 
 ### Exit codes in protocol mode
 
@@ -1958,9 +1994,9 @@ The protocol's own table, apart from the [one above](#exit-codes):
 
 | Code | Meaning |
 |---|---|
-| 0 | One `RunOutput` on stdout, whatever the run's outcome, a builder, check or critic error included, so its summary and `data` reach runciter's drawer. |
+| 0 | One `RunOutput` on stdout, whatever the run's outcome, a builder, check or critic error included, so its summary and `data` reach runciter's drawer. A seed whose check is red ends here too, as a `seed_red` output: the input was fine and the repo was red. |
 | 1 | volley failed and had no `RunOutput` to write. runciter records a `runner_error`. |
-| 2 | Bad input on stdin, a refused flag, or a config error. runciter records a `contract_violation`. |
+| 2 | Bad input on stdin, a refused flag, or any other config error. runciter records a `contract_violation`. |
 
 On 1 and 2, stdout is empty and the last line on stderr is a `StdioFailure`,
 `{ "error": …, "stage"?: … }`, the shape fascicle's `run_stdio` writes, which
@@ -1989,6 +2025,9 @@ paths are placeholders: a driver points `workspace.path`, `run_dir` and
 (`test/integration/protocol_cli.test.ts`). volley's schemas in `src/protocol/`
 are its own copy of runciter's, with no dependency on runciter, so that test
 is what checks the two agree.
+[`test/fixtures/runciter_attentive_outputs.json`](test/fixtures/runciter_attentive_outputs.json)
+holds the six outputs runciter 0.5.1's own `attentive.ts` fixture prints, one
+for each of its words, and volley's copy of the schema is held to parse each.
 
 ## What the builder changed
 
