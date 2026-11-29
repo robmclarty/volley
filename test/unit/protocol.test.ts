@@ -512,7 +512,7 @@ describe('the attention reasons at the top level', () => {
       { kind: 'cannot_verify', where: 'S2', fact: 'S2 (burst) stands at cannot_verify' },
     ];
     expect(output.attention).toEqual(expected);
-    for (const entry of output.attention ?? []) expect(Object.keys(entry).sort()).toEqual(['fact', 'kind', 'where']);
+    for (const entry of output.attention ?? []) expect(Object.keys(entry).toSorted()).toEqual(['fact', 'kind', 'where']);
     expect(run_output_schema.safeParse(output).success).toBe(true);
     // The summary's own lines and data stay as they were (D6 (summary-and-data-stay)).
     expect(output.summary).toContain('attention:\n- review_lead at src/limiter.ts:42: burst: the window resets early');
@@ -620,7 +620,7 @@ describe('run_output_schema', () => {
 
   it("parses all six outputs of runciter 0.5.1's attentive.ts fixture, as they were printed", () => {
     const outputs = JSON.parse(readFileSync(ATTENTIVE_FIXTURE, 'utf8')) as Record<string, unknown>;
-    expect(Object.keys(outputs).sort()).toEqual(['attention', 'many', 'needs_person', 'noted', 'quiet', 'seed_red']);
+    expect(Object.keys(outputs).toSorted()).toEqual(['attention', 'many', 'needs_person', 'noted', 'quiet', 'seed_red']);
     for (const [mode, output] of Object.entries(outputs)) {
       const parsed = run_output_schema.safeParse(output);
       expect(parsed.success, mode).toBe(true);

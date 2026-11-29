@@ -457,7 +457,7 @@ describe('volley run --protocol runciter.run/1 --verify always, on the mock engi
         fact: 'the build changed requirements.txt, which names what the project depends on',
       },
     ]);
-    for (const entry of output.attention ?? []) expect(Object.keys(entry).sort()).toEqual(['fact', 'kind', 'where']);
+    for (const entry of output.attention ?? []) expect(Object.keys(entry).toSorted()).toEqual(['fact', 'kind', 'where']);
     expect((output.data as RunSummary).attention).toHaveLength(2);
   });
 
@@ -474,6 +474,18 @@ describe('volley run --protocol runciter.run/1 --verify always, on the mock engi
     expect(output.detail?.startsWith(`${line}\n\n`)).toBe(true);
     expect(output.detail).toContain('src/beta.txt must stay empty');
     expect(output.detail?.length ?? 0).toBeLessThanOrEqual(4000);
+
+    // The note and the contract are listed on the failed output, each copied
+    // into the artifacts, and nothing there came from a hidden test.
+    const listed = (output.artifacts ?? []).map((artifact) => artifact.path);
+    expect(listed).toEqual(expect.arrayContaining(['contract.md', 'test-conflict.md']));
+    const artifacts = join(run_dir, 'artifacts');
+    for (const path of listed) expect(existsSync(join(artifacts, path)), path).toBe(true);
+    expect(readFileSync(join(artifacts, 'test-conflict.md'), 'utf8')).toBe(CONFLICT_NOTE);
+    expect(readFileSync(join(artifacts, 'contract.md'), 'utf8')).toContain('S2 (running-the-tool-writes-src-beta)');
+    for (const name of readdirSync(artifacts)) {
+      expect(readFileSync(join(artifacts, name), 'utf8'), name).not.toContain('echo "ran');
+    }
   });
 
   it('refuses criteria a contract cannot hold before any seat is called, naming the item past the cap', async () => {

@@ -14,17 +14,13 @@
  * takes as the failure's detail.
  *
  * The run's state goes under `<run_dir>/volley/`, outside the workspace
- * runciter diffs and verifies, and the critic's last feedback is copied to
- * `<run_dir>/artifacts/critic-feedback.md` (D26). Neither copy follows a link:
- * the builder and the check can reach the run directory, and a `feedback.md`
- * linked to a credentials file would otherwise put its bytes in the artifacts,
- * as runciter's `volley` kind guarded against.
+ * runciter diffs and verifies, and what a person reads of it (the contract,
+ * the verdict, a conflict note, the critic's last feedback) is copied to
+ * `<run_dir>/artifacts/` by name, never through a link (D26, `artifacts.ts`).
  */
-import { closeSync, constants, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { text } from 'node:stream/consumers';
 import type { StdioFailure } from 'fascicle/stdio';
-import { TEST_CONFLICT_FILE } from '../builder.js';
 import { resolve_config } from '../config.js';
 import {
   EXIT_CONFIG_ERROR,
@@ -38,16 +34,10 @@ import type { OrchestratorDeps } from '../orchestrator.js';
 import { build_run_summary } from '../summary.js';
 import type { RunSummary } from '../summary.js';
 import type { ResolvedConfig } from '../types.js';
-import { state_path } from '../workspace.js';
-import {
-  CRITIC_FEEDBACK_ARTIFACT,
-  input_to_config,
-  needs_person_noted,
-  result_to_output,
-  run_input_schema,
-  run_output_schema,
-} from './runciter_run.js';
-import type { ProtocolFlags, RunArtifact, RunciterRunInput } from './runciter_run.js';
+import { run_state_dir, state_path } from '../workspace.js';
+import { keep_artifacts } from './artifacts.js';
+import { input_to_config, result_to_output, run_input_schema, run_output_schema } from './runciter_run.js';
+import type { ProtocolFlags, RunciterRunInput } from './runciter_run.js';
 
 type Renderer = OrchestratorDeps['renderer'];
 
@@ -161,90 +151,6 @@ async function read_run_input(io: ProtocolIo): Promise<{ input: RunciterRunInput
   return { input: checked.data };
 }
 
-/** `O_NOFOLLOW`, where the platform has one. */
-const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
-
-/** A regular file's text, never through a link at its own path; null when
- * there's no file there. */
-function read_unfollowed(path: string): string | null {
-  let fd: number;
-  try {
-    fd = openSync(path, constants.O_RDONLY | NOFOLLOW);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw err;
-  }
-  try {
-    if (!fstatSync(fd).isFile()) throw new Error(`${path} isn't a regular file`);
-    return readFileSync(fd, 'utf8');
-  } finally {
-    closeSync(fd);
-  }
-}
-
-function write_unfollowed(path: string, content: string): void {
-  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | NOFOLLOW, 0o644);
-  try {
-    writeFileSync(fd, content);
-  } finally {
-    closeSync(fd);
-  }
-}
-
-/** The critic's last feedback, copied to the run directory's artifacts (D26):
- * its text for the summary, and the artifact when the copy landed. A copy
- * that fails costs the artifact, not the run's output. */
-function keep_feedback(
-  config: ResolvedConfig,
-  input: RunciterRunInput,
-  renderer: Renderer,
-): { feedback: string | null; artifacts: RunArtifact[] } {
-  let feedback: string | null;
-  try {
-    feedback = read_unfollowed(state_path(config, 'feedback.md'));
-  } catch (err) {
-    renderer.warn(`the critic's feedback.md isn't read, so no feedback is reported: ${message_of(err)}`);
-    return { feedback: null, artifacts: [] };
-  }
-  if (feedback === null) return { feedback: null, artifacts: [] };
-  const artifacts = join(input.run_dir, 'artifacts');
-  try {
-    mkdirSync(artifacts, { recursive: true });
-    write_unfollowed(join(artifacts, CRITIC_FEEDBACK_ARTIFACT.path), feedback);
-    return { feedback, artifacts: [CRITIC_FEEDBACK_ARTIFACT] };
-  } catch (err) {
-    renderer.warn(`the critic's feedback couldn't be copied to ${artifacts}, so it isn't listed: ${message_of(err)}`);
-    return { feedback, artifacts: [] };
-  }
-}
-
-/** The conflict note a build wrote, when the run stopped for a person over
- * it: the archived `VOLLEY_TEST_CONFLICT.md` of the latest iteration that
- * kept one, read without following a link, for the output's detail (D2
- * (detail-states-the-call)). The note's text isn't in state, only on disk.
- * Null on every other ending, and when no note can be read, which costs the
- * detail its note and never the output. */
-function conflict_note(config: ResolvedConfig, summary: RunSummary, renderer: Renderer): string | null {
-  if (!needs_person_noted(summary)) return null;
-  const iterations = state_path(config, 'iterations');
-  let rounds: string[];
-  try {
-    rounds = readdirSync(iterations).filter((name) => /^\d+$/.test(name));
-  } catch {
-    return null;
-  }
-  for (const round of rounds.sort().reverse()) {
-    try {
-      const note = read_unfollowed(join(iterations, round, TEST_CONFLICT_FILE));
-      if (note !== null) return note;
-    } catch (err) {
-      renderer.warn(`the build's conflict note isn't read, so the detail names only the ending: ${message_of(err)}`);
-      return null;
-    }
-  }
-  return null;
-}
-
 /** The summary a run that threw left behind: `summary.json`, which the
  * orchestrator stamps with the run's last status before it rethrows. */
 function summary_left(config: ResolvedConfig): RunSummary | null {
@@ -304,16 +210,13 @@ async function serve(argv: ProtocolArgv, io: ProtocolIo, deps: ProtocolDeps): Pr
 
   const ran = await run(config, renderer, deps);
   if ('failure' in ran) return ran;
-  const kept = keep_feedback(config, read.input, renderer);
+  const kept = keep_artifacts(run_state_dir(config), ran.summary, read.input.run_dir, (message) => {
+    renderer.warn(message);
+  });
   renderer.final_summary(ran.summary);
 
-  const note = conflict_note(config, ran.summary, renderer);
   const checked = run_output_schema.safeParse(
-    result_to_output(ran.summary, {
-      ...kept,
-      conflict_note: note,
-      ...('error' in ran ? { error: ran.error } : {}),
-    }),
+    result_to_output(ran.summary, { ...kept, ...('error' in ran ? { error: ran.error } : {}) }),
   );
   if (!checked.success) {
     return contract_violation({

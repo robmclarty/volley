@@ -218,7 +218,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
    - seam: `src/protocol/runciter_run.ts`, `src/protocol/serve.ts`, `test/unit/protocol.test.ts`, `test/integration/protocol_cli.test.ts`
    - proof: `pnpm vitest run test/unit/protocol.test.ts test/integration/protocol_cli.test.ts` passes; a protocol run that ends on a test conflict writes `status: "failed"`, `fail_reason: "needs_person"`, a `detail` that opens on the ending's line and holds the note's opening, and exits 0; each of the four `needs_person` reasons gives a non-empty `detail` of at most 4000 characters
    - model: opus (four endings, one of them read from disk)
-3. [ ] feat(protocol): send the attention reasons at the top level
+3. [x] feat(protocol): send the attention reasons at the top level
    - seam: `src/protocol/runciter_run.ts`, `src/attention.ts`, `test/unit/protocol.test.ts`, `test/integration/protocol_cli.test.ts`
    - proof: `pnpm vitest run test/unit/protocol.test.ts test/integration/protocol_cli.test.ts` passes; a full run that raises two reasons writes two entries with no key but `kind`, `where` and `fact`, one that raises none writes no `attention` key, and each of the five kinds is held to the caps with a 600-character text
    - model: sonnet (a pure mapping with caps)

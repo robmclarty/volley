@@ -420,13 +420,16 @@ const NEEDS_PERSON_FALLBACK: Readonly<Record<NeedsPersonReason, string>> = {
   red_seed_unchanged: 'the check was red on the seed and the rounds left it red the same way',
 };
 
+/** As much of a run's summary as its verdict text and its artifacts read. */
+export type VerdictOfRun = Pick<RunSummary, 'status' | 'iterations_completed' | 'verify' | 'needs_person' | 'attention'>;
+
 /** The reasons whose call is in the note a build wrote: a flagged test, or
  * two items the note names as contradicting each other. */
 const NOTED_REASONS: ReadonlySet<NeedsPersonReason> = new Set(['test_conflict', 'items_contradict']);
 
 /** Whether a run's `needs_person` ending is one a build's conflict note
  * explains, so the note is worth reading for its detail. */
-export function needs_person_noted(summary: RunSummary): boolean {
+export function needs_person_noted(summary: VerdictOfRun): boolean {
   return summary.needs_person !== undefined && NOTED_REASONS.has(summary.needs_person.reason);
 }
 
@@ -457,7 +460,7 @@ function plural(n: number, noun: string): string {
  * what kept the tally from `satisfied`, then the run's attention reasons
  * when it raised any, one a line. No critic runs beside a verdict, so its
  * feedback has no place here. */
-function verdict_text(summary: RunSummary, verdict: VerifySummary): string {
+function verdict_text(summary: VerdictOfRun, verdict: VerifySummary): string {
   const status_line =
     `volley: ${summary.status} after ${plural(summary.iterations_completed, 'round')}, ` +
     `${String(verdict.counts.pass)} of ${plural(verdict.items.length, 'item')} pass.`;
@@ -469,6 +472,12 @@ function verdict_text(summary: RunSummary, verdict: VerifySummary): string {
   const attention =
     raised.length === 0 ? '' : ['attention:', ...raised.map((reason) => `- ${format_attention(reason)}`)].join('\n');
   return [status_line, items.join('\n'), reasons.join('\n'), attention].filter((part) => part !== '').join('\n\n');
+}
+
+/** A full run's verdict as a person reads it, uncut, for the `verdict.md`
+ * artifact (D4 (artifacts-by-name)); null for a run with no verdict. */
+export function verdict_report(summary: VerdictOfRun): string | null {
+  return summary.verify === undefined ? null : `${verdict_text(summary, summary.verify)}\n`;
 }
 
 /** What else goes into a `RunOutput` beside the summary: the critic's last
