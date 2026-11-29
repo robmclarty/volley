@@ -39,8 +39,9 @@ import type { ContractItem, RunStatus, VerifySummary, VolleyConfig } from '../ty
  * it. */
 export const RUN_PROTOCOL = 'runciter.run/1';
 
-/** The fail reasons a runner may report (runciter's `RUNNER_FAIL_REASONS`).
- * runciter assigns the rest of its vocabulary itself. */
+/** The fail reasons a runner may report (runciter's `RUNNER_FAIL_REASONS`,
+ * ten as of runciter 0.5.1). runciter assigns the rest of its vocabulary
+ * itself. An older runciter refuses the last two as a `protocol_error`. */
 const RUNNER_FAIL_REASONS = [
   'not_passed',
   'iterations_exhausted',
@@ -50,6 +51,8 @@ const RUNNER_FAIL_REASONS = [
   'gate_edit_blocked',
   'interrupted',
   'cost_cap',
+  'needs_person',
+  'seed_red',
 ] as const;
 
 export type RunnerFailReason = (typeof RUNNER_FAIL_REASONS)[number];
@@ -63,6 +66,12 @@ const DETAIL_MAX_CHARS = 4000;
 
 /** A lesson's statement, as runciter records it. */
 const STATEMENT_MAX_CHARS = 1000;
+
+/** How long an attention entry's kind, and its place and fact, may be
+ * (runciter 0.5.1's decision 146). The list itself has no cap on the wire:
+ * runciter keeps the first 20 and notes the rest (its decision 148). */
+export const ATTENTION_KIND_MAX_CHARS = 64;
+export const ATTENTION_TEXT_MAX_CHARS = 500;
 
 const id = z.string().min(1);
 const path = z.string().min(1);
@@ -133,6 +142,16 @@ const artifact_schema = z.strictObject({
 
 export type RunArtifact = z.output<typeof artifact_schema>;
 
+/** Something the run says a person should look at: the kind of thing in the
+ * runner's own word, where it is, and the fact. Strict, each string non-empty
+ * and within its cap, as runciter holds it; one string over its cap refuses
+ * the whole output there. */
+const attention_entry_schema = z.strictObject({
+  kind: text.max(ATTENTION_KIND_MAX_CHARS),
+  where: text.max(ATTENTION_TEXT_MAX_CHARS),
+  fact: text.max(ATTENTION_TEXT_MAX_CHARS),
+});
+
 /** `RunOutput` (§5.4). Strict: a misspelled or unknown key is runciter's
  * `protocol_error`, so a field is never silently lost. */
 export const run_output_schema = z
@@ -184,6 +203,9 @@ export const run_output_schema = z
         output_tokens: z.number().int().nonnegative().optional(),
       })
       .optional(),
+    /** What a person should look at, on a pass or a failure. A passed run
+     * that carries any is held at an `auto` gate. */
+    attention: z.array(attention_entry_schema).optional(),
     /** The agent's session id; runciter stores it and doesn't use it yet. */
     session_ref: z.string().optional(),
     /** Runner-specific; runciter stores it verbatim in `data.json`. */

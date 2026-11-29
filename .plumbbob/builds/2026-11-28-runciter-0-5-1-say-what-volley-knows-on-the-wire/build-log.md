@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: runciter 0.5.1: say what volley knows on the wire
 
-**Current step:** none (at the boundary)
+**Current step:** 1 — feat(protocol): take runciter 0.5.1's fail reasons and attention
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -23,7 +23,20 @@ step boundaries. The antidote to "my plan got lost in the noise."
 line above. Only ONE step is in flight; a step is done only after a checkpoint:
 check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 
-- ☐ 1. <step>
+- ☐ 1. feat(protocol): take runciter 0.5.1's fail reasons and attention
+- ☐ 2. feat(protocol): say needs_person, with the question in detail
+- ☐ 3. feat(protocol): send the attention reasons at the top level
+- ☐ 4. feat(protocol): list the contract, verdict and conflict note as artifacts
+- ☐ 5. feat(protocol): end a red seed as a seed_red RunOutput
+- ☐ 6. fix(render): never send a negative done in runciter.progress
+- ☐ 7. docs(protocol): the README and CHANGELOG for the 0.5.1 words
+- ☐ 8. fix(seats): tell the seats the tester's files are the run's own
+- ☐ 9. feat(summary): list the tester's kept tests on the run's record
+- ☐ 10. docs(keyframes): say what a kept test is
+- ☐ 11. feat(run): take a baseline revision as a full run's seed
+- ☐ 12. feat(protocol): judge a rebuild against workspace.base_commit
+- ☐ 13. feat(ledger): count and mark runs across many state roots
+- ☐ 14. fix(protocol): keep every seat and the check out of all runs
 
 ## Park list
 
@@ -58,3 +71,24 @@ end, and an older step's detail is a scroll away. Add your own decision/event li
 you point at to say "I did that: the LLM helped, but those were my calls."
 `/plumbbob:finish` reads this for the report; `plumbbob finish` commits it with the build
 folder, so it rides the branch into the PR.)*
+
+- 2026-11-29 — plan committed · 8d9fdb849
+
+  **Recommendation**: Approve it. The refine pass attacked the frame and the decisions against the code and settled six holes as D18 to D23, one of which added step 14 ahead of step 12; all fourteen questions are resolved and range 1 is unchanged. Two notes sit behind `expand`, both in range 4 and neither a call you owe now.
+
+  **1.** Step 14 names eleven paths, the widest seam in the plan
+
+  D18 (all-runs-out-of-reach) touches each of the five guards keyed on the state root, so the
+  seam can't be much narrower, but it is more than one review pass reads comfortably. Its proof
+  opens on a command that plants a file in a sibling run and tries to read it, which carries
+  what a read of the diff can't. Closing it further would take splitting the step in two, the
+  Seatbelt and Claude-seat guards first and Landlock and the container second, with
+  `/plumbbob:step` when range 4 comes up.
+
+  **2.** Whether the Claude builder's own shell can read a sibling run was not checked
+
+  The refine pass confirmed the gate check can (`seatbelt_profile` allows everything but the
+  one state root). For the Claude seat it read only volley's side, a deny list of the state
+  root, and not what Claude Code's sandbox allows outside the working directory by default.
+  Step 14 denies the path for both either way, so the plan doesn't turn on the answer; the
+  step's test will show it.

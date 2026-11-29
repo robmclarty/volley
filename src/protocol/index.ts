@@ -4,6 +4,8 @@
  * (`runciter_run.ts`), served by `serve.ts`.
  */
 export {
+  ATTENTION_KIND_MAX_CHARS,
+  ATTENTION_TEXT_MAX_CHARS,
   check_from_verify,
   criteria_items,
   CRITIC_FEEDBACK_ARTIFACT,

@@ -1,0 +1,198 @@
+{
+  "attention": {
+    "protocol": "runciter.run/1",
+    "status": "passed",
+    "summary": "Built it, with two things to read.",
+    "attention": [
+      {
+        "kind": "unverified",
+        "where": "criterion 2",
+        "fact": "No test covers the burst case."
+      },
+      {
+        "kind": "weakened_test",
+        "where": "test/limiter.test.ts",
+        "fact": "An assertion was loosened."
+      }
+    ]
+  },
+  "many": {
+    "protocol": "runciter.run/1",
+    "status": "passed",
+    "summary": "Built it, with a long list to read.",
+    "attention": [
+      {
+        "kind": "unverified",
+        "where": "criterion 1",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 2",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 3",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 4",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 5",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 6",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 7",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 8",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 9",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 10",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 11",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 12",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 13",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 14",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 15",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 16",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 17",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 18",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 19",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 20",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 21",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 22",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 23",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 24",
+        "fact": "No test covers it."
+      },
+      {
+        "kind": "unverified",
+        "where": "criterion 25",
+        "fact": "No test covers it."
+      }
+    ]
+  },
+  "quiet": {
+    "protocol": "runciter.run/1",
+    "status": "passed",
+    "summary": "Built it."
+  },
+  "needs_person": {
+    "protocol": "runciter.run/1",
+    "status": "failed",
+    "fail_reason": "needs_person",
+    "summary": "Stopped for a decision.",
+    "detail": "the seats contradict each other on criterion 1",
+    "attention": [
+      {
+        "kind": "conflict",
+        "where": "criterion 1",
+        "fact": "The critic and the tester disagree on what the limit is."
+      }
+    ]
+  },
+  "noted": {
+    "protocol": "runciter.run/1",
+    "status": "failed",
+    "fail_reason": "needs_person",
+    "summary": "Stopped for a decision.",
+    "detail": "the seats contradict each other on criterion 1",
+    "attention": [
+      {
+        "kind": "conflict",
+        "where": "criterion 1",
+        "fact": "The critic and the tester disagree on what the limit is."
+      }
+    ],
+    "artifacts": [
+      {
+        "name": "decide",
+        "path": "decide.md",
+        "title": "What to decide"
+      }
+    ]
+  },
+  "seed_red": {
+    "protocol": "runciter.run/1",
+    "status": "failed",
+    "fail_reason": "seed_red",
+    "summary": "Built nothing.",
+    "detail": "the check was red on the seed: pnpm test exited 1"
+  }
+}

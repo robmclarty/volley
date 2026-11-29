@@ -7,6 +7,8 @@ import { aborted_error, provider_error, schema_validation_error } from 'fascicle
 import { resolve_config } from '../../src/config.js';
 import { EMPTY_USAGE } from '../../src/cost.js';
 import {
+  ATTENTION_KIND_MAX_CHARS,
+  ATTENTION_TEXT_MAX_CHARS,
   check_from_verify,
   criteria_items,
   CRITIC_FEEDBACK_ARTIFACT,
@@ -30,6 +32,9 @@ import type { RunStatus, VerifySummary } from '../../src/types.js';
 const FIXTURES = fileURLToPath(new URL('../fixtures/', import.meta.url));
 const INPUT_FIXTURE = join(FIXTURES, 'runciter_run_input.json');
 const CONTEXT_FIXTURE = join(FIXTURES, 'runciter_run_context.md');
+/** The six outputs runciter 0.5.1's `test/support/bin/attentive.ts` prints,
+ * copied by mode name. */
+const ATTENTIVE_FIXTURE = join(FIXTURES, 'runciter_attentive_outputs.json');
 
 const fixture_json = (): Record<string, unknown> =>
   JSON.parse(readFileSync(INPUT_FIXTURE, 'utf8')) as Record<string, unknown>;
@@ -467,14 +472,68 @@ describe('run_output_schema', () => {
     ).toBe(false);
   });
 
-  it('needs a fail reason on a failure, and only one of the eight a runner may report', () => {
+  it('needs a fail reason on a failure, and only one of the ten a runner may report', () => {
     expect(run_output_schema.safeParse({ ...passed, status: 'failed' }).success).toBe(false);
-    expect(
-      run_output_schema.safeParse({ ...passed, status: 'failed', fail_reason: 'not_passed' }).success,
-    ).toBe(true);
-    expect(run_output_schema.safeParse({ ...passed, status: 'failed', fail_reason: 'timeout' }).success).toBe(
-      false,
-    );
+    for (const fail_reason of ['not_passed', 'needs_person', 'seed_red']) {
+      expect(run_output_schema.safeParse({ ...passed, status: 'failed', fail_reason }).success).toBe(true);
+    }
+    // runciter assigns these two itself; a runner may not report them.
+    for (const fail_reason of ['timeout', 'verify_failed', 'no_changes']) {
+      expect(run_output_schema.safeParse({ ...passed, status: 'failed', fail_reason }).success).toBe(false);
+    }
+  });
+
+  it("parses all six outputs of runciter 0.5.1's attentive.ts fixture, as they were printed", () => {
+    const outputs = JSON.parse(readFileSync(ATTENTIVE_FIXTURE, 'utf8')) as Record<string, unknown>;
+    expect(Object.keys(outputs).sort()).toEqual(['attention', 'many', 'needs_person', 'noted', 'quiet', 'seed_red']);
+    for (const [mode, output] of Object.entries(outputs)) {
+      const parsed = run_output_schema.safeParse(output);
+      expect(parsed.success, mode).toBe(true);
+      expect(parsed.data, mode).toEqual(output);
+    }
+    // The list is uncapped on the wire; runciter keeps the first 20 itself.
+    expect(run_output_schema.parse(outputs['many']).attention).toHaveLength(25);
+  });
+
+  describe('an attention entry', () => {
+    const entry = { kind: 'unverified', where: 'S2 (burst)', fact: 'No test covers the burst case.' };
+    const with_entry = (value: unknown): unknown => ({ ...passed, attention: [value] });
+
+    it('takes a kind, a where and a fact, on a pass or a failure', () => {
+      expect(run_output_schema.safeParse(with_entry(entry)).success).toBe(true);
+      expect(
+        run_output_schema.safeParse({ ...passed, status: 'failed', fail_reason: 'needs_person', attention: [entry] })
+          .success,
+      ).toBe(true);
+      expect(run_output_schema.safeParse({ ...passed, attention: [] }).success).toBe(true);
+    });
+
+    it('refuses a fourth key, and a missing one', () => {
+      expect(run_output_schema.safeParse(with_entry({ ...entry, severity: 'high' })).success).toBe(false);
+      const { fact: _fact, ...no_fact } = entry;
+      expect(run_output_schema.safeParse(with_entry(no_fact)).success).toBe(false);
+    });
+
+    it('refuses an empty string in any of the three', () => {
+      for (const key of ['kind', 'where', 'fact']) {
+        expect(run_output_schema.safeParse(with_entry({ ...entry, [key]: '' })).success, key).toBe(false);
+      }
+    });
+
+    it('holds kind to 64 characters and where and fact to 500', () => {
+      const caps: Array<[string, number]> = [
+        ['kind', ATTENTION_KIND_MAX_CHARS],
+        ['where', ATTENTION_TEXT_MAX_CHARS],
+        ['fact', ATTENTION_TEXT_MAX_CHARS],
+      ];
+      expect(caps.map(([, cap]) => cap)).toEqual([64, 500, 500]);
+      for (const [key, cap] of caps) {
+        expect(run_output_schema.safeParse(with_entry({ ...entry, [key]: 'x'.repeat(cap) })).success, key).toBe(true);
+        expect(run_output_schema.safeParse(with_entry({ ...entry, [key]: 'x'.repeat(cap + 1) })).success, key).toBe(
+          false,
+        );
+      }
+    });
   });
 
   it('refuses an empty summary, and whole-number token counts only', () => {
