@@ -277,3 +277,54 @@ describe('shown', () => {
     expect(out).not.toMatch(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
   });
 });
+
+describe('runciter.progress in protocol mode (D7 (progress-from-zero))', () => {
+  function progress_lines(drive: (renderer: ReturnType<typeof create_renderer>) => void): Array<Record<string, unknown>> {
+    const lines: string[] = [];
+    const renderer = create_renderer({
+      mode: 'protocol',
+      show_thinking: false,
+      color: false,
+      max_cost_usd: 20,
+      max_iterations: 5,
+      write: (text) => lines.push(text),
+    });
+    drive(renderer);
+    return lines
+      .join('')
+      .split('\n')
+      .filter((line) => line.startsWith('{'))
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((line) => line['type'] === 'runciter.progress');
+  }
+
+  it('sends the contract and tester phases with done 0, the phase name alone and no total', () => {
+    const lines = progress_lines((renderer) => {
+      renderer.phase_start(0, 'contract');
+      renderer.phase_end(0, 'contract', true);
+      renderer.phase_start(0, 'tester');
+      renderer.phase_end(0, 'tester', true);
+    });
+    expect(lines).toEqual([
+      { type: 'runciter.progress', message: 'contract', done: 0 },
+      { type: 'runciter.progress', message: 'contract done', done: 0 },
+      { type: 'runciter.progress', message: 'tester', done: 0 },
+      { type: 'runciter.progress', message: 'tester done', done: 0 },
+    ]);
+  });
+
+  it('counts the rounds finished from the first build on, with the total, never below 0', () => {
+    const lines = progress_lines((renderer) => {
+      renderer.phase_start(0, 'contract');
+      renderer.phase_start(1, 'builder');
+      renderer.phase_end(1, 'builder', true);
+      renderer.phase_start(2, 'builder');
+    });
+    expect(lines.slice(1)).toEqual([
+      { type: 'runciter.progress', message: 'iteration 1: builder', done: 0, total: 5 },
+      { type: 'runciter.progress', message: 'iteration 1: builder done', done: 0, total: 5 },
+      { type: 'runciter.progress', message: 'iteration 2: builder', done: 1, total: 5 },
+    ]);
+    for (const line of lines) expect(Number.isInteger(line['done']) && Number(line['done']) >= 0).toBe(true);
+  });
+});

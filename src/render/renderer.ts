@@ -92,7 +92,16 @@ export function create_renderer(options: RendererOptions): Renderer {
     line(JSON.stringify(value));
   };
 
+  /** A `runciter.progress` line: `done` is the rounds already finished, never
+   * below 0, since runciter drops a negative one (D7 (progress-from-zero)). A
+   * phase before the first build (the contract seat, the tester), which the
+   * phases call iteration 0, says its own name and carries no `total`, since
+   * a count of rounds says nothing about a phase that comes before them. */
   const progress = (n: number, message: string): void => {
+    if (n < 1) {
+      typed({ type: 'runciter.progress', message, done: 0 });
+      return;
+    }
     typed({
       type: 'runciter.progress',
       message: `iteration ${String(n)}: ${message}`,

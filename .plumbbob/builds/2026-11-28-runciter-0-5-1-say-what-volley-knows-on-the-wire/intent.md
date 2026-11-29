@@ -227,7 +227,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
    - like: `src/protocol/serve.ts`
    - proof: `pnpm vitest run test/unit/protocol_artifacts.test.ts test/integration/protocol_cli.test.ts` passes; a `needs_person` run's output lists the conflict note and the contract on a failed output, each file is in `<run_dir>/artifacts/`, a link at a source path is not followed, and with files planted under `tests/hidden/` no copied file comes from there
    - model: opus (the copy must not be able to reach a hidden test)
-5. [ ] feat(protocol): end a red seed as a seed_red RunOutput
+5. [x] feat(protocol): end a red seed as a seed_red RunOutput
    - seam: `src/types.ts`, `src/phases.ts`, `src/protocol/serve.ts`, `src/protocol/runciter_run.ts`, `src/protocol/artifacts.ts`, `test/integration/protocol_cli.test.ts`, `test/integration/seed_gate.test.ts`
    - proof: `pnpm vitest run test/integration/protocol_cli.test.ts test/integration/seed_gate.test.ts` passes; a protocol run on a workspace whose check is red writes `fail_reason: "seed_red"` with the refusal as `detail`, zero cost and the seed gate's files as artifacts, exits 0 and calls no seat; a bad flag still exits 2; the plain CLI still exits 5; `--seed-gate red-ok` goes on as before
    - model: opus (an error path that must stay exit 5 outside the protocol)

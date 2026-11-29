@@ -409,6 +409,17 @@ describe('volley run --protocol runciter.run/1 --verify always, on the mock engi
     const { served, engine } = await serve_full_run((log) => full_run_engine(log));
     expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
 
+    // Every progress line counts from 0, and the two phases before the first
+    // build say their own name with no total (D7 (progress-from-zero)).
+    const progress = typed_lines(served.stderr).filter((line) => line['type'] === 'runciter.progress');
+    expect(progress.length).toBeGreaterThan(0);
+    for (const line of progress) {
+      expect(Number.isInteger(line['done']) && Number(line['done']) >= 0, JSON.stringify(line)).toBe(true);
+    }
+    for (const phase of ['contract', 'tester']) {
+      expect(progress).toContainEqual({ type: 'runciter.progress', message: phase, done: 0 });
+    }
+
     // The contract seat is handed the three lines as the caller's, and
     // asked only for what they lack.
     const contract_call = engine.calls.find((call) => seat_of(call) === 'contract writer');
