@@ -547,12 +547,15 @@ export function run_result_from_state(
 }
 
 /** What a full run's summary adds: each new seat's spend, its ledger, the
- * hidden tests at its first green gate, and the last round's tally once a
- * verifier has run, as `volley verify` reports its own. */
+ * hidden tests at its first green gate, its kept tests' paths, and the last
+ * round's tally once a verifier has run, as `volley verify` reports its own. */
 function full_run_result(
   config: ResolvedConfig,
   state: LoopState,
-): Pick<RunResult, 'contract_cost_usd' | 'verifier_cost_usd' | 'verify' | 'ledger' | 'hidden_first_green' | 'attention'> {
+): Pick<
+  RunResult,
+  'contract_cost_usd' | 'verifier_cost_usd' | 'verify' | 'ledger' | 'hidden_first_green' | 'attention' | 'tester_files'
+> {
   const last = state.verification;
   return {
     contract_cost_usd: state.contract_cost_usd,

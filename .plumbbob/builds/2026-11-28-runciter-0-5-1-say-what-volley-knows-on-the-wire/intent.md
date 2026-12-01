@@ -244,7 +244,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
    - seam: `README.md`, `CHANGELOG.md`
    - proof: `pnpm check` passes; the README's protocol section lists the ten fail reasons, what `detail` holds, the top-level `attention`, the artifacts and the exit table's red seed, and the CHANGELOG says the new words need runciter 0.5.1 or later
    - model: sonnet (prose from what steps 1 to 6 landed)
-8. [ ] fix(seats): tell the seats the tester's files are the run's own
+8. [x] fix(seats): tell the seats the tester's files are the run's own
    - seam: `src/contract/presets/contract.md`, `src/tester/presets/red_first.md`, `src/verifier/prompt.ts`, `test/unit/contract_prompt.test.ts`, `test/unit/tester_prompt.test.ts`, `test/unit/verifier_prompt.test.ts`
    - like: `src/builder.ts`
    - proof: `pnpm vitest run test/unit/contract_prompt.test.ts test/unit/tester_prompt.test.ts test/unit/verifier_prompt.test.ts` passes; the contract seat is told the run adds test files and that an item about which files may be added or changed must allow them, the tester is told not to write a test its own files would break, and the verifier's prompt lists the tester's files by path as not the build's

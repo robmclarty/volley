@@ -497,6 +497,43 @@ describe('result_to_output for a stop for a person', () => {
   });
 });
 
+describe("the tester's kept tests on the wire", () => {
+  const kept = ['test/a.test.js', 'test/b.test.js'];
+
+  it('says how many test files the run left, before the attention lines, and lists them in data', () => {
+    const output = result_to_output(
+      run_summary({
+        status: 'satisfied',
+        final_verdict: null,
+        verify: verdict(),
+        tester_files: kept,
+        attention: [{ kind: 'cannot_verify', evidence: { item: 'S2' }, text: 'S2 (burst) stands at cannot_verify' }],
+      }),
+    );
+    expect(output.summary).toContain(
+      '\n\ntests: the tester left 2 test files in the workspace (data.tester_files lists them).\n\nattention:\n',
+    );
+    expect((output.data as RunSummary).tester_files).toEqual(kept);
+    expect(run_output_schema.safeParse(output).success).toBe(true);
+    // The count changes nothing a caller gates on (C4 (no-threshold)).
+    expect(output.status).toBe('passed');
+    expect(output.fail_reason).toBeUndefined();
+  });
+
+  it('counts one file as one, and says nothing when the run left none', () => {
+    const one = result_to_output(
+      run_summary({ status: 'satisfied', final_verdict: null, verify: verdict(), tester_files: kept.slice(0, 1) }),
+    );
+    expect(one.summary).toContain('tests: the tester left 1 test file in the workspace');
+    for (const tester_files of [[], undefined]) {
+      const none = result_to_output(
+        run_summary({ status: 'satisfied', final_verdict: null, verify: verdict(), ...(tester_files ? { tester_files } : {}) }),
+      );
+      expect(none.summary).not.toContain('tests:');
+    }
+  });
+});
+
 describe('the attention reasons at the top level', () => {
   const two: AttentionReason[] = [
     { kind: 'review_lead', evidence: { file: 'src/limiter.ts', line: 42 }, text: 'burst: the window resets early' },

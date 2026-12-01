@@ -357,7 +357,9 @@ opt-in: `--verify never`, the default, is the run described above, and
   under `--protocol`; a file that holds no item; and more items than the cap.
 - **Red-first tests.** A tester writes one test per item in a copy of the
   seed. The harness keeps only the tests that fail there, locks the visible
-  ones, and hides a share (below).
+  ones, and hides a share (below). The visible ones stay in the workspace
+  when the run ends, and the summary and `--json` list their files by path
+  as `tester_files`, never a hidden one's.
 - **Each round.** A fresh builder gets the goal, the contract and the visible
   tests, then the check runs, then the hidden tests, then, on a green gate
   whose hidden tests passed, a fresh verifier with a shell in a copy of the
@@ -1943,8 +1945,12 @@ or later.
   (`iterations_exhausted`) and `needs_person` (`needs_person`). The `summary` is
   the verdict: a line with the status, the rounds and how many items pass, then
   one line per item with the command that showed it and what it showed, then
-  what kept the run from `satisfied`, then the reasons a person might look,
-  one a line under `attention:`, when the run raised any. `data`'s
+  what kept the run from `satisfied`, then a `tests:` line with how many test
+  files the tester left in the workspace, when it left any, then the reasons
+  a person might look, one a line under `attention:`, when the run raised
+  any. `data`'s `tester_files` lists those test files by path, so a caller
+  that commits the worktree can tell the tester's files from the build's; it
+  never lists a hidden test. `data`'s
   `attention` carries them whole, each with its kind and where to look, and
   is empty when there were none. `data`'s `verify` carries the verdict,
   each item's result, the refuted commands, and the paths of the contract,

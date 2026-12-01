@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: runciter 0.5.1: say what volley knows on the wire
 
-**Current step:** 8 — fix(seats): tell the seats the tester's files are the run's own
+**Current step:** 9 — feat(summary): list the tester's kept tests on the run's record
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -30,7 +30,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 5. feat(protocol): end a red seed as a seed_red RunOutput
 - ☑ 6. fix(render): never send a negative done in runciter.progress
 - ☑ 7. docs(protocol): the README and CHANGELOG for the 0.5.1 words
-- ☐ 8. fix(seats): tell the seats the tester's files are the run's own
+- ☑ 8. fix(seats): tell the seats the tester's files are the run's own
 - ☐ 9. feat(summary): list the tester's kept tests on the run's record
 - ☐ 10. docs(keyframes): say what a kept test is
 - ☐ 11. feat(run): take a baseline revision as a full run's seed
@@ -176,3 +176,5 @@ folder, so it rides the branch into the PR.)*
   The fixture test proves volley's copy takes what runciter prints. It does not prove runciter takes what volley prints. A run of runciter's own conformance test, or one real `process` stage over a red seed and a conflict, would close that before a release.
 
   Runciter's agent ran it on 2026-11-29 with dist rebuilt at v0.14.0. A red-seed task came back `run.failed` with `seed_red`, exit 0, cost 0, the refusal as detail and `seed-gate/check.log` and `seed-gate/check.exit` as artifacts. Shinbun task `27sL82db97yc2iySAwJI5`, run `r1wasz891h4pfxmg3b9sc`, passed `satisfied_unverified` with 7 top-level attention entries, which runciter recorded and held at its auto gate, with `contract.md`, `verdict.md` and `standing-tests.json` recorded. It sent 12 progress lines, each `done: 0`. `needs_person` was not tested.
+
+- 2026-12-01 — step 8 checkpointed · 4d85b5980 — fix(seats): tell the seats the tester's files are the run's own (1 drift, 7m)

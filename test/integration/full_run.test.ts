@@ -11,7 +11,7 @@
  * `--verify auto` is refused (D23 (auto-unset)).
  */
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -25,7 +25,7 @@ import { tester_model } from '../../src/tester/run.js';
 import type { TestsOutput } from '../../src/tester/run.js';
 import type { ReportOutput } from '../../src/verifier/run.js';
 import { verifier_model } from '../../src/verifier/run.js';
-import type { RedFirstRecord, ResolvedConfig, VolleyConfig } from '../../src/types.js';
+import type { RedFirstRecord, ResolvedConfig, RunResult, VolleyConfig } from '../../src/types.js';
 import { run_state_dir } from '../../src/workspace.js';
 import { silent_renderer, temp_git_workspace, test_config } from '../helpers/harness.js';
 import { mock_engine, prompt_text } from '../helpers/mock_engine.js';
@@ -250,6 +250,18 @@ describe('the full run under --verify always', () => {
         const listed = verifier_prompt.includes(`\n  ${test_path(id)}\n`);
         expect(listed).toBe(id !== hidden);
       }
+
+      // The run's record lists the kept tests by path, the hidden one left
+      // out, and each is in the workspace when the run ends (D8
+      // (kept-tests-on-the-record), keyframes C12 (hidden-holdout)).
+      const kept = IDS.filter((id) => id !== hidden).map(test_path).toSorted();
+      expect(kept).toHaveLength(IDS.length - 1);
+      expect(result.tester_files).toEqual(kept);
+      for (const path of kept) expect(existsSync(join(f.workspace, path))).toBe(true);
+      const summary_json = readFileSync(join(run_state_dir(f.config), 'summary.json'), 'utf8');
+      expect((JSON.parse(summary_json) as RunResult).tester_files).toEqual(kept);
+      const hidden_path = IDS.filter((id) => id === hidden).map(test_path)[0] ?? 'none hidden';
+      expect(summary_json).not.toContain(hidden_path);
 
       expect(result.verify?.status).toBe('satisfied');
       expect(result.verify?.items.map((item) => item.status)).toEqual(['pass', 'pass', 'pass']);

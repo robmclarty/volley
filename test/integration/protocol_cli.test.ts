@@ -447,10 +447,20 @@ describe('volley run --protocol runciter.run/1 --verify always, on the mock engi
       expect(existsSync(join(state, path)), path).toBe(true);
     }
     // One of the three tests was hidden and ran at the green gate; of it the
-    // host learns counts, never a name or a path.
+    // host learns counts, never a name or a path. The two kept in the
+    // workspace are listed by path, so the caller that commits the worktree
+    // can tell them from the build's files (D8 (kept-tests-on-the-record)).
     expect(data.hidden_first_green).toMatchObject({ passed: 1, total: 1 });
+    const record = JSON.parse(readFileSync(join(state, 'tests', 'red_first.json'), 'utf8')) as {
+      hidden: { tests: Array<{ files: Array<{ path: string }> }> };
+    };
+    const hidden_paths = record.hidden.tests.flatMap((test) => test.files.map((file) => file.path));
+    expect(hidden_paths).toHaveLength(1);
+    const kept = FEATURES.map((name) => `test/${name}.test.sh`).filter((path) => !hidden_paths.includes(path));
+    expect(data.tester_files).toEqual(kept);
+    expect(output.summary).toContain('tests: the tester left 2 test files in the workspace (data.tester_files lists them).');
     const wire = JSON.stringify(output);
-    for (const name of FEATURES) expect(wire).not.toContain(`${name}.test.sh`);
+    for (const path of hidden_paths) expect(wire).not.toContain(path.replace('test/', ''));
     expect(wire).not.toContain(`echo "ran`);
   });
 

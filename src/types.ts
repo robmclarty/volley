@@ -1024,6 +1024,14 @@ export type RunResult = {
    * ran: no gate went green, or too few tests to hide one (D46
    * (first-green-hidden)). Absent on every other run. Additive. */
   hidden_first_green?: FirstGreenHidden | null;
+  /** The full run's kept tests: every file of a red-first test the tester
+   * wrote and the harness placed in the build root, as a path from that
+   * root, sorted. They are part of the work and stay when the run ends, so a
+   * caller that commits the worktree can tell them from the build's files.
+   * Empty when the tester ran none or none was kept; never a hidden test's
+   * file (keyframes C12 (hidden-holdout)). Absent on every other run.
+   * Additive. */
+  tester_files?: string[];
   /** Why a full run that ended `needs_person` stopped for a person: the
    * reason, what it names, and the line that says so, as the run's verdict
    * reads it (a red seed the rounds left red, D68

@@ -421,7 +421,10 @@ const NEEDS_PERSON_FALLBACK: Readonly<Record<NeedsPersonReason, string>> = {
 };
 
 /** As much of a run's summary as its verdict text and its artifacts read. */
-export type VerdictOfRun = Pick<RunSummary, 'status' | 'iterations_completed' | 'verify' | 'needs_person' | 'attention'>;
+export type VerdictOfRun = Pick<
+  RunSummary,
+  'status' | 'iterations_completed' | 'verify' | 'needs_person' | 'attention' | 'tester_files'
+>;
 
 /** The reasons whose call is in the note a build wrote: a flagged test, or
  * two items the note names as contradicting each other. */
@@ -454,12 +457,21 @@ function plural(n: number, noun: string): string {
   return `${String(n)} ${noun}${n === 1 ? '' : 's'}`;
 }
 
+/** How many test files the run left in the workspace, for a caller about to
+ * commit it: the paths are the summary's `tester_files`, which `data`
+ * carries. Empty when it left none. */
+function kept_tests_line(tester_files: readonly string[]): string {
+  if (tester_files.length === 0) return '';
+  return `tests: the tester left ${plural(tester_files.length, 'test file')} in the workspace (data.tester_files lists them).`;
+}
+
 /** A full run's verdict as a `RunOutput`'s summary opens on it: the status,
  * the rounds, and how many items held, then one line per item with the
  * command that showed it and what it showed, as stderr ends on them, then
- * what kept the tally from `satisfied`, then the run's attention reasons
- * when it raised any, one a line. No critic runs beside a verdict, so its
- * feedback has no place here. */
+ * what kept the tally from `satisfied`, then how many test files the tester
+ * left in the workspace, when it left any (D8 (kept-tests-on-the-record)),
+ * then the run's attention reasons when it raised any, one a line. No critic
+ * runs beside a verdict, so its feedback has no place here. */
 function verdict_text(summary: VerdictOfRun, verdict: VerifySummary): string {
   const status_line =
     `volley: ${summary.status} after ${plural(summary.iterations_completed, 'round')}, ` +
@@ -471,7 +483,9 @@ function verdict_text(summary: VerdictOfRun, verdict: VerifySummary): string {
   const raised = summary.attention ?? [];
   const attention =
     raised.length === 0 ? '' : ['attention:', ...raised.map((reason) => `- ${format_attention(reason)}`)].join('\n');
-  return [status_line, items.join('\n'), reasons.join('\n'), attention].filter((part) => part !== '').join('\n\n');
+  return [status_line, items.join('\n'), reasons.join('\n'), kept_tests_line(summary.tester_files ?? []), attention]
+    .filter((part) => part !== '')
+    .join('\n\n');
 }
 
 /** The `RunOutput` for a run the seed gate stopped before any seat (D5

@@ -466,17 +466,57 @@ export function read_attention(run_dir: string): AttentionReason[] {
   });
 }
 
+/** The record of a run's red-first tests as `archive_red_first` writes it,
+ * as a path from the run's state directory, and as much of it as the kept
+ * tests' paths are read from. Every field is optional, so a torn or older
+ * record gives no path instead of throwing. */
+const RED_FIRST_RECORD = join('tests', 'red_first.json');
+type RedFirstArchive = {
+  lock?: Array<{ path?: unknown }>;
+  hidden?: { tests?: Array<{ files?: Array<{ path?: unknown }> }> } | null;
+};
+
+function paths_of(files: ReadonlyArray<{ path?: unknown }> | undefined): string[] {
+  return (Array.isArray(files) ? files : []).flatMap((file) => (typeof file.path === 'string' ? [file.path] : []));
+}
+
+/**
+ * A full run's kept tests, by path from the build root (D8
+ * (kept-tests-on-the-record) in
+ * `.plumbbob/builds/2026-11-28-runciter-0-5-1-say-what-volley-knows-on-the-wire/`):
+ * the files the harness placed in the build root and locked, read from the
+ * run folder's red-first record. The lock holds visible tests only, since a
+ * hidden test's file is never in the build root. A path the hidden share
+ * names is left out all the same, so no change to how the lock is filled
+ * can list one (keyframes C12 (hidden-holdout)). Sorted, each path once;
+ * none when no tester ran or the record can't be read.
+ */
+export function read_tester_files(run_dir: string): string[] {
+  let record: RedFirstArchive | null;
+  try {
+    record = JSON.parse(readFileSync(join(run_dir, RED_FIRST_RECORD), 'utf8')) as RedFirstArchive | null;
+  } catch {
+    return [];
+  }
+  if (typeof record !== 'object' || record === null) return [];
+  const hidden_tests = Array.isArray(record.hidden?.tests) ? record.hidden.tests : [];
+  const hidden = new Set(hidden_tests.flatMap((test) => paths_of(test.files)));
+  return [...new Set(paths_of(record.lock))].filter((path) => !hidden.has(path)).toSorted();
+}
+
 /** What a full run's result adds to the verdict: its ledger, read from the
  * run folder, the hidden tests at its first green gate, read from the
- * iteration archive, and its attention reasons, read from both. */
+ * iteration archive, its attention reasons, read from both, and its kept
+ * tests' paths, read from the red-first record. */
 export function full_run_extras(
   config: ResolvedConfig,
-): Pick<RunResult, 'ledger' | 'hidden_first_green' | 'attention'> {
+): Pick<RunResult, 'ledger' | 'hidden_first_green' | 'attention' | 'tester_files'> {
   const run_dir = run_state_dir(config);
   return {
     ledger: read_ledger(run_dir),
     hidden_first_green: first_green_hidden(config),
     attention: read_attention(run_dir),
+    tester_files: read_tester_files(run_dir),
   };
 }
 

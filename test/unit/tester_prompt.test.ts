@@ -45,6 +45,9 @@ describe('the red-first tester prompt', () => {
     expect(preset).toContain('So never write a test your own files would break');
     expect(preset).toContain('put no file where such an item would count it against the build');
     expect(preset).toContain('Do not test an item like that by listing the tree for unexpected files');
+    // A kept test is part of the work, and is written as one the project keeps.
+    expect(preset).toContain('A kept test is part of the work. It stays in the project when the run ends');
+    expect(preset).toContain('Write each one as a test the project would keep');
     // The way out is the untested list, never a weak test.
     expect(preset).toContain("list the item as untested and say that the run's own test files would decide it");
   });

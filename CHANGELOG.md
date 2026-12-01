@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **A full run lists the tests it left behind.** The summary and `--json` carry `tester_files`: the path of every test file the tester wrote and the harness kept in the build root, sorted. A caller that commits the worktree, as runciter does, can now tell the tester's files from the build's. Under the protocol the list rides in `data`, and the `summary` text gains a `tests:` line saying how many there are. A hidden test is never listed, and a run without `--verify always` has no such field.
+
+### Changed
+- **The contract, tester and verifier seats are told the tester's files are the run's own.** Twice a correct build stopped for a person because a contract item said no other file may be added and the tester's own tests were other files, which the builder can't delete. The contract seat is now told the run adds test files and that an item about which files may be added or changed must allow them; the tester is told not to write a test its own files would break, and that a kept test stays in the project; and the verifier's prompt lists the tester's files by path as not the build's. No rule in the harness excuses a failure those files cause, so this holds as far as the seats follow it.
+
 ## v0.14.0 — 2026-11-28
 
 Protocol mode now says what volley knows in runciter 0.5.1's words. An older runciter refuses an output that carries `needs_person`, `seed_red` or a top-level `attention` as a `protocol_error`, so run volley under runciter 0.5.1 or later.

@@ -10,6 +10,7 @@ import {
   build_run_summary,
   first_green_hidden,
   full_run_extras,
+  read_tester_files,
   transport_of,
   verify_summary_of,
   write_run_summary,
@@ -481,12 +482,93 @@ describe('a full run in summary.json', () => {
         ledger,
         hidden_first_green: { iteration: 1, passed: 1, total: 2 },
         attention: [expect.objectContaining({ kind: 'review_lead', evidence: { file: ledger[0]?.file, line: ledger[0]?.line } })],
+        // No tester's record is in this folder, so no test is listed.
+        tester_files: [],
       });
 
       write_run_summary(config, run_result({ status: 'satisfied', final_verdict: null, ...extras }));
       const written = JSON.parse(readFileSync(join(workspace, '.volley', 'summary.json'), 'utf8')) as RunResult;
       expect(written.ledger).toEqual(ledger);
       expect(written.hidden_first_green).toEqual({ iteration: 1, passed: 1, total: 2 });
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('tester_files', () => {
+  /** A red-first record as `archive_red_first` writes it, cut to what the
+   * kept tests' paths are read from. */
+  function red_first(workspace: string, record: unknown): string {
+    const run_dir = join(workspace, '.volley');
+    mkdirSync(join(run_dir, 'tests'), { recursive: true });
+    writeFileSync(join(run_dir, 'tests', 'red_first.json'), JSON.stringify(record));
+    return run_dir;
+  }
+  const locked = (item: string, path: string) => ({ item, path, sha256: 'h', copy: `tests/locked/${item}` });
+
+  it("lists each kept test's files by path, sorted, each once, and no hidden one", () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const config = test_config({ workspace });
+      initialize_run_state(config);
+      red_first(workspace, {
+        lock: [locked('S2', 'test/b.test.js'), locked('S1', 'test/a.test.js'), locked('S1', 'test/a.fixture.json'), locked('S1', 'test/a.test.js')],
+        hidden: {
+          share: 0.33,
+          seed: 's',
+          archive: 'tests/hidden',
+          tests: [{ item: 'S3', text: 't', command: 'sh test/c.test.sh', files: [locked('S3', 'test/c.test.sh')] }],
+        },
+      });
+      const tester_files = full_run_extras(config).tester_files ?? [];
+      expect(tester_files).toEqual(['test/a.fixture.json', 'test/a.test.js', 'test/b.test.js']);
+      expect(tester_files).not.toContain('test/c.test.sh');
+
+      write_run_summary(config, run_result({ status: 'satisfied', final_verdict: null, tester_files }));
+      const written = JSON.parse(readFileSync(join(workspace, '.volley', 'summary.json'), 'utf8')) as RunResult;
+      expect(written.tester_files).toEqual(['test/a.fixture.json', 'test/a.test.js', 'test/b.test.js']);
+      expect(JSON.stringify(written)).not.toContain('test/c.test.sh');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('leaves out a path the hidden share names, even one the lock holds (keyframes C12)', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const run_dir = red_first(workspace, {
+        lock: [locked('S1', 'test/a.test.js'), locked('S3', 'test/c.test.sh')],
+        hidden: { tests: [{ item: 'S3', files: [locked('S3', 'test/c.test.sh')] }] },
+      });
+      expect(read_tester_files(run_dir)).toEqual(['test/a.test.js']);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('lists none for a run with no tester, a torn record, or one of another shape', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const run_dir = join(workspace, '.volley');
+      expect(read_tester_files(run_dir)).toEqual([]);
+      mkdirSync(join(run_dir, 'tests'), { recursive: true });
+      writeFileSync(join(run_dir, 'tests', 'red_first.json'), '{"lock": [');
+      expect(read_tester_files(run_dir)).toEqual([]);
+      for (const record of [null, [], { lock: 'x' }, { lock: [{ path: 3 }, {}], hidden: { tests: 'x' } }, { hidden: null }]) {
+        expect(read_tester_files(red_first(workspace, record))).toEqual([]);
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('is absent from a run that is not a full run', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      const config = test_config({ workspace });
+      initialize_run_state(config);
+      expect(build_run_summary(config, run_result({ status: 'success' }))).not.toHaveProperty('tester_files');
     } finally {
       cleanup();
     }
