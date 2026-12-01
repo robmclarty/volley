@@ -51,7 +51,7 @@ import type { OpenLead } from '../ledger.js';
 import { prewarm_ollama_model } from '../prewarm.js';
 import type { ContractItem, ResolvedConfig } from '../types.js';
 import { workspace_inventory } from '../workspace_tools.js';
-import { linked_install_env } from '../worktree.js';
+import { copied_install_env } from '../worktree.js';
 import { compose_verifier_prompt, resolve_verifier_prompt } from './prompt.js';
 import type { NarrowInput } from './prompt.js';
 import { parse_report } from './schema.js';
@@ -152,7 +152,7 @@ type VerifierStepDeps = {
   copy_root: string;
   /** The workspace's `node_modules` when the copy links to it, else null:
    * a `claude_cli` seat's session then tells pnpm not to verify the install
-   * (`verifier_linked_env`). */
+   * (`verifier_copy_env`). */
   linked_modules: string | null;
   /** The whole environment the seat's commands run with on a tool-loop
    * provider: volley's own, less every seat's key, with the same pnpm
@@ -185,19 +185,23 @@ const VERIFIER_SEAT_ENV: Readonly<Record<string, string>> = {
 };
 
 /**
- * What the seat's commands need when its copy's `node_modules` is a link to
- * the workspace's install (`linked_modules`, non-null), and nothing
- * otherwise. pnpm records the project root beside the install, the copy is
- * another path, so `pnpm check` there judges the dependencies stale and runs
- * `pnpm install`, which the sandbox's network block refuses: in a live run on
- * a pnpm workspace the seat's `pnpm check` died on
+ * What the seat's commands need when its copy carries a pnpm install: its
+ * `node_modules` is a link to the workspace's (`linked_modules`, non-null),
+ * or a copy of the build root's own, and nothing otherwise
+ * (`copied_install_env`). pnpm records the project root beside the install,
+ * the copy is another path, so `pnpm check` there judges the dependencies
+ * stale and runs `pnpm install`, which the sandbox's network block refuses:
+ * in a live run on a pnpm workspace the seat's `pnpm check` died on
  * `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` while the gate, which has the
- * setting, was green in the worktree. The harness's own re-runs carry the
- * same setting under the same condition (`check_env` in `../phases.ts`), so
- * a command the seat ran with it reproduces.
+ * setting, was green in the worktree, and in a live run through runciter,
+ * whose worktree holds a real install, its `pnpm vitest` reached for the
+ * network and was denied (D25 (copied-install-not-reverified)). The
+ * harness's own re-runs carry the same setting under the same condition
+ * (`attempt` in `./reproduce.ts`), so a command the seat ran with it
+ * reproduces.
  */
-function verifier_linked_env(linked_modules: string | null): Record<string, string> {
-  return linked_install_env(linked_modules);
+function verifier_copy_env(copy_root: string, linked_modules: string | null): Record<string, string> {
+  return copied_install_env(copy_root, linked_modules);
 }
 
 /**
@@ -231,9 +235,9 @@ function npm_cache_env(copy_root: string): Record<string, string> {
 /** Everything a `claude_cli` verifier's session adds to the CLI's
  * environment: `VERIFIER_SEAT_ENV`, npm's cache inside the seat's copy
  * (`copy_root`), and the pnpm setting when the copy links to the
- * workspace's install (`linked_modules`, non-null). */
+ * workspace's install (`linked_modules`, non-null) or holds one of its own. */
 export function verifier_seat_env(copy_root: string, linked_modules: string | null): Record<string, string> {
-  return { ...VERIFIER_SEAT_ENV, ...npm_cache_env(copy_root), ...verifier_linked_env(linked_modules) };
+  return { ...VERIFIER_SEAT_ENV, ...npm_cache_env(copy_root), ...verifier_copy_env(copy_root, linked_modules) };
 }
 
 function verifier_tool_options(
@@ -522,7 +526,7 @@ export async function run_verifier(
           config,
           copy_root: copy.root,
           linked_modules: deps.linked_modules,
-          command_env: command_env(env, verifier_linked_env(deps.linked_modules)),
+          command_env: command_env(env, verifier_copy_env(copy.root, deps.linked_modules)),
           on_chunk: deps.on_chunk,
           ...(deps.bash_timeout_ms !== undefined ? { bash_timeout_ms: deps.bash_timeout_ms } : {}),
           ...(deps.shell !== undefined ? { shell: deps.shell } : {}),

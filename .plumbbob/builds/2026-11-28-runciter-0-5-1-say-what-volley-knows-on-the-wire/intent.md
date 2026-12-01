@@ -275,7 +275,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
     - like: `test/integration/hidden_tests.test.ts`
     - proof: `pnpm vitest run test/integration/protocol_cli.test.ts test/unit/config.test.ts test/unit/seatbelt.test.ts` passes; under the protocol the gate check and a seat's shell can't read a file planted in a sibling run's `volley/tests/hidden/`, a workspace inside the run directory's parent exits 2 naming it, and outside the protocol each deny list is what it was
     - model: fable (five guards keyed on one path, and one missed is a leak)
-15. [ ] fix(copy): give a worktree's copy git state of its own
+15. [x] fix(copy): give a worktree's copy git state of its own
     - seam: `src/build_copy.ts`, `test/unit/build_copy.test.ts`, `test/integration/verifier_seat.test.ts`
     - like: `test/unit/build_copy.test.ts`
     - proof: `pnpm vitest run test/unit/build_copy.test.ts test/integration/verifier_seat.test.ts` passes; in a copy of a build root that is a linked git worktree with an uncommitted change, `git status` and `git diff` exit 0 and show that change, the copy's git state lies inside the copy, a commit made in the copy leaves the worktree's branch and index as they were, and a copy of a plain repository is what it was

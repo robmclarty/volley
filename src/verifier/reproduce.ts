@@ -61,7 +61,7 @@
  * propagates, as it does from the check.
  */
 import { type CommandLaunch, type CopyOptions, type CopyRun, run_in_copy, with_build_copy } from '../build_copy.js';
-import { linked_install_env } from '../worktree.js';
+import { copied_install_env, linked_install_env } from '../worktree.js';
 import type { Finding, ItemResult, ItemStatus, VerifierReport } from './schema.js';
 
 /** How long one re-run may take before it is stopped and counted as a
@@ -225,7 +225,16 @@ async function attempt(command: string, options: ReproduceOptions, on: RerunAsk[
       ...(temp_root !== undefined ? { temp_root } : {}),
     },
     async (copy) =>
-      run_in_copy({ command, cwd: copy.root, env, abort, timeout_ms, ...(confine !== undefined ? { confine } : {}) }),
+      run_in_copy({
+        command,
+        cwd: copy.root,
+        // The copy is an install at another path, which pnpm would take for
+        // stale and install again (D25 (copied-install-not-reverified)).
+        env: { ...env, ...copied_install_env(copy.root, linked_modules) },
+        abort,
+        timeout_ms,
+        ...(confine !== undefined ? { confine } : {}),
+      }),
   );
   return ran.ok ? as_attempt(ran.value) : { kind: 'no_copy', reason: ran.reason };
 }

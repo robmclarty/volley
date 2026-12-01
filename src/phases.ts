@@ -106,6 +106,7 @@ import { git_checkpoint, iteration_dir, run_state_dir, state_root_within } from 
 import { contain } from './workspace_tools.js';
 import {
   build_root,
+  copied_install_env,
   linked_install_env,
   linked_modules,
   linked_modules_env,
@@ -277,6 +278,18 @@ function check_env(deps: PhaseDeps): Record<string, string> {
   return deps.check?.env === undefined ? command_env(process.env, linked) : { ...deps.check.env, ...linked };
 }
 
+/** The environment of a command the harness runs in a throwaway copy of the
+ * build root: the check's, and pnpm told not to verify the install when the
+ * build root carries one, linked or its own, since the copy is that install
+ * at another path (`copied_install_env`, D25
+ * (copied-install-not-reverified)). The check itself runs in the build
+ * root, where the install was made, and keeps `check_env`. */
+function copy_env(deps: PhaseDeps): Record<string, string> {
+  const { config } = deps;
+  const root = build_root(config.workspace, config.worktree);
+  return { ...check_env(deps), ...copied_install_env(root, linked_modules(config.workspace, config.worktree)) };
+}
+
 /**
  * How the gate check starts (D56 (check-holds-no-hidden)): under `--verify
  * always` with the state root out of reach, since the check runs code the
@@ -341,7 +354,9 @@ async function execute_check(deps: PhaseDeps, abort: AbortSignal, over?: string)
   // throwaway copy of it instead (`over`).
   const root = over ?? build_root(config.workspace, config.worktree);
   const confine = command_confinement(deps);
-  const options = { abort, env: check_env(deps), ...(confine !== undefined ? { confine } : {}) };
+  // Over a copy the install sits at another path than the one pnpm recorded.
+  const env = over === undefined ? check_env(deps) : copy_env(deps);
+  const options = { abort, env, ...(confine !== undefined ? { confine } : {}) };
   return config.check_resolved === 'checkride'
     ? run_checkride({ ...options, workspace: root })
     : run_command_check({ ...options, command: config.check, workspace: root });
@@ -640,13 +655,13 @@ export async function red_first_phase(
   };
   const tried =
     deps.rebuild === undefined
-      ? { ok: true as const, value: await write_and_check(live, check_env(deps)) }
+      ? { ok: true as const, value: await write_and_check(live, copy_env(deps)) }
       : await with_base_checkout(deps, root, (seed) =>
           write_and_check(
             { ...live, seed_root: seed.root, linked_modules: seed.linked_modules },
             // The checkout links the build root's install whatever the run, so
             // pnpm is told not to verify it, as on the verifier's seed.
-            { ...check_env(deps), ...linked_install_env(seed.linked_modules) },
+            { ...copy_env(deps), ...linked_install_env(seed.linked_modules) },
           ),
         );
   if (!tried.ok) throw phase_error('tester', s.iteration, new Error(`the seed checkout was refused: ${tried.reason}`));
@@ -1068,7 +1083,7 @@ export async function verifier_round_phase(
     fresh = await with_seed(deps, root, (seed) =>
       reproduce_report(report_in, {
         ...copy,
-        env: check_env(deps),
+        env: copy_env(deps),
         abort: ctx.abort,
         ...held_reruns(deps, ctx.abort),
         refuted: s.refuted,
@@ -1337,7 +1352,7 @@ function copy_run_options(deps: PhaseDeps, ctx: RunContext) {
     build_root: resolve(build_root(config.workspace, config.worktree)),
     linked_modules: linked_modules(config.workspace, config.worktree),
     keep_out: [config.workspace, run_state_dir(config)],
-    env: check_env(deps),
+    env: copy_env(deps),
     abort: ctx.abort,
   };
 }
@@ -1803,7 +1818,7 @@ export async function hidden_phase(deps: PhaseDeps, s: LoopState, ctx: RunContex
       linked_modules: linked_modules(config.workspace, config.worktree),
       keep_out: [config.workspace, run_dir],
       run_dir,
-      env: check_env(deps),
+      env: copy_env(deps),
       abort: ctx.abort,
       ...held_hidden_run(deps, ctx.abort),
     });

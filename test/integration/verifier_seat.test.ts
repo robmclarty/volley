@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run, step } from 'fascicle';
@@ -19,6 +19,8 @@ import type { ReportOutput, VerifierDeps, VerifierOutcome } from '../../src/veri
 import type { VerifierResult } from '../../src/verifier/schema.js';
 import { verifier_tools } from '../../src/verifier/tools.js';
 import type { ContractItem, ResolvedConfig } from '../../src/types.js';
+import { run_in_copy, with_build_copy } from '../../src/build_copy.js';
+import { copied_install_env } from '../../src/worktree.js';
 import { temp_workspace, test_config } from '../helpers/harness.js';
 import { mock_engine, prompt_text } from '../helpers/mock_engine.js';
 import type { MockEngine, MockReply } from '../helpers/mock_engine.js';
@@ -506,6 +508,172 @@ describe("a tool-loop verifier's commands in a copy that links to the workspace'
       };
       expect(await printed('/work/repo/node_modules')).toBe('verify=false key=unset\n');
       expect(await printed(null)).toBe('verify=unset key=unset\n');
+    } finally {
+      site.cleanup();
+    }
+  });
+});
+
+/** Whether pnpm is here to make a real install with. */
+const HAS_PNPM = spawnSync('pnpm', ['--version'], { encoding: 'utf8' }).status === 0;
+
+/** volley's environment as a caller that isn't pnpm leaves it: pnpm hands
+ * the setting to every script it runs, the test runner included, and
+ * runciter starts volley with none. */
+function without_setting(env: NodeJS.ProcessEnv = process.env): Record<string, string | undefined> {
+  return { ...env, pnpm_config_verify_deps_before_run: undefined, npm_config_verify_deps_before_run: undefined };
+}
+
+/** The project roots pnpm recorded beside the install under `root`. */
+function recorded_roots(root: string): string[] {
+  const dir = join(root, 'node_modules');
+  const name = readdirSync(dir).find((entry) => entry.startsWith('.pnpm-workspace-state'));
+  if (name === undefined) throw new Error(`pnpm left no state file in ${dir}`);
+  const state = JSON.parse(readFileSync(join(dir, name), 'utf8')) as { projects?: Record<string, unknown> };
+  return Object.keys(state.projects ?? {});
+}
+
+/** A build with a real pnpm install, as a runciter worktree holds one: no
+ * dependency, so the install needs no network, and a script to run. */
+function installed(): ReturnType<typeof built> {
+  const site = built();
+  write(site.build, 'package.json', '{ "name": "probe", "version": "1.0.0", "private": true, "scripts": { "hello": "echo hello" } }\n');
+  const made = spawnSync('pnpm', ['install', '--offline'], {
+    cwd: site.build,
+    encoding: 'utf8',
+    env: command_env(without_setting()),
+  });
+  if (made.status !== 0) throw new Error(`pnpm install failed: ${made.stdout}${made.stderr}`);
+  return site;
+}
+
+describe.runIf(HAS_PNPM)('a copy of a build that holds a real pnpm install, without --worktree', () => {
+  const abort = new AbortController().signal;
+  /** Runs a script through pnpm, then prints where pnpm says the project is. */
+  const RUN_THEN_ROOTS = 'pnpm run hello > /dev/null 2>&1; cat node_modules/.pnpm-workspace-state*.json';
+
+  it('shows the cause: with no setting, pnpm in the copy installs again before it runs anything', async () => {
+    const site = installed();
+    try {
+      const real = realpathSync(site.build);
+      expect(recorded_roots(site.build)).toEqual([real]);
+      const run_hello = (env: Record<string, string>) =>
+        with_build_copy(
+          { build_root: site.build, linked_modules: null, keep_out: [site.build], temp_root: site.temp_root },
+          async (copy) => {
+            const ran = await run_in_copy({ command: 'pnpm run hello', cwd: copy.root, env, abort, timeout_ms: 60_000 });
+            return { ran, roots: recorded_roots(copy.root), copy_root: copy.root };
+          },
+        );
+      // The copy is the install at another path, so pnpm takes it for stale
+      // and installs: the state beside it now names the copy.
+      const bare = await run_hello(command_env(without_setting()));
+      if (!bare.ok) throw new Error(bare.reason);
+      expect(bare.value.roots).toEqual([bare.value.copy_root]);
+      // Told not to verify, it runs the script against the install as it stands.
+      const told = await run_hello(command_env(without_setting(), copied_install_env(site.build, null)));
+      if (!told.ok) throw new Error(told.reason);
+      expect(told.value.ran).toMatchObject({ kind: 'exited', exit_code: 0 });
+      expect(told.value.roots).toEqual([real]);
+      // The build's own install was never touched.
+      expect(recorded_roots(site.build)).toEqual([real]);
+    } finally {
+      site.cleanup();
+    }
+  });
+
+  it("carries the setting into a tool-loop verifier's commands, so pnpm runs there without installing", async () => {
+    const site = installed();
+    try {
+      const seen: Record<string, { stdout: string }> = {};
+      const engine = mock_engine((call) =>
+        reports(PASSES, async () => {
+          const { call: use } = tools_of(call.opts);
+          seen['setting'] = (await use('bash', { command: 'echo "verify=${pnpm_config_verify_deps_before_run-unset}"' })) as { stdout: string };
+          seen['roots'] = (await use('bash', { command: RUN_THEN_ROOTS })) as { stdout: string };
+        }),
+      );
+      const env = without_setting(CONTAINED);
+      expect(await verify(deps_for(engine, site, local(site.build), { env }))).toMatchObject({ ok: true });
+      expect(seen['setting']?.stdout).toBe('verify=false\n');
+      const state = JSON.parse(seen['roots']?.stdout ?? '{}') as { projects: Record<string, unknown> };
+      expect(Object.keys(state.projects)).toEqual([realpathSync(site.build)]);
+      // A claude_cli seat's session carries it the same way.
+      expect(verifier_seat_env(site.build, null)).toMatchObject({ pnpm_config_verify_deps_before_run: 'false' });
+    } finally {
+      site.cleanup();
+    }
+  });
+
+  it("carries it into the harness's re-runs, on the build's copy and on the seed's", async () => {
+    const site = installed();
+    const { workspace: seed, cleanup: drop_seed } = temp_workspace();
+    const { workspace: out, cleanup: drop_out } = temp_workspace();
+    try {
+      // The seed as a full run checks it out: tracked files, the build's install linked in.
+      write(seed, 'package.json', readFileSync(join(site.build, 'package.json'), 'utf8'));
+      const install = realpathSync(join(site.build, 'node_modules'));
+      symlinkSync(install, join(seed, 'node_modules'), 'dir');
+      const log = join(out, 'settings.log');
+      // Exits 0 only where the build's `cli.js` is and pnpm did not install again.
+      const command =
+        `echo "verify=\${pnpm_config_verify_deps_before_run-unset}" >> ${log}; ` +
+        'pnpm run hello > /dev/null 2>&1; test -f cli.js && ! grep -q "$PWD" node_modules/.pnpm-workspace-state*.json';
+      const checked = await reproduce_report(
+        { results: [{ item: 'S1', status: 'pass', command, saw: 'ran' }], findings: [] },
+        {
+          build_root: site.build,
+          linked_modules: null,
+          keep_out: [site.build],
+          temp_root: site.temp_root,
+          // The check's environment with no setting in it, as without --worktree.
+          env: command_env(without_setting()),
+          abort,
+          seed: { root: seed, linked_modules: install },
+        },
+      );
+      expect(checked.results.map((result) => [result.item, result.status, result.check.outcome])).toEqual([
+        ['S1', 'pass', 'reproduced'],
+      ]);
+      // One run on the build's copy and one on the seed's, each told.
+      expect(readFileSync(log, 'utf8')).toBe('verify=false\nverify=false\n');
+      expect(recorded_roots(site.build)).toEqual([realpathSync(site.build)]);
+    } finally {
+      drop_out();
+      drop_seed();
+      site.cleanup();
+    }
+  });
+});
+
+describe('a copy of a build with no pnpm install', () => {
+  it("gets no such variable: not the verifier's commands, its session, nor the harness's re-runs", async () => {
+    const site = built();
+    try {
+      // An install pnpm did not make counts as none.
+      write(site.build, 'node_modules/dep/index.js', 'module.exports = 1;\n');
+      let printed = '';
+      const engine = mock_engine((call) =>
+        reports(PASSES, async () => {
+          const { call: use } = tools_of(call.opts);
+          printed = ((await use('bash', { command: 'echo "verify=${pnpm_config_verify_deps_before_run-unset}"' })) as { stdout: string }).stdout;
+        }),
+      );
+      expect(await verify(deps_for(engine, site, local(site.build), { env: without_setting(CONTAINED) }))).toMatchObject({ ok: true });
+      expect(printed).toBe('verify=unset\n');
+      expect(verifier_seat_env(site.build, null)).not.toHaveProperty('pnpm_config_verify_deps_before_run');
+      const checked = await reproduce_report(
+        { results: [{ item: 'S1', status: 'pass', command: 'test "${pnpm_config_verify_deps_before_run-unset}" = unset', saw: 'unset' }], findings: [] },
+        {
+          build_root: site.build,
+          linked_modules: null,
+          keep_out: [site.build],
+          temp_root: site.temp_root,
+          env: command_env(without_setting()),
+          abort: new AbortController().signal,
+        },
+      );
+      expect(checked.results.map((result) => result.check.outcome)).toEqual(['reproduced']);
     } finally {
       site.cleanup();
     }

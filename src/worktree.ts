@@ -104,6 +104,35 @@ export function linked_install_env(linked: string | null): Record<string, string
   return linked === null ? {} : { [PNPM_VERIFY_DEPS_VAR]: 'false' };
 }
 
+/** The files pnpm writes beside an install to record the project's root:
+ * `-v1` since pnpm 10.x, unversioned before it. */
+const PNPM_STATE_FILES = ['.pnpm-workspace-state-v1.json', '.pnpm-workspace-state.json'];
+
+/** Whether `root` holds a pnpm install: its `node_modules` carries the file
+ * in which pnpm records where the project is. */
+export function holds_pnpm_install(root: string): boolean {
+  return PNPM_STATE_FILES.some((name) => existsSync(join(root, 'node_modules', name)));
+}
+
+/**
+ * The same variables for a command that runs in a copy of a tree, or in a
+ * seat's copy: set when the tree's `node_modules` links to an install
+ * (`linked`, non-null) or holds a pnpm install of its own, and none
+ * otherwise (D25 (copied-install-not-reverified) in
+ * `.plumbbob/builds/2026-11-28-runciter-0-5-1-say-what-volley-knows-on-the-wire/`).
+ * A copy is the same install at another path, so the root pnpm recorded no
+ * longer matches, and `pnpm run` or `pnpm exec` installs again before it
+ * runs: with no network, as in a seat's sandbox, that fails, and with one it
+ * rewrites the copy's install under the command being judged. `root` is the
+ * tree or its copy, since both hold the same file. On a live run through
+ * runciter (2026-11-30), whose worktree holds a real install, the
+ * verifier's `pnpm vitest` reached for the network and was denied. A build
+ * root's own check runs where the install was made and takes none of this.
+ */
+export function copied_install_env(root: string, linked: string | null): Record<string, string> {
+  return linked !== null || holds_pnpm_install(root) ? { [PNPM_VERIFY_DEPS_VAR]: 'false' } : {};
+}
+
 /** The real path of the workspace's `node_modules` when the worktree's
  * `node_modules` is volley's own way to it, and null otherwise: no
  * `--worktree`, a real install in the worktree, a directory a build made in

@@ -14,7 +14,9 @@ import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
   build_root,
+  copied_install_env,
   create_worktree,
+  holds_pnpm_install,
   linked_modules_env,
   report_worktree_fate,
   teardown_worktree,
@@ -582,6 +584,48 @@ describe('linked_modules_env (pnpm 11 in a worktree)', () => {
     const { workspace, cleanup } = temp_git_workspace();
     try {
       expect(linked_modules_env(workspace, true)).toEqual({});
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('copied_install_env (a pnpm install at another path than the one it was made at)', () => {
+  const OFF = { pnpm_config_verify_deps_before_run: 'false' };
+
+  it("is set for a tree that holds a pnpm install of its own, by the file pnpm records the project's root in", () => {
+    for (const name of ['.pnpm-workspace-state-v1.json', '.pnpm-workspace-state.json']) {
+      const { workspace, cleanup } = temp_workspace();
+      try {
+        mkdirSync(join(workspace, 'node_modules'));
+        expect(holds_pnpm_install(workspace)).toBe(false);
+        writeFileSync(join(workspace, 'node_modules', name), '{}\n');
+        expect(holds_pnpm_install(workspace)).toBe(true);
+        expect(copied_install_env(workspace, null)).toEqual(OFF);
+      } finally {
+        cleanup();
+      }
+    }
+  });
+
+  it('is set for a tree whose install is linked in, whatever it holds itself', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      expect(copied_install_env(workspace, '/somewhere/node_modules')).toEqual(OFF);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('sets nothing for a tree with no install, or one pnpm did not make', () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      expect(copied_install_env(workspace, null)).toEqual({});
+      // An npm install: a node_modules with no pnpm state beside it.
+      mkdirSync(join(workspace, 'node_modules', 'dep'), { recursive: true });
+      writeFileSync(join(workspace, 'node_modules', '.package-lock.json'), '{}\n');
+      expect(holds_pnpm_install(workspace)).toBe(false);
+      expect(copied_install_env(workspace, null)).toEqual({});
     } finally {
       cleanup();
     }
