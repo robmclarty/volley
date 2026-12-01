@@ -262,7 +262,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
     - like: `test/integration/verify.test.ts`
     - proof: `pnpm vitest run test/integration/rebuild_baseline.test.ts test/integration/full_run.test.ts test/integration/pass_on_seed.test.ts` passes; with a baseline given, in a worktree that already holds a committed first attempt, the contract seat and the tester's seed check read a checkout of the baseline with the build root's install linked in, the items the attempt meets come back passed, not `cannot_verify`, and the change set holds the first attempt; with none given, or one the worktree doesn't differ from, every seed is what it was
     - model: fable (the seed is read in five places, and one missed leaves a wrong verdict)
-12. [ ] feat(protocol): judge a rebuild against workspace.base_commit
+12. [x] feat(protocol): judge a rebuild against workspace.base_commit
     - seam: `src/protocol/runciter_run.ts`, `src/protocol/serve.ts`, `src/phases.ts`, `test/unit/protocol.test.ts`, `test/integration/protocol_cli.test.ts`, `README.md`, `CHANGELOG.md`
     - proof: `pnpm vitest run test/unit/protocol.test.ts test/integration/protocol_cli.test.ts test/integration/seed_gate.test.ts` passes; a protocol run whose `workspace.base_commit` is behind a worktree holding a passing first attempt reports those items as passed, a null `base_commit` changes nothing, and a `base_commit` that isn't a commit exits 2 naming it
     - model: opus (the seed gate on a rebuild, as D15 (rebuild-gate-goes-on) settles it)

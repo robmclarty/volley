@@ -36,9 +36,20 @@
  * writes neither file, and nothing under a workspace: a rule no person
  * approved would be one seat steering the next. `lessons --filed <run-id>`
  * appends a `filed` entry, which takes the lesson off the list.
+ *
+ * A caller that gives each run a state root of its own, as runciter does at
+ * `<run_dir>/volley`, leaves one ledger a run, and a count over one root
+ * counts one run. Each ledger stays where it is, under the root every guard
+ * that keeps a builder out of it is keyed on, and `--under <dir>` reads many
+ * (D17 (ledger-read-under), D23 (under-three-levels) in
+ * `.plumbbob/builds/2026-11-28-runciter-0-5-1-say-what-volley-knows-on-the-wire/`):
+ * every `ledger.jsonl` within three levels of the directory, following no
+ * link. The report is the roots' reports joined, a mark is appended to the
+ * ledger of the root that holds the run, and so is a lesson's filing.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import type { Dirent } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { ATTENTION_KINDS } from './attention.js';
 import type { AttentionKind, AttentionReason } from './attention.js';
 import { read_attention } from './summary.js';
@@ -206,19 +217,121 @@ export function record_use_run(
   return true;
 }
 
-/** The ledger folded by run: the latest record of each and its latest mark,
- * with the counts over the marked runs. A mark for a run the ledger has no
- * record of is left out. */
-export function use_ledger_report(state_root: string): UseLedgerReport {
+/** One ledger folded by run: the latest record of each and its latest mark.
+ * A mark for a run the ledger has no record of is left out. */
+function fold_runs(state_root: string): UseLedgerRun[] {
   const runs = new Map<string, Omit<UseLedgerRun, 'attention'>>();
   for (const entry of read_use_ledger(state_root)) {
     const known = runs.get(entry.run_id);
     if (entry.kind === 'run') runs.set(entry.run_id, { run: entry, mark: known?.mark ?? null });
     else if (entry.kind === 'mark' && known !== undefined) runs.set(entry.run_id, { ...known, mark: entry });
   }
-  const all = [...runs.values()].map(
+  return [...runs.values()].map(
     (run): UseLedgerRun => ({ ...run, attention: run.run.attention ?? read_attention(run.run.run_state_dir) }),
   );
+}
+
+/** The ledger folded by run, with the counts over the marked runs. */
+export function use_ledger_report(state_root: string): UseLedgerReport {
+  return report_of(fold_runs(state_root));
+}
+
+/** How many levels below `--under`'s directory a `ledger.jsonl` may sit and
+ * still be read: `<dir>/<run>/volley/ledger.jsonl` is the third (D23
+ * (under-three-levels)). */
+const UNDER_LEVELS = 3;
+
+/**
+ * Every state root under `dir` that holds a ledger: each directory with a
+ * `ledger.jsonl` of its own no more than three levels below `dir`, the
+ * directory itself included, in path order. No link is followed, to a
+ * directory or to a ledger, so the walk reads only what is under `dir`, and
+ * nothing deeper is opened: a run's own folders sit below the third level. A
+ * `dir` that isn't a directory is refused by name.
+ */
+export function find_use_ledgers(dir: string): string[] {
+  const top = resolve(dir);
+  let is_dir = false;
+  try {
+    is_dir = statSync(top).isDirectory();
+  } catch {
+    // Named below.
+  }
+  if (!is_dir) throw config_error(`--under needs a directory that holds runs' state roots; this is not one: ${top}`);
+  const roots: string[] = [];
+  const visit = (at: string, level: number): void => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(at, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      // A link is neither a file nor a directory here, so none is followed.
+      if (entry.isFile() && entry.name === USE_LEDGER_FILE) roots.push(at);
+      else if (entry.isDirectory() && level < UNDER_LEVELS) visit(join(at, entry.name), level + 1);
+    }
+  };
+  visit(top, 1);
+  return roots.toSorted();
+}
+
+/** The ledgers under `dir` as one report (`find_use_ledgers`): every root's
+ * runs, each with the mark its own ledger holds, and the counts over them
+ * all, with the roots that were read. */
+export function use_ledger_report_under(dir: string): UseLedgerReport & { roots: string[] } {
+  const roots = find_use_ledgers(dir);
+  return { ...report_of(roots.flatMap(fold_runs)), roots };
+}
+
+/** The one root under `dir` whose ledger holds `wanted`, for a command that
+ * appends to it. None, or more than one, is refused with what to do. */
+function root_holding(dir: string, run_id: string, wanted: (root: string) => boolean): string {
+  const roots = find_use_ledgers(dir);
+  const holding = roots.filter(wanted);
+  const [root] = holding;
+  if (root === undefined) {
+    throw config_error(
+      `run ${run_id} is in none of the ${String(roots.length)} ledger(s) within ${String(UNDER_LEVELS)} levels of ` +
+        `${resolve(dir)}: only a run under --verify always is recorded. Check the id against volley ledger --under, ` +
+        'or pass --state-dir the root the run was started under',
+    );
+  }
+  if (holding.length > 1) {
+    throw config_error(
+      `run ${run_id} is in more than one ledger under ${resolve(dir)} (${holding.join(', ')}): ` +
+        'pass --state-dir the one you mean',
+    );
+  }
+  return root;
+}
+
+/** `mark_use_run` for a run under `dir`: the mark is appended to the ledger
+ * of the root that holds the run, which comes back with it. */
+export function mark_use_run_under(
+  dir: string,
+  run_id: string,
+  label: string,
+  options: Parameters<typeof mark_use_run>[3] = {},
+): { mark: UseMarkEntry; state_root: string } {
+  const state_root = root_holding(dir, run_id, (root) => fold_runs(root).some((run) => run.run.run_id === run_id));
+  return { mark: mark_use_run(state_root, run_id, label, options), state_root };
+}
+
+/** `use_ledger_lessons` over every ledger under `dir`, root by root. */
+export function use_ledger_lessons_under(dir: string): UseLesson[] {
+  return find_use_ledgers(dir).flatMap(use_ledger_lessons);
+}
+
+/** `file_use_lesson` for a run under `dir`: recorded in the ledger of the
+ * root whose run holds the lesson. */
+export function file_use_lesson_under(dir: string, run_id: string, options: { today?: Date } = {}): UseFiledEntry {
+  const root = root_holding(dir, run_id, (at) => fold_lessons(at).some((lesson) => lesson.run.run_id === run_id));
+  return file_use_lesson(root, run_id, options);
+}
+
+/** The counts over a set of folded runs. */
+function report_of(all: UseLedgerRun[]): UseLedgerReport {
   const marked = all.filter((run) => run.mark !== null);
   const satisfied = marked.filter(
     (run) => run.run.verdict === 'satisfied' || run.run.verdict === 'satisfied_unverified',

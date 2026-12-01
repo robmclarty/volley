@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: runciter 0.5.1: say what volley knows on the wire
 
-**Current step:** 12 — feat(protocol): judge a rebuild against workspace.base_commit
+**Current step:** 13 — feat(ledger): count and mark runs across many state roots
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -34,7 +34,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 9. feat(summary): list the tester's kept tests on the run's record
 - ☑ 10. docs(keyframes): say what a kept test is
 - ☑ 11. feat(run): take a baseline revision as a full run's seed
-- ☐ 12. feat(protocol): judge a rebuild against workspace.base_commit
+- ☑ 12. feat(protocol): judge a rebuild against workspace.base_commit
 - ☐ 13. feat(ledger): count and mark runs across many state roots
 - ☑ 14. fix(protocol): keep every seat and the check out of all runs
 - ☑ 15. fix(copy): give a worktree's copy git state of its own
@@ -51,6 +51,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] in the verifier's shell pnpm vitest tried to install from the network and was denied, so an item that runs the project's tests read cannot_verify (C1 on the same live runciter run)
 - [ ] on a rebuild under the host half (D57 fallback-on-a-mac) the tester's session and seed check still read the live tree, since the host half makes its own seed: red_first_from_host passes no baseline, so a contained rebuild's tests are still judged against the first attempt
 - [ ] the host half (src/hidden_host.ts:410) still builds its commands' environment from linked_modules_env alone, so a hidden test or seed check it runs in a copy of a build root with a real pnpm install is not told to skip pnpm's install verification (D25 covers the in-process paths only)
+- [ ] a run under --protocol or volley acp is recorded in the real-use ledger as caller 'api': neither src/protocol/serve.ts nor src/acp.ts passes caller to run_volley, though OrchestratorDeps.caller's comment names 'acp' and 'protocol'; one line each, and volley ledger --under would then say protocol
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -295,3 +296,4 @@ folder, so it rides the branch into the PR.)*
 - 2026-12-01 — step 14 checkpointed · 4cb51dce0 — fix(protocol): keep every seat and the check out of all runs (1 drift, 9m)
 - 2026-12-01 — step 15 checkpointed · 496e59bd8 — fix(copy): give a worktree's copy git state of its own (4m)
 - 2026-12-01 — step 16 checkpointed · 37a5c7d40 — fix(verifier): keep pnpm from reinstalling in a copy of a real install (6m)
+- 2026-12-01 — step 12 checkpointed · e817f1828 — feat(protocol): judge a rebuild against workspace.base_commit (5m)

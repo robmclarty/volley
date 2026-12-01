@@ -38,8 +38,18 @@ import {
 import { parse_caller_items, parse_items } from './contract/index.js';
 import { make_contract } from './contract/schema.js';
 import { run_critique, run_verify, run_volley } from './orchestrator.js';
-import { file_use_lesson, mark_use_run, use_ledger_lessons, use_ledger_report } from './use_ledger.js';
-import type { LookCount } from './use_ledger.js';
+import {
+  file_use_lesson,
+  file_use_lesson_under,
+  mark_use_run,
+  mark_use_run_under,
+  use_ledger_lessons,
+  use_ledger_lessons_under,
+  use_ledger_report,
+  use_ledger_report_under,
+} from './use_ledger.js';
+import { USE_LEDGER_FILE } from './use_ledger.js';
+import type { LookCount, UseLedgerReport } from './use_ledger.js';
 import { preflight } from './preflight.js';
 import {
   hidden_host_role,
@@ -606,9 +616,13 @@ function report_error(err: unknown): number {
  * (attention-reasons)) and under `--lesson` what the run got wrong; with
  * `lessons`, the lessons no one has filed (`lessons_command`). People read
  * it on stderr, and `--json` puts it on stdout alone (keyframes C5
- * (machine-stdout)). */
+ * (machine-stdout)). `where` is the one state root, or under `--under` the
+ * directory whose state roots are all read, each run marked in the ledger
+ * of the root that holds it (D17 (ledger-read-under)). */
+type LedgerPlace = { root: string } | { under: string };
+
 function ledger_command(
-  root: string,
+  where: LedgerPlace,
   words: readonly string[],
   flags: { force: boolean; json: boolean; look?: string; lesson?: string; filed?: string },
 ): number {
@@ -618,7 +632,7 @@ function ledger_command(
   if (action === 'lessons') {
     if (run_id !== undefined) throw config_error('volley ledger lessons takes no words: volley ledger lessons [--filed <run-id>]');
     if (flags.force || flags.look !== undefined) throw config_error('--force and --look apply only to volley ledger mark');
-    return lessons_command(root, flags);
+    return lessons_command(where, flags);
   }
   if (action === 'mark') {
     if (run_id === undefined || label === undefined || rest.length > 0) {
@@ -626,15 +640,22 @@ function ledger_command(
         'volley ledger mark takes a run id and a label: volley ledger mark <run-id> right|wrong [--look worth|wasted|none]',
       );
     }
-    const mark = mark_use_run(root, run_id, label, {
+    const options = {
       force: flags.force,
       ...(flags.look !== undefined ? { look: flags.look } : {}),
       ...(flags.lesson !== undefined ? { lesson: flags.lesson } : {}),
-    });
-    if (flags.json) process.stdout.write(`${JSON.stringify(mark, null, 2)}\n`);
+    };
+    const marked =
+      'under' in where
+        ? mark_use_run_under(where.under, run_id, label, options)
+        : { mark: mark_use_run(where.root, run_id, label, options), state_root: null };
+    const { mark, state_root } = marked;
+    // Under --under the mark says which root's ledger took it.
+    if (flags.json) process.stdout.write(`${JSON.stringify(state_root === null ? mark : { ...mark, state_root }, null, 2)}\n`);
     else {
       process.stderr.write(
         `ledger: marked ${run_id} ${mark.label}${mark.look === undefined ? '' : `, look ${mark.look},`} on ${mark.marked_on}` +
+          `${state_root === null ? '' : `, in the ledger under ${state_root}`}` +
           `${flags.lesson === undefined ? '' : '; its lesson is kept, and volley ledger lessons prints it as a proposed item'}\n`,
       );
     }
@@ -645,10 +666,21 @@ function ledger_command(
   }
   if (flags.force) throw config_error('--force applies only to volley ledger mark');
   if (flags.look !== undefined) throw config_error('--look applies only to volley ledger mark');
-  const report = use_ledger_report(root);
+  // Under --under the report is every root's, and says which were read.
+  let joined: (UseLedgerReport & { under: string; roots: string[] }) | null = null;
+  let report: UseLedgerReport;
+  if ('under' in where) {
+    joined = { under: resolve(where.under), ...use_ledger_report_under(where.under) };
+    report = joined;
+  } else {
+    report = use_ledger_report(where.root);
+  }
   if (flags.json) {
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify(joined ?? report, null, 2)}\n`);
     return EXIT_SUCCESS;
+  }
+  if (joined !== null && joined.roots.length === 0) {
+    process.stderr.write(`ledger: no ${USE_LEDGER_FILE} within three levels of ${joined.under}\n`);
   }
   for (const { run, mark, attention } of report.runs) {
     process.stderr.write(
@@ -659,8 +691,9 @@ function ledger_command(
     // Each reason under its run, so the look is marked against what was raised.
     attention.forEach((reason) => process.stderr.write(`  attention: ${format_attention(reason)}\n`));
   }
+  const read = joined === null ? '' : ` in ${String(joined.roots.length)} ledger(s) under ${joined.under}`;
   process.stderr.write(
-    `ledger: ${String(report.runs.length)} run(s), ${String(report.marked)} marked; false passes: ` +
+    `ledger: ${String(report.runs.length)} run(s)${read}, ${String(report.marked)} marked; false passes: ` +
       `${String(report.false_passes)} of ${String(report.marked_satisfied)} marked run(s) volley called satisfied\n`,
   );
   // For each kind, how often a look was worth it, by which the set is tuned
@@ -678,14 +711,14 @@ function ledger_command(
  * takes it off the list. It reads and appends to the ledger alone: a
  * project's `keyframes.md` and `AGENTS.md` are a person's to write (D66
  * (lessons-to-the-project)). */
-function lessons_command(root: string, flags: { json: boolean; filed?: string }): number {
+function lessons_command(where: LedgerPlace, flags: { json: boolean; filed?: string }): number {
   if (flags.filed !== undefined) {
-    const filed = file_use_lesson(root, flags.filed);
+    const filed = 'under' in where ? file_use_lesson_under(where.under, flags.filed) : file_use_lesson(where.root, flags.filed);
     if (flags.json) process.stdout.write(`${JSON.stringify(filed, null, 2)}\n`);
     else process.stderr.write(`ledger: ${filed.run_id}'s lesson filed on ${filed.filed_on}\n`);
     return EXIT_SUCCESS;
   }
-  const lessons = use_ledger_lessons(root);
+  const lessons = 'under' in where ? use_ledger_lessons_under(where.under) : use_ledger_lessons(where.root);
   if (flags.json) {
     process.stdout.write(`${JSON.stringify(lessons, null, 2)}\n`);
     return EXIT_SUCCESS;
@@ -949,14 +982,21 @@ async function main(argv: string[]): Promise<number> {
   cli
     .command('ledger [...words]', 'The real-use ledger of full runs: list them and the false-pass count, `ledger mark <run-id> right|wrong [--look worth|wasted|none] [--lesson <text>]`, or `ledger lessons [--filed <run-id>]`')
     .option('--state-dir <path>', 'State root the runs were started under (default: $XDG_STATE_HOME/volley, else ~/.local/state/volley)')
+    .option('--under <dir>', "In place of --state-dir, a directory of runs that each have a state root of their own, as runciter's runs do: every ledger.jsonl within three levels of it is read as one ledger, no link followed, and a mark goes to the ledger that holds the run")
     .option('--force', 'With mark, mark a run already marked, the new mark winning')
     .option('--look <look>', 'With mark, whether a person looked at the run: worth (looked, and it was worth it) | wasted (looked, and it was not) | none (did not look)')
     .option('--json', 'Machine mode: the ledger, or the mark, as JSON on stdout')
     .option('--lesson <text>', 'With mark, what the run got wrong, kept with the mark for its project: `volley ledger lessons` prints it as a proposed item')
     .option('--filed <run-id>', "With lessons, record that a run's lesson is filed in its project, which takes it off the list")
-    .action((words: string[], flags: CliFlags & { force?: boolean; look?: string; lesson?: string; filed?: string }) => {
-      const root = flags.stateDir === undefined ? default_state_root(process.env) : resolve(flags.stateDir);
-      exit_code = ledger_command(root, words, {
+    .action((words: string[], flags: CliFlags & { force?: boolean; look?: string; lesson?: string; filed?: string; under?: string }) => {
+      if (flags.under !== undefined && flags.stateDir !== undefined) {
+        throw config_error('volley ledger takes --state-dir, one state root, or --under, a directory of them, not both');
+      }
+      const where: LedgerPlace =
+        flags.under !== undefined
+          ? { under: String(flags.under) }
+          : { root: flags.stateDir === undefined ? default_state_root(process.env) : resolve(flags.stateDir) };
+      exit_code = ledger_command(where, words, {
         force: flags.force === true,
         json: flags.json === true,
         ...(flags.look !== undefined ? { look: String(flags.look) } : {}),

@@ -1140,6 +1140,24 @@ volley ledger                        # every run, its verdict, its mark and its 
   its run folder, while the folder stands.
 - People read both on stderr; `--json` puts the ledger, or the mark, on stdout
   alone. `--state-dir` names a root other than the default.
+- `--under <dir>`, in place of `--state-dir`, is for runs that each have a
+  state root of their own. runciter gives every run one, at
+  `<run_dir>/volley`, so each run's ledger holds that run alone and a count
+  over one root counts one run:
+
+  ```sh
+  volley ledger --under ~/.local/state/runciter/runs               # every run under it, as one ledger
+  volley ledger mark <run-id> wrong --under ~/.local/state/runciter/runs
+  ```
+
+  It reads every `ledger.jsonl` within three levels of the directory (the
+  directory's own, one in a directory beneath it, and
+  `<dir>/<run>/volley/ledger.jsonl`), follows no link, and reads nothing
+  deeper. No ledger moves: a mark, and a lesson's `--filed`, is appended to
+  the ledger of the root that holds the run, and the mark says which. A run
+  id that no ledger there holds, or that two hold, is refused (exit 5), and
+  for the second `--state-dir` names the one you mean. The path above is an
+  example: point it at wherever your runs' directories are kept.
 
 A run you mark can keep a lesson: what it got wrong, in a sentence a later
 run could be held to. Every seat starts fresh, so a mistake you correct once
