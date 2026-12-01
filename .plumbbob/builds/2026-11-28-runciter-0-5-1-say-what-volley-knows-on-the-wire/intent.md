@@ -249,7 +249,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
    - like: `src/builder.ts`
    - proof: `pnpm vitest run test/unit/contract_prompt.test.ts test/unit/tester_prompt.test.ts test/unit/verifier_prompt.test.ts` passes; the contract seat is told the run adds test files and that an item about which files may be added or changed must allow them, the tester is told not to write a test its own files would break, and the verifier's prompt lists the tester's files by path as not the build's
    - model: fable (wording three seats will act on)
-9. [ ] feat(summary): list the tester's kept tests on the run's record
+9. [x] feat(summary): list the tester's kept tests on the run's record
    - seam: `src/types.ts`, `src/summary.ts`, `src/protocol/runciter_run.ts`, `src/tester/presets/red_first.md`, `test/unit/summary.test.ts`, `test/integration/full_run.test.ts`, `README.md`, `CHANGELOG.md`
    - proof: `pnpm vitest run test/unit/summary.test.ts test/integration/full_run.test.ts test/unit/protocol.test.ts` passes; a full run's summary lists each kept test's path in `tester_files` and no hidden one, the protocol's summary text says how many tests the run left, and a run with no tester lists none
    - model: opus (must not list a hidden test)

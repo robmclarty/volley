@@ -224,6 +224,12 @@ a person follows it: run on for volume, or stop where accuracy matters.
   `AGENTS.md`.
   - because: an unfiled lesson is learned again, and a rule no person approved is one seat
     steering the next.
+- **D15 (kept-tests-are-work)**: A test the tester wrote and the harness kept is part of the
+  work. It is written beside the project's own tests, in their form, it stays in the workspace
+  when the run ends, and the run's summary lists it by path. A hidden test is never left there
+  and never listed.
+  - because: removing it would remove the tests the build was made to pass, and a caller that
+    commits the workspace has to tell the tester's files from the build's.
 
 ## Taste
 

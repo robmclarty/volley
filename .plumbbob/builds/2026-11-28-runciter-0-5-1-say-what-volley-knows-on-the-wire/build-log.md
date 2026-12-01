@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: runciter 0.5.1: say what volley knows on the wire
 
-**Current step:** 9 — feat(summary): list the tester's kept tests on the run's record
+**Current step:** 10 — docs(keyframes): say what a kept test is
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -31,7 +31,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 6. fix(render): never send a negative done in runciter.progress
 - ☑ 7. docs(protocol): the README and CHANGELOG for the 0.5.1 words
 - ☑ 8. fix(seats): tell the seats the tester's files are the run's own
-- ☐ 9. feat(summary): list the tester's kept tests on the run's record
+- ☑ 9. feat(summary): list the tester's kept tests on the run's record
 - ☐ 10. docs(keyframes): say what a kept test is
 - ☐ 11. feat(run): take a baseline revision as a full run's seed
 - ☐ 12. feat(protocol): judge a rebuild against workspace.base_commit
@@ -178,3 +178,65 @@ folder, so it rides the branch into the PR.)*
   Runciter's agent ran it on 2026-11-29 with dist rebuilt at v0.14.0. A red-seed task came back `run.failed` with `seed_red`, exit 0, cost 0, the refusal as detail and `seed-gate/check.log` and `seed-gate/check.exit` as artifacts. Shinbun task `27sL82db97yc2iySAwJI5`, run `r1wasz891h4pfxmg3b9sc`, passed `satisfied_unverified` with 7 top-level attention entries, which runciter recorded and held at its auto gate, with `contract.md`, `verdict.md` and `standing-tests.json` recorded. It sent 12 progress lines, each `done: 0`. `needs_person` was not tested.
 
 - 2026-12-01 — step 8 checkpointed · 4d85b5980 — fix(seats): tell the seats the tester's files are the run's own (1 drift, 7m)
+- 2026-12-01 — step 9 checkpointed · 6947131eb — feat(summary): list the tester's kept tests on the run's record (1 drift, 8m)
+- 2026-12-01 — range 2 of 4's stop recorded — review the three prompts' wording and the `tester_files` list; the live replay of the shinbun task is yours to run through runciter
+
+  **Summary**: The contract, tester and verifier seats are now told the tester's files are the run's own, and a full run's record lists the kept tests by path as `tester_files`, with a `tests:` line in the protocol's summary text saying how many. Both steps landed a hair off, for files outside their seams: step 8 also passes the tester's paths to the verifier (`src/verifier/run.ts`, `src/phases.ts`), and step 9 changed one existing assertion in `test/integration/protocol_cli.test.ts`, which held that no test file's name reached the wire and now holds that only the hidden test's never does. Nothing was run against a model: whether the seats follow the wording is what the shinbun replay shows. Step 9 asked for Opus and was built on Fable, the range's model.
+
+  1. One existing wire assertion was narrowed, because D8 puts the kept tests' paths on the wire
+  2. The three prompts' wording, for your review
+  3. The verifier's list needed two files the seam did not name
+  4. Where `tester_files` comes from, and why a hidden test can't be in it
+  5. The CHANGELOG has a new Unreleased heading
+
+  **Readout**:
+
+  ```text
+  steps        2 of 2 landed
+               - 8 4d85b59 · 9 6947131
+  check        green: 1 of 1 checks, 2 landings
+  proof        met
+  decisions    2 of 2 honored
+  constraints  7 of 7 honored
+  seam         strayed: 3 paths outside 2 steps' seams
+               - step 8: test/integration/full_run.test.ts
+               - step 9: test/integration/protocol_cli.test.ts and 1 other
+  diff         +385 -19 across 18 files
+               - CHANGELOG.md +8 -0
+               - README.md +9 -3
+               - src/contract/presets/contract.md +6 -0
+               - src/iteration.ts +6 -3
+               - src/phases.ts +2 -0
+               - src/protocol/runciter_run.ts +19 -5
+               - src/summary.ts +42 -2
+               - and 11 more
+  spent        14 min · green first run at every landing · 2 drift warnings
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Recommendation**: Read the three wordings in section 2 against the files and reply `looks good` if they say what you want the seats to hear. The replay of shinbun task `27sL82db97yc2iySAwJI5` through runciter is the only thing that shows the seats follow them, and it is yours to run after a release; by D22 (replay-opens-a-build), a replay that still stops for a person opens a new build and holds nothing here.
+
+  **1.** One existing wire assertion was narrowed, because D8 puts the kept tests' paths on the wire
+
+  `test/integration/protocol_cli.test.ts` checked that none of the three test files' names appeared anywhere in the `RunOutput`, though its comment was about the hidden one alone. With `tester_files` in `data`, the two visible paths are there by design, so the first whole check of step 9 went red on it. The test now reads the hidden test's path from the run's `tests/red_first.json`, holds that it is nowhere in the output, and holds that `data.tester_files` is exactly the other two and that the summary carries the `tests:` line. The hidden guard is as strict as it was; the visible half of the old assertion is gone. This file is outside step 9's seam and its reach.
+
+  **2.** The three prompts' wording, for your review
+
+  The contract seat (`src/contract/presets/contract.md`, a new section "The run's own tests" before "Items already given") is told a tester adds test files the builder did not write and cannot delete, so an item about which files may be added or changed must allow them. It names the forms that stopped the shinbun build ("no other file is added", only the named files change, a test path that does not exist) and says what to write instead: the limit as what must stay as it is, and no check a new test file would fail.
+
+  The tester (`src/tester/presets/red_first.md`, two new bullets under "Files") is told its kept files stay in the build with the verifier trying every item beside them, so it never writes a test its own files would break, puts no file where an item would count it against the build, and lists such an item as untested instead of listing the tree. Step 9 added that a kept test is part of the work, stays in the project and is committed with it, so it is written as a test the project would keep.
+
+  The verifier (`src/verifier/prompt.ts`, a section "THE RUN'S OWN TESTS" after the inventory on a wide pass and after the fix on a narrow one) lists the tester's files by path as the run's own and not the build's. It sets aside only their being there: "They are real tests of the build: when an item calls for the test suite, run it with them in it, and a test listed here that fails on the build is a failure." That last sentence is D13's reason kept in the prompt, so nothing excuses a suite failing on a real fault.
+
+  **3.** The verifier's list needed two files the seam did not name
+
+  The seam gave `src/verifier/prompt.ts` alone, but the prompt can only list paths it is handed. `VerifierInput` in `src/verifier/run.ts` gained `tester_paths`, and the full run's verify phase in `src/phases.ts` passes the sorted keys of `tester_hashes`, the same list the builder and the critic are already told. Both files are in step 8's reach. `tester_hashes` holds visible tests only, and an assertion added to `test/integration/full_run.test.ts` (outside the seam and reach) holds that a full run's verifier hears each visible test's path and not the hidden one's. `volley verify`, which has no tester, passes none and its prompt is unchanged.
+
+  **4.** Where `tester_files` comes from, and why a hidden test can't be in it
+
+  `read_tester_files` in `src/summary.ts` reads the run folder's `tests/red_first.json` and takes the `lock` list's paths, sorted, each once. The lock is filled from the visible tests alone, since a hidden test's file is never in the build root. A path the hidden share names is filtered out all the same, so a later change to how the lock is filled still can't list one; a unit test feeds it a record where the lock wrongly holds a hidden path and checks it is dropped. The field is `[]` on a full run with no tester's record, and absent on a run without `--verify always`. Under `--worktree` the paths are the build root's, so on a run whose work stayed on its branch they name files on that branch.
+
+  **5.** The CHANGELOG has a new Unreleased heading
+
+  v0.14.0 was cut after range 1, so step 9 opened `## Unreleased` at the top of `CHANGELOG.md` with one Added entry for `tester_files` and one Changed entry for the three prompts. The README's protocol section and its "Red-first tests" bullet say the same. `keyframes.md` is untouched; its wording is step 10's.

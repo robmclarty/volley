@@ -357,9 +357,12 @@ opt-in: `--verify never`, the default, is the run described above, and
   under `--protocol`; a file that holds no item; and more items than the cap.
 - **Red-first tests.** A tester writes one test per item in a copy of the
   seed. The harness keeps only the tests that fail there, locks the visible
-  ones, and hides a share (below). The visible ones stay in the workspace
-  when the run ends, and the summary and `--json` list their files by path
-  as `tester_files`, never a hidden one's.
+  ones, and hides a share (below). A kept visible test is part of the work:
+  the tester is told to put it where the project's own tests live and write
+  it the way they are written, it stays in the workspace when the run ends,
+  and the summary and `--json` list its files by path as `tester_files`,
+  never a hidden one's. Commit it with the build, or delete it yourself;
+  volley removes none.
 - **Each round.** A fresh builder gets the goal, the contract and the visible
   tests, then the check runs, then the hidden tests, then, on a green gate
   whose hidden tests passed, a fresh verifier with a shell in a copy of the
