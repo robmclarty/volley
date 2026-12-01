@@ -17,7 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { run_in_copy, with_build_copy } from '../../src/build_copy.js';
+import { run_in_copy, run_keep_out, with_build_copy } from '../../src/build_copy.js';
 import { command_env } from '../../src/engine.js';
 
 /** A build root holding one file, a place outside it, and the temporary root
@@ -720,6 +720,72 @@ describe('a copy takes git state only from a git directory the harness has check
           expect(copy.left_out).toEqual([]);
           expect(existsSync(join(copy.root, '.git', 'ORIG_HEAD'))).toBe(false);
           expect(all_text(copy.root)).not.toContain(SECRET);
+          expect(git(copy.root, ['status', '--porcelain']).status).toBe(0);
+        },
+      );
+    } finally {
+      at.cleanup();
+    }
+  });
+});
+
+describe("a copy under a run keeps out of the run's denied roots", () => {
+  it('lists what the caller keeps out, then the state root and each sealed root, each once', () => {
+    const config = { state_dir: '/state', sealed_roots: ['/runs', '/state'] };
+    expect(run_keep_out(config, ['/work', '/state/run'])).toEqual(['/work', '/state/run', '/state', '/runs']);
+    expect(run_keep_out(config)).toEqual(['/state', '/runs']);
+    // A run with no sealed root keeps out its state root, and one whose
+    // state is in the workspace only what its caller names.
+    expect(run_keep_out({ state_dir: '/state' }, ['/work', '/state/run'])).toEqual(['/work', '/state/run', '/state']);
+    expect(run_keep_out({ state_dir: null }, ['/work', '/work/.volley'])).toEqual(['/work', '/work/.volley']);
+  });
+
+  it("leaves .git out of a real worktree's copy when its repository lies in a denied root", async () => {
+    const at = places();
+    try {
+      // The runs' directory, sealed, with the repository in it beside a run.
+      const sealed = join(at.outside, 'runs');
+      const { main } = linked_worktree(at, false, sealed);
+      writeFileSync(join(main, '.git', 'description'), `${SECRET}\n`);
+      const config = { state_dir: join(sealed, 'run', 'volley'), sealed_roots: [sealed] };
+      await expect_no_git_state(at, run_keep_out(config, [join(sealed, 'run', 'volley', 'run')]));
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it('takes no git state from a no_git_from root, though the copy itself is made inside it', async () => {
+    const at = places();
+    try {
+      // A hidden test's copy: made under the state root, which holds the
+      // repository too. In `keep_out` that root refuses the copy outright.
+      const state = join(at.outside, 'state');
+      const { main } = linked_worktree(at, false, state);
+      writeFileSync(join(main, '.git', 'description'), `${SECRET}\n`);
+      const temp = join(state, '.hidden-runs');
+      mkdirSync(temp);
+      const fenced = await with_build_copy(
+        { build_root: at.root, linked_modules: null, keep_out: [state], temp_root: temp },
+        () => Promise.resolve('ran'),
+      );
+      expect(fenced).toMatchObject({ ok: false, reason: expect.stringContaining(`would be inside ${state}`) as string });
+      const outcome = await with_build_copy(
+        { build_root: at.root, linked_modules: null, keep_out: [], no_git_from: [state], temp_root: temp },
+        async (copy) => {
+          expect(copy.root.startsWith(temp)).toBe(true);
+          expect(copy.left_out).toEqual([{ path: '.git', target: expect.any(String) as string }]);
+          expect(existsSync(join(copy.root, '.git'))).toBe(false);
+          expect(readFileSync(join(copy.root, 'a.txt'), 'utf8')).toBe('edited in the worktree\n');
+          expect(all_text(copy.root)).not.toContain(SECRET);
+          return 'done';
+        },
+      );
+      expect(outcome).toEqual({ ok: true, value: 'done' });
+      // With neither list naming the root, the copy is the repository it was.
+      await with_build_copy(
+        { build_root: at.root, linked_modules: null, keep_out: [], temp_root: at.temp },
+        async (copy) => {
+          expect(copy.left_out).toEqual([]);
           expect(git(copy.root, ['status', '--porcelain']).status).toBe(0);
         },
       );

@@ -54,7 +54,7 @@ import { join, posix, relative, resolve, sep } from 'node:path';
 import { filesystem_logger } from 'fascicle/adapters';
 import { run, step } from 'fascicle';
 import { z } from 'zod';
-import { with_build_copy } from './build_copy.js';
+import { run_keep_out, with_build_copy } from './build_copy.js';
 import { detect_containment } from './containment.js';
 import { contract_item_schema } from './contract/schema.js';
 import { phase_record } from './cost.js';
@@ -81,6 +81,7 @@ import {
   SANDBOX_WORKDIR,
   sandbox_run_args,
 } from './sandbox.js';
+import { SANDBOX_STATE_ROOT } from './sandbox.js';
 import type { SandboxNetwork } from './sandbox.js';
 import type { Renderer } from './render/renderer.js';
 import { config_error } from './types.js';
@@ -405,7 +406,7 @@ export async function run_tests_seat(
   const copy = {
     seed_root: root,
     linked_modules: linked_modules(config.workspace, config.worktree),
-    keep_out: [config.workspace],
+    keep_out: run_keep_out(config, [config.workspace]),
   };
   const check_env = command_env(env, linked_modules_env(config.workspace, config.worktree));
   const seat = step('tests_seat', async (_input: null, ctx): Promise<SeatOutput> => {
@@ -492,8 +493,13 @@ export async function run_hidden_test_inside(env: Readonly<Record<string, string
   const files = spec.files.map((file) => ({ path: file.path, content: readFileSync(join(folder, file.name)) }));
   const temp_root = env[HANDOFF_DIR_ENV] === undefined ? COPY_ROOT : join(handoff_dir(env), 'copy');
   mkdirSync(temp_root, { recursive: true });
+  // No config reaches this container and no run's state is mounted in it,
+  // so its denied roots are the two places one could be: where the image
+  // keeps a state root, and this test's own folder (D27
+  // (copies-keep-out-denied-roots)).
+  const keep_out = [SANDBOX_STATE_ROOT, folder];
   const ran = await with_build_copy(
-    { build_root: spec.build_root, linked_modules: spec.linked_modules, keep_out: [], temp_root, prefix: 'volley-hidden-' },
+    { build_root: spec.build_root, linked_modules: spec.linked_modules, keep_out, temp_root, prefix: 'volley-hidden-' },
     async (copy): Promise<number> => {
       try {
         write_hidden_files(copy.root, files);

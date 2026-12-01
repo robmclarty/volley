@@ -32,7 +32,12 @@
  * The `.git` file and what it leads to are the builder's to write, and the
  * harness copies with its own reach, so that state is taken only from a git
  * directory the harness has checked (`checked_git_dirs`, D26
- * (copy-git-dir-checked) there); otherwise the copy holds no `.git`.
+ * (copy-git-dir-checked) there); otherwise the copy holds no `.git`. That
+ * check reads the roots its caller hands it, and the run's denied roots,
+ * the state root and each sealed root, once reached the seats' sandboxes
+ * and never a copy: one caller passed none and another the run's own folder
+ * alone. So every caller under a run builds its list with `run_keep_out`
+ * (D27 (copies-keep-out-denied-roots) there).
  *
  * Neither function throws for what the builder's code did. A copy that can't
  * be made is a refusal the caller records; a command that can't start or runs
@@ -59,6 +64,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { spawn_capture } from './check/checkride.js';
 import type { CheckLaunch } from './check/checkride.js';
 import { command_env } from './engine.js';
+import { denied_roots } from './types.js';
+import type { ResolvedConfig } from './types.js';
 import { link_install_entries, path_inside } from './workspace.js';
 
 /** The prefix of a copy's private directory, unless the caller names its own. */
@@ -85,12 +92,33 @@ export type CopyOptions = {
   /** Where the copy must not be: the workspace and the run's state directory,
    * as well as the build root. */
   keep_out: string[];
+  /** Roots no git state is taken from, as none is from a `keep_out` root,
+   * though the copy itself may sit in one. A hidden test's copy is made
+   * under the state root, out of the builder's reach, so the run's denied
+   * roots can't be in its `keep_out`, and they come here. */
+  no_git_from?: string[];
   /** Where the private directory is made; the OS's temporary directory unless
    * a test says otherwise. */
   temp_root?: string;
   /** The private directory's name prefix, so a leftover says whose it was. */
   prefix?: string;
 };
+
+/**
+ * The `keep_out` of a copy made under a run: what its caller keeps out
+ * (`also`: the workspace, the run's own folder), then the run's denied roots
+ * (`denied_roots`: the state root and each sealed root), each once (D27
+ * (copies-keep-out-denied-roots)). The one list every copy's caller builds
+ * from, so a root denied to the seats is kept out of every copy too. A run
+ * with no sealed root, its state outside the repository, keeps out what it
+ * did.
+ */
+export function run_keep_out(
+  config: Pick<ResolvedConfig, 'state_dir' | 'sealed_roots'>,
+  also: readonly string[] = [],
+): string[] {
+  return [...new Set([...also, ...denied_roots(config)])];
+}
 
 /** The body's value, or why no copy could be made, in words that finish
  * "the copy was refused: ". */
@@ -163,7 +191,7 @@ function carry_link(
  * socket, a pipe, a device. Links are made after, by `carry_link`; the ones it
  * leaves out are returned. A linked worktree's git state, which sits outside
  * it, is brought in last (`own_git_state`), when it is one the harness has
- * checked against `keep_out`.
+ * checked against `keep_out`, the caller's with its `no_git_from`.
  *
  * Under `--worktree` the build root's top-level `node_modules` is volley's
  * mirror of the workspace's install, a real directory of links (D76
@@ -435,7 +463,10 @@ export async function with_build_copy<T>(
       const root = join(scratch, COPY_NAME);
       let left_out: LeftOut[];
       try {
-        left_out = copy_build(options.build_root, root, options.linked_modules, options.keep_out);
+        left_out = copy_build(options.build_root, root, options.linked_modules, [
+          ...options.keep_out,
+          ...(options.no_git_from ?? []),
+        ]);
       } catch (err) {
         return { ok: false, reason: `its copy of the build root could not be made: ${message(err)}` };
       }

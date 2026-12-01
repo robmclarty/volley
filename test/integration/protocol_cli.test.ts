@@ -313,14 +313,25 @@ function commit_seed(): void {
  * Given a `conflict_note`, the builder also writes it as the file that flags
  * a test as conflicting with the goal, and the run stops for a person; given
  * `files`, it writes each of them too; given `before_first_command`, the
- * verifier's command for the first item opens on it. */
+ * verifier's command for the first item opens on it; given `test_preamble`,
+ * each test the tester writes opens on it; given `probe`, each seat that
+ * works in a copy calls it with its tools before it answers. */
 function full_run_engine(
   log: string,
-  build: { conflict_note?: string; files?: Record<string, string>; before_first_command?: string } = {},
+  build: {
+    conflict_note?: string;
+    files?: Record<string, string>;
+    before_first_command?: string;
+    test_preamble?: string;
+    probe?: (seat: string, opts: MockCall['opts']) => Promise<void>;
+  } = {},
 ): MockEngine {
   return mock_engine((call) => {
     const seat = seat_of(call);
-    if (seat === 'contract writer') return { content: { items: [] }, cost_usd: 0.01 };
+    const probe = async (opts: MockCall['opts']): Promise<void> => {
+      await build.probe?.(seat, opts);
+    };
+    if (seat === 'contract writer') return { content: { items: [] }, cost_usd: 0.01, effect: probe };
     if (seat === 'tester') {
       let content: TestsOutput = { tests: [], untested: [] };
       return {
@@ -329,10 +340,12 @@ function full_run_engine(
         },
         cost_usd: 0.02,
         effect: async (opts) => {
+          await probe(opts);
           const tools = Object.fromEntries((opts.tools ?? []).map((tool) => [tool.name, tool]));
+          const preamble = build.test_preamble ?? '';
           for (const name of FEATURES) {
             await tools['write_file']?.execute(
-              { path: `test/${name}.test.sh`, content: `echo "ran ${name}" >> ${log}\ntest -f ${feature_path(name)}\n` },
+              { path: `test/${name}.test.sh`, content: `${preamble}echo "ran ${name}" >> ${log}\ntest -f ${feature_path(name)}\n` },
               tool_ctx,
             );
           }
@@ -348,7 +361,7 @@ function full_run_engine(
         },
       };
     }
-    if (seat === 'reviewer') return { content: { leads: [] }, cost_usd: 0.005 };
+    if (seat === 'reviewer') return { content: { leads: [] }, cost_usd: 0.005, effect: probe };
     if (seat === 'verifier') {
       return {
         content: {
@@ -361,6 +374,7 @@ function full_run_engine(
           findings: [],
         },
         cost_usd: 0.03,
+        effect: probe,
       };
     }
     return {
@@ -736,6 +750,102 @@ describe('volley run --protocol runciter.run/1 --verify always, on a rebuild', (
 });
 
 describe("volley run --protocol runciter.run/1 and the runs' directory", () => {
+  /** A full run over a workspace that is a real linked worktree of the
+   * repository at `repo`, as runciter hands one over. Each seat that works
+   * in a copy reads `.git/HEAD` there, and the check, each test the tester
+   * wrote and the verifier's first command say where they ran whenever a
+   * `.git` is beside them. */
+  async function run_over_worktree(repo: string): Promise<{
+    served: Served;
+    engine: MockEngine;
+    heads: Record<string, string>;
+    with_git: string[];
+  }> {
+    const git = (cwd: string, args: string[]): void => {
+      const r = spawnSync('git', ['-c', 'user.email=test@volley.local', '-c', 'user.name=Volley Test', ...args], {
+        cwd,
+        encoding: 'utf8',
+      });
+      if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
+    };
+    mkdirSync(repo, { recursive: true });
+    git(repo, ['init', '-q', '-b', 'main']);
+    writeFileSync(join(repo, 'README.md'), 'the seed\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-q', '-m', 'seed']);
+    rmSync(workspace, { recursive: true });
+    git(repo, ['worktree', 'add', '-q', '-b', 'task', workspace]);
+    // Beside the runs' directory, never in it, so every command can write here.
+    const log_dir = realpathSync(mkdtempSync(join(tmpdir(), 'volley-protocol-log-')));
+    const log = join(log_dir, 'order.log');
+    const seen = join(log_dir, 'seen.log');
+    writeFileSync(log, '');
+    writeFileSync(seen, '');
+    const says_where = `if [ -e .git ]; then pwd -P >> "${seen}"; fi`;
+    const heads: Record<string, string> = {};
+    try {
+      const input = run_input(`${says_where}; for f in test/*.test.sh; do sh "$f" || exit 1; done`);
+      const task = { ...(input['task'] as Record<string, unknown>), criteria: FULL_CRITERIA };
+      const engine = full_run_engine(log, {
+        before_first_command: `${says_where}; `,
+        test_preamble: `${says_where}\n`,
+        probe: async (seat, opts) => {
+          const read = (opts.tools ?? []).find((tool) => tool.name === 'read_file');
+          try {
+            heads[seat] = String(await read?.execute({ path: '.git/HEAD' }, tool_ctx));
+          } catch (err) {
+            heads[seat] = `threw: ${err instanceof Error ? err.message : String(err)}`;
+          }
+        },
+      });
+      const served = await serve(JSON.stringify({ ...input, task }), engine, {
+        flags: {
+          verify: 'always',
+          seed_gate: 'red-ok',
+          critic_provider: 'lmstudio',
+          critic_model: 'qwen',
+          allow_unsandboxed_builder: true,
+        },
+      });
+      const with_git = readFileSync(seen, 'utf8').split('\n').filter((line) => line !== '');
+      return { served, engine, heads, with_git };
+    } finally {
+      spawnSync('git', ['worktree', 'remove', '--force', workspace], { cwd: repo });
+      rmSync(log_dir, { recursive: true, force: true });
+    }
+  }
+
+  const COPY_SEATS = ['contract writer', 'tester', 'reviewer', 'verifier'];
+
+  it("gives every seat and every re-run a copy with no .git when the worktree's repository lies in the runs' directory", async () => {
+    // The repository beside the runs, inside the directory the run seals
+    // (D27 (copies-keep-out-denied-roots)).
+    const real_workspace = realpathSync(workspace);
+    const { served, engine, heads, with_git } = await run_over_worktree(join(run_dir, '..', 'repo'));
+    expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    expect(one_output(served.stdout).status).toBe('passed');
+    expect(Object.keys(heads).toSorted()).toEqual(COPY_SEATS.toSorted());
+    for (const seat of COPY_SEATS) expect(heads[seat], seat).not.toContain('ref: refs/heads');
+    // Only the gate check, in the worktree itself, ever ran beside a `.git`.
+    expect(with_git.length).toBeGreaterThan(0);
+    expect([...new Set(with_git)]).toEqual([real_workspace]);
+    // The verifier is told its copy lacks it.
+    const verifier = engine.calls.find((call) => seat_of(call) === 'verifier');
+    expect(prompt_text(verifier)).toMatch(/^  \.git -> .*\/runs\/repo\/\.git\/worktrees\/work$/m);
+  });
+
+  it('gives the copies it gave before, each a repository, when the repository lies outside every denied root', async () => {
+    const real_workspace = realpathSync(workspace);
+    const { served, engine, heads, with_git } = await run_over_worktree(join(root, 'repo'));
+    expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    expect(one_output(served.stdout).status).toBe('passed');
+    for (const seat of COPY_SEATS) expect(heads[seat], seat).toContain('ref: refs/heads/task');
+    // The re-runs' copies held a `.git` too, each away from the worktree.
+    expect(with_git.some((where) => where !== real_workspace)).toBe(true);
+    const verifier = engine.calls.find((call) => seat_of(call) === 'verifier');
+    expect(prompt_text(verifier)).not.toContain('LINKS LEFT OUT OF THE COPY');
+  });
+
   it('refuses a workspace inside the run directory\'s parent with exit 2, naming it, before any seat is called', async () => {
     const inside = join(run_dir, '..', 'work');
     mkdirSync(inside);

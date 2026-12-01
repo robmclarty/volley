@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: runciter 0.5.1: say what volley knows on the wire
 
-**Current step:** 17 — fix(copy): take a copy's git state only from a checked git directory
+**Current step:** 18 — fix(copy): keep every copy out of the run's denied roots
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -39,7 +39,8 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 14. fix(protocol): keep every seat and the check out of all runs
 - ☑ 15. fix(copy): give a worktree's copy git state of its own
 - ☑ 16. fix(verifier): keep pnpm from reinstalling in a copy of a real install
-- ☐ 17. fix(copy): take a copy's git state only from a checked git directory
+- ☑ 17. fix(copy): take a copy's git state only from a checked git directory
+- ☐ 18. fix(copy): keep every copy out of the run's denied roots
 
 ## Park list
 
@@ -54,7 +55,8 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] the host half (src/hidden_host.ts:410) still builds its commands' environment from linked_modules_env alone, so a hidden test or seed check it runs in a copy of a build root with a real pnpm install is not told to skip pnpm's install verification (D25 covers the in-process paths only)
 - [x] a run under --protocol or volley acp is recorded in the real-use ledger as caller 'api': neither src/protocol/serve.ts nor src/acp.ts passes caller to run_volley, though OrchestratorDeps.caller's comment names 'acp' and 'protocol'; one line each, and volley ledger --under would then say protocol
 - [x] security: own_git_state in src/build_copy.ts (step 15) trusts the build root's .git file, which the builder can write: a .git naming a gitdir whose commondir points at the state root or a sibling run would have the harness copy hidden tests into the copy's .git, where builder-written code run in a copy can read them (keyframes C12). Fix: take the git directory from git itself in the build root, require commondir/worktrees/<name> shape by real path, and leave .git out when either path is inside a keep_out or denied root
-- [ ] step 17's git directory check sees only the keep_out each caller passes: the seatbelt deny list (sibling runs under the protocol, sealed roots) never reaches with_build_copy, and src/hidden_host.ts:496 passes keep_out [] while src/flow.ts:722 passes the state dir alone; the shape, back-pointer and git-directory checks still hold there, but D26's 'denied root' half needs the callers to pass those roots
+- [x] step 17's git directory check sees only the keep_out each caller passes: the seatbelt deny list (sibling runs under the protocol, sealed roots) never reaches with_build_copy, and src/hidden_host.ts:496 passes keep_out [] while src/flow.ts:722 passes the state dir alone; the shape, back-pointer and git-directory checks still hold there, but D26's 'denied root' half needs the callers to pass those roots
+- [ ] A denied root's own .git still passes the copy's git check (the --worktree exemption for a kept-out workspace applies to every kept-out root): hold the exemption to the workspace alone
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -81,6 +83,8 @@ Harvest results this boundary:
 - **tangent**: park 5 · the host half (src/hidden_host.ts:410) still builds its commands' environment from linked_modules_env alone, so a hidden test or seed check it runs in a copy of a build root with a real pnpm install is not told to skip pnpm's install verification (D25 covers the in-process paths only) → the same contained path, and the in-process paths are covered
 - **tangent**: park 6 · a run under --protocol or volley acp is recorded in the real-use ledger as caller 'api': neither src/protocol/serve.ts nor src/acp.ts passes caller to run_volley, though OrchestratorDeps.caller's comment names 'acp' and 'protocol'; one line each, and volley ledger --under would then say protocol → the counts are right and only the caller column reads wrong
 - **blocker**: park 7 · security: own_git_state in src/build_copy.ts (step 15) trusts the build root's .git file, which the builder can write: a .git naming a gitdir whose commondir points at the state root or a sibling run would have the harness copy hidden tests into the copy's .git, where builder-written code run in a copy can read them (keyframes C12). Fix: take the git directory from git itself in the build root, require commondir/worktrees/<name> shape by real path, and leave .git out when either path is inside a keep_out or denied root → a builder-written `.git` file can steer the harness's copy at the hidden tests, which keyframes C12 (hidden-holdout) forbids
+- 2026-12-01, at the step 17 boundary: 1 parked idea, classified.
+- **blocker**: park 8 · step 17's git directory check sees only the keep_out each caller passes: the seatbelt deny list (sibling runs under the protocol, sealed roots) never reaches with_build_copy, and src/hidden_host.ts:496 passes keep_out [] while src/flow.ts:722 passes the state dir alone; the shape, back-pointer and git-directory checks still hold there, but D26's 'denied root' half needs the callers to pass those roots → D26 (copy-git-dir-checked) names denied and sealed roots, and step 17's check never sees them because callers pass only the workspace and the state directory
 
 ## Log
 
@@ -418,3 +422,52 @@ folder, so it rides the branch into the PR.)*
   Not run at all: a rebuild through runciter itself. The protocol tests drive `serve_protocol` on the mock engine with a real git worktree, a real check and real copies.
 
   The CHANGELOG's `Unreleased` section now has six entries for this build's last three ranges, and the README has "A rebuild" under the runciter section and `--under` under the ledger.
+
+- 2026-12-01 — step 17 checkpointed · 2138d3218 — fix(copy): take a copy's git state only from a checked git directory (11m)
+
+  **Summary**: A copy now takes git state only when four things hold by real path: the git directory is `<common>/worktrees/<name>`, it names this build root's `.git` back, the common directory holds a real `HEAD`, `objects/` and `refs/`, and the common directory neither holds nor lies in the build root or a kept-out root. Anything else gets a copy with no `.git`, listed as left out. Three things are yours to rule on before a release. First, D26 (copy-git-dir-checked) is bent in one place: every caller keeps the workspace out, and under `--worktree` the common directory is `<workspace>/.git`, so a kept-out root's own `.git` is allowed and nothing else inside it is. Second, step 15's three worktree tests kept their repository inside the kept-out `outside` directory, which D26 forbids, so I moved the fixture's repository beside the build root; their assertions are unchanged. Third, the check sees only the `keep_out` a caller passes, and the protocol's denied roots are not in it (parked as P8).
+
+  1. D26 is bent for a kept-out root's own `.git`
+  2. Step 15's fixture kept its repository in a kept-out place
+  3. The git directory must name this build root back
+  4. A worktree's own files are no longer read through a link
+  5. What the tests show, and that they fail on step 15's source
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm vitest run test/unit/build_copy.test.…` · exit 0 · 10.8s
+  decisions    bent: D26 (copy-git-dir-checked), one place in a kept-out root allowed
+               → a kept-out root's own `.git`, which is where `--worktree` puts the common directory
+  constraints  7 of 7 honored
+  plumb        seam 2 · reach 0 · out 0
+  diff         +319 -22 across 2 files
+               - src/build_copy.ts +104 -17
+               - test/unit/build_copy.test.ts +215 -5
+  spent        11 min · 3 turns · 114s gate · green first run
+  ```
+
+  **Verdict**: ○ Out of plumb (decisions bent)
+
+  **Recommendation**: Read sections 1 and 2 before a release, then approve. The check holds the three cases the proof names plus two it did not, and the one bend is the narrowest rule that keeps `--worktree` copies working; P8 (the denied roots that never reach `keep_out`) is the thing I would settle before calling C12 (hidden-holdout) closed under the protocol.
+
+  **1.** D26 is bent for a kept-out root's own `.git`
+
+  D26 says the common directory may not be inside a kept-out root. Read to the letter, that takes git state away from every copy under `--worktree`: `src/phases.ts` passes `keep_out: [config.workspace, run_state_dir(config)]`, and `create_worktree` hangs the build root off `<workspace>/.git`. So `checked_git_dirs` allows exactly one place inside a kept-out root, the root's own `.git` by real path. The reasoning: a plain copy of that root would carry the same directory, the copy takes only that directory and not its siblings (the legacy `<workspace>/.volley` state is a sibling, and is kept out on its own besides), and a state root holds no `.git` the builder could have registered a worktree in. A test holds both halves: a kept-out workspace's own `.git` gives git state, and a kept-out root one level further up gives none. If you would rather keep D26 to the letter, the callers must stop passing the workspace in `keep_out` for this check, which is outside this step's seam.
+
+  **2.** Step 15's fixture kept its repository in a kept-out place
+
+  `linked_worktree` made the main repository at `at.outside/first`, and each of step 15's worktree tests passes `keep_out: [at.outside]`. Under D26 that layout is a refusal, so all three went red the moment the check landed. I moved the fixture's repository to `repos/` beside the build root (a third argument names another home when a test wants one) and changed no assertion. The old layout is now a refusal test of its own: a real worktree whose repository lies in a kept-out root gets no `.git`. This is a test I changed to get green, so it is the first thing to read in the diff.
+
+  **3.** The git directory must name this build root back
+
+  Not in D26's words, added because the shape check alone leaves a hole: `.git` could name `<any repository>/.git/worktrees/<other>`, a real worktree's git directory of some other repository on the machine, and the harness would copy that repository's objects into a copy builder-written code runs in. `git worktree add` writes `<gitdir>/gitdir` naming the worktree's `.git`, so the check requires it to resolve to this build root. The cost: a worktree moved by hand and never repaired (`git worktree repair`) gets a copy with no `.git`, which is the safe side.
+
+  **4.** A worktree's own files are no longer read through a link
+
+  Step 15 copied `HEAD`, `index`, `ORIG_HEAD` and the rest out of the worktree's git directory with `copyFileSync`, which follows links, and the builder can write that directory (git does on every commit). A link at `ORIG_HEAD` to a hidden test would have put its text in the copy's `.git`. Each is now copied only when it is a plain file. The common directory's copy already dropped links.
+
+  **5.** What the tests show, and that they fail on step 15's source
+
+  Seven new tests, each built so one rule alone refuses: a crafted git directory in the build root with `commondir` at a kept-out root (absolute, relative, and through a link); a real worktree whose common directory is a kept-out root, holds one, or lies in one; a common directory that is no git directory, with two of three names, and with a linked `refs`; a git directory one level too deep, under `modules/`, and a real one whose `commondir` was turned; another checkout's git directory; and the linked `ORIG_HEAD`. Each refusal asserts no `.git`, `.git` in `left_out`, and a marker string absent from every file in the copy. Run against step 15's `src/build_copy.ts`, six of the seven fail; the seventh is the `--worktree` allowance, which passes on both.

@@ -19,7 +19,7 @@ import type { ReportOutput, VerifierDeps, VerifierOutcome } from '../../src/veri
 import type { VerifierResult } from '../../src/verifier/schema.js';
 import { verifier_tools } from '../../src/verifier/tools.js';
 import type { ContractItem, ResolvedConfig } from '../../src/types.js';
-import { run_in_copy, with_build_copy } from '../../src/build_copy.js';
+import { run_in_copy, run_keep_out, with_build_copy } from '../../src/build_copy.js';
 import { copied_install_env } from '../../src/worktree.js';
 import { temp_workspace, test_config } from '../helpers/harness.js';
 import { mock_engine, prompt_text } from '../helpers/mock_engine.js';
@@ -232,6 +232,70 @@ describe('the verifier seat', () => {
       spawnSync('git', ['worktree', 'remove', '--force', build], { cwd: main });
       drop_temp();
       drop_main();
+    }
+  });
+
+  it("works in a copy with no .git, and is told so, when the worktree's repository lies in a sealed root", async () => {
+    // As a run's caller builds the list (`run_keep_out`): the build root is
+    // a real linked worktree, and its repository sits in the runs' directory,
+    // which is sealed (D27 (copies-keep-out-denied-roots)).
+    const { workspace: base, cleanup: drop_base } = temp_workspace();
+    const { workspace: temp_root, cleanup: drop_temp } = temp_workspace();
+    const sealed = join(base, 'runs');
+    const main = join(sealed, 'repo');
+    const build = join(base, 'work');
+    const git = (cwd: string, args: string[]): void => {
+      const res = spawnSync('git', ['-c', 'user.email=test@volley.local', '-c', 'user.name=Volley Test', ...args], {
+        cwd,
+        encoding: 'utf8',
+      });
+      if (res.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${res.stderr}`);
+    };
+    try {
+      mkdirSync(main, { recursive: true });
+      git(main, ['init', '-q', '-b', 'main']);
+      write(main, 'cli.js', "console.log(process.argv[2] === 'balance' ? 42 : 'usage: cli.js balance');\n");
+      write(main, 'src/ledger.js', 'export const postings = [40, 2];\n');
+      git(main, ['add', '-A']);
+      git(main, ['commit', '-q', '-m', 'seed']);
+      git(main, ['worktree', 'add', '-q', '-b', 'task', build]);
+      const pointer = readFileSync(join(build, '.git'), 'utf8');
+
+      const seen: Record<string, { exit_code: number | null; stdout: string; stderr: string }> = {};
+      const run_with = async (config: ResolvedConfig) => {
+        const engine = mock_engine((call) =>
+          reports(PASSES, async () => {
+            const { call: use } = tools_of(call.opts);
+            seen['git'] = (await use('bash', { command: 'ls -a; git status --porcelain' })) as (typeof seen)[string];
+          }),
+        );
+        const keep_out = run_keep_out(config, [build, join(config.state_dir ?? base, config.run_id)]);
+        const outcome = await verify(deps_for(engine, { build, temp_root }, config, { keep_out }));
+        expect(outcome).toMatchObject({ ok: true });
+        return prompt_text(engine.calls[0]);
+      };
+      const state_dir = join(sealed, 'run', 'volley');
+      const prompt = await run_with(local(build, { state_dir, sealed_roots: [sealed] }));
+      // The copy holds the build's files and is no repository.
+      expect(seen['git']?.stdout).toContain('cli.js');
+      expect(seen['git']?.stdout.split('\n')).not.toContain('.git');
+      expect(seen['git']?.exit_code).not.toBe(0);
+      expect(prompt).toContain('LINKS LEFT OUT OF THE COPY');
+      expect(prompt).toMatch(/^  \.git -> .*\/runs\/repo\/\.git\/worktrees\/work$/m);
+      // The real worktree's pointer is never touched.
+      expect(readFileSync(join(build, '.git'), 'utf8')).toBe(pointer);
+
+      // With no sealed root and the state outside the repository, the copy
+      // is the repository it was before.
+      const before = await run_with(local(build, { state_dir: join(base, 'state') }));
+      expect(seen['git']?.stdout.split('\n')).toContain('.git');
+      expect(seen['git']?.exit_code).toBe(0);
+      expect(before).not.toContain('LINKS LEFT OUT OF THE COPY');
+      expect(readdirSync(temp_root)).toEqual([]);
+    } finally {
+      spawnSync('git', ['worktree', 'remove', '--force', build], { cwd: main });
+      drop_temp();
+      drop_base();
     }
   });
 

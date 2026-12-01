@@ -12,7 +12,7 @@ import { aborted_error } from 'fascicle';
 import type { RunContext, StreamChunk, ToolApprovalHandler } from 'fascicle';
 import { run_builder, TEST_CONFLICT_FILE } from './builder.js';
 import type { BuilderLadder, ConfirmedFailure, PreviousRound } from './builder.js';
-import { with_build_copy } from './build_copy.js';
+import { run_keep_out, with_build_copy } from './build_copy.js';
 import type { CopyOutcome } from './build_copy.js';
 import {
   collect_changes,
@@ -629,7 +629,7 @@ export async function red_first_phase(
   const live = {
     seed_root: root,
     linked_modules: linked_modules(config.workspace, config.worktree),
-    keep_out: [config.workspace, run_state_dir(config)],
+    keep_out: run_keep_out(config, [config.workspace, run_state_dir(config)]),
   };
   // The session and the seed check read one seed: the build root, or on a
   // rebuild one checkout of the baseline, held until both are done.
@@ -919,7 +919,7 @@ export async function contract_run_phase(
           {
             build_root: root,
             linked_modules: linked_modules(config.workspace, config.worktree),
-            keep_out: [config.workspace, run_state_dir(config)],
+            keep_out: run_keep_out(config, [config.workspace, run_state_dir(config)]),
             prefix: 'volley-contract-',
           },
           (copy) => draft(copy.root),
@@ -985,7 +985,7 @@ export async function review_round_phase(
       {
         build_root: resolve(root),
         linked_modules: linked_modules(config.workspace, config.worktree),
-        keep_out: [config.workspace, run_state_dir(config)],
+        keep_out: run_keep_out(config, [config.workspace, run_state_dir(config)]),
         ...seat,
         config,
         on_chunk: renderer.critic_chunk,
@@ -1054,7 +1054,7 @@ export async function verifier_round_phase(
   const copy = {
     build_root: resolve(root),
     linked_modules: linked_modules(config.workspace, config.worktree),
-    keep_out: [config.workspace, run_dir],
+    keep_out: run_keep_out(config, [config.workspace, run_dir]),
   };
   const leads = s.review?.leads ?? [];
   const regression = s.regression;
@@ -1177,7 +1177,7 @@ async function standing_tests_rerun(deps: PhaseDeps, root: string, ctx: RunConte
     copy: {
       build_root: resolve(root),
       linked_modules: linked_modules(config.workspace, config.worktree),
-      keep_out: [config.workspace, run_dir],
+      keep_out: run_keep_out(config, [config.workspace, run_dir]),
     },
     run_check: (copy_root) => execute_check(deps, ctx.abort, copy_root),
     archive: (check) => {
@@ -1230,7 +1230,7 @@ async function with_base_checkout<T>(
   const { config } = deps;
   if (deps.baseline === null) return { ok: false, reason: 'the build root has no commit to check out' };
   return with_seed_checkout(
-    { workspace: config.workspace, baseline: deps.baseline, keep_out: [run_state_dir(config)] },
+    { workspace: config.workspace, baseline: deps.baseline, keep_out: run_keep_out(config, [run_state_dir(config)]) },
     async (seed_root) =>
       body({
         root: seed_root,
@@ -1358,7 +1358,7 @@ function copy_run_options(deps: PhaseDeps, ctx: RunContext) {
   return {
     build_root: resolve(build_root(config.workspace, config.worktree)),
     linked_modules: linked_modules(config.workspace, config.worktree),
-    keep_out: [config.workspace, run_state_dir(config)],
+    keep_out: run_keep_out(config, [config.workspace, run_state_dir(config)]),
     env: copy_env(deps),
     abort: ctx.abort,
   };
@@ -1839,6 +1839,9 @@ export async function hidden_phase(deps: PhaseDeps, s: LoopState, ctx: RunContex
       build_root: resolve(build_root(config.workspace, config.worktree)),
       linked_modules: linked_modules(config.workspace, config.worktree),
       keep_out: [config.workspace, run_dir],
+      // Its copies sit under the state root, so the denied roots can't be
+      // where a copy must not be; no git state comes from one all the same.
+      no_git_from: run_keep_out(config),
       run_dir,
       env: copy_env(deps),
       abort: ctx.abort,

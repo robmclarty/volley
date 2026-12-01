@@ -235,6 +235,9 @@ export type HiddenRunOptions = {
   linked_modules: string | null;
   /** Where a copy must not be: the workspace and the run's own folder. */
   keep_out: string[];
+  /** Roots no git state is taken from, though the copies sit in one: the
+   * run's denied roots, the state root among them (`CopyOptions.no_git_from`). */
+  no_git_from?: string[];
   /** The run's state directory, where the hidden files are kept. */
   run_dir: string;
   /** Where each copy's private directory is made: under the state root, or
@@ -300,6 +303,7 @@ export async function run_hidden(share: HiddenShare, options: HiddenRunOptions):
         build_root: options.build_root,
         linked_modules: options.linked_modules,
         keep_out: options.keep_out,
+        ...(options.no_git_from !== undefined ? { no_git_from: options.no_git_from } : {}),
         prefix: COPY_PREFIX,
         temp_root: options.temp_root,
       },

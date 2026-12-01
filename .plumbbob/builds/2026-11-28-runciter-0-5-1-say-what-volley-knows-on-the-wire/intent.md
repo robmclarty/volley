@@ -198,6 +198,10 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
 
 - **D26 (copy-git-dir-checked)**: A copy takes git state only from a git directory the harness has checked: by real path it is `<common>/worktrees/<name>`, and neither it nor the common directory is inside a kept-out or denied root (the state root, a sealed root, the workspace's kept-out list). Otherwise `.git` is left out of the copy and listed as left out, *because* the build root's `.git` file and the `commondir` it leads to are the builder's to write, the harness copies with its own reach, and a crafted pair could put another run's hidden tests into a copy that builder-written code runs in (keyframes C12 (hidden-holdout)). Narrows D24 (copy-has-its-own-git). Step 17.
 
+*Folded in 2026-11-30 from the harvest after step 17, a blocker Rob confirmed, found while building step 17:*
+
+- **D27 (copies-keep-out-denied-roots)**: Every copy of the build is made keeping out of the run's denied roots (`denied_roots(config)`: the state root and each sealed root) as well as what its caller kept out before, *because* step 17's check on a copy's git directory reads only the `keep_out` its caller passes, the protocol's sealed roots reach the Seatbelt and Landlock deny lists and never a copy, and `src/hidden_host.ts` passes none and `src/flow.ts` the state directory alone, so there D26 (copy-git-dir-checked) holds by three of its four checks. Completes D26. Step 18.
+
 ## Constraints
 
 - **C1 (strict-wire)**: Every `RunOutput` volley writes passes volley's own strict copy of the
@@ -288,15 +292,20 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
     - seam: `src/worktree.ts`, `src/phases.ts`, `src/verifier/run.ts`, `src/verifier/reproduce.ts`, `test/unit/worktree.test.ts`, `test/integration/verifier_seat.test.ts`
     - proof: `pnpm vitest run test/unit/worktree.test.ts test/integration/verifier_seat.test.ts` passes; a test first shows the cause, a copy of a workspace with a real pnpm install whose commands run without the setting, and then that the verifier's commands, the harness's re-runs and the seed checkout each carry pnpm's verify-deps setting off when the copy holds a pnpm install without `--worktree`; a workspace with no pnpm install gets no such variable
     - model: opus (one condition read in several places, with the cause reproduced first)
-17. [ ] fix(copy): take a copy's git state only from a checked git directory
+17. [x] fix(copy): take a copy's git state only from a checked git directory
     - seam: `src/build_copy.ts`, `test/unit/build_copy.test.ts`
     - like: `test/unit/build_copy.test.ts`
     - proof: `pnpm vitest run test/unit/build_copy.test.ts test/integration/verifier_seat.test.ts` passes; a build root whose `.git` names a directory inside the build root with a `commondir` that points at a kept-out root, at a directory that is no repository's git directory, or anywhere but `<common>/worktrees/<name>`, gets a copy with no `.git`, the `.git` listed as left out, and no file of the pointed-at directory in the copy; a real linked worktree's copy, and a bare repository's, are what step 15 made them
     - model: fable (a path check a builder will try to get around)
+18. [ ] fix(copy): keep every copy out of the run's denied roots
+    - seam: `src/phases.ts`, `src/flow.ts`, `src/hidden_host.ts`, `src/build_copy.ts`, `test/unit/build_copy.test.ts`, `test/integration/protocol_cli.test.ts`, `test/integration/verifier_seat.test.ts`
+    - like: `test/integration/hidden_tests.test.ts`
+    - proof: `pnpm vitest run test/unit/build_copy.test.ts test/integration/protocol_cli.test.ts test/integration/verifier_seat.test.ts` passes; every `with_build_copy` call under a run is handed the run's denied roots in `keep_out`, a build root that is a real linked worktree whose common directory lies in a sealed root gets copies with no `.git` and the `.git` listed as left out, at each seat that works in a copy, and a run with no sealed root and its state outside the repository gets the copies it got before
+    - model: fable (one list that must reach every caller, and one missed is a leak)
 
 ## Build order
 
-17
+18
 
 ## Build ranges
 
@@ -313,6 +322,8 @@ Drive the build a range at a time with `/plumbbob:run`; each stops where a call 
    - model: fable
    - note: step 11 must leave a run with no baseline byte for byte what it was
 5. `/plumbbob:build 17`, **stop:** at step 17's pause, review the check on the copy's git directory before a release
+   - model: fable
+6. `/plumbbob:build 18`, **stop:** at step 18's pause, review that the denied roots reach every copy before a release
    - model: fable
 
 ## Open questions

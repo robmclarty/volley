@@ -126,6 +126,7 @@
  */
 import { branch, fallback, loop, pipe, retry, sequence, step } from 'fascicle';
 import type { Engine, GenerateResult, RunContext, Step } from 'fascicle';
+import { run_keep_out } from './build_copy.js';
 import { make_builder_ladder } from './builder.js';
 import type { BuilderDeps } from './builder.js';
 import type { BashExecutor } from './builder/tools.js';
@@ -688,7 +689,7 @@ async function contract_phase(deps: VerifyFlowDeps, s: VerifyState, ctx: RunCont
     throw refused('contract', n, 'the contract seat reads a checkout of the baseline, and there is none');
   }
   const checked_out = await with_seed_checkout(
-    { workspace: config.workspace, baseline: deps.baseline, keep_out: [run_state_dir(config)] },
+    { workspace: config.workspace, baseline: deps.baseline, keep_out: run_keep_out(config, [run_state_dir(config)]) },
     async (seed_root) => {
       const held = deps.seed_engine(seed_root);
       try {
@@ -719,7 +720,7 @@ async function verifier_phase(deps: VerifyFlowDeps, s: VerifyState, ctx: RunCont
   const contract = s.contract;
   if (contract === null) throw refused('verifier', n, 'there is no contract to verify against');
   const env = deps.env ?? process.env;
-  const copy = { build_root: config.workspace, linked_modules: null, keep_out: [run_state_dir(config)] };
+  const copy = { build_root: config.workspace, linked_modules: null, keep_out: run_keep_out(config, [run_state_dir(config)]) };
   let ran: Awaited<ReturnType<typeof run_verifier>>;
   try {
     ran = await run_verifier(
