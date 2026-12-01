@@ -297,7 +297,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
     - like: `test/unit/build_copy.test.ts`
     - proof: `pnpm vitest run test/unit/build_copy.test.ts test/integration/verifier_seat.test.ts` passes; a build root whose `.git` names a directory inside the build root with a `commondir` that points at a kept-out root, at a directory that is no repository's git directory, or anywhere but `<common>/worktrees/<name>`, gets a copy with no `.git`, the `.git` listed as left out, and no file of the pointed-at directory in the copy; a real linked worktree's copy, and a bare repository's, are what step 15 made them
     - model: fable (a path check a builder will try to get around)
-18. [ ] fix(copy): keep every copy out of the run's denied roots
+18. [x] fix(copy): keep every copy out of the run's denied roots
     - seam: `src/phases.ts`, `src/flow.ts`, `src/hidden_host.ts`, `src/build_copy.ts`, `test/unit/build_copy.test.ts`, `test/integration/protocol_cli.test.ts`, `test/integration/verifier_seat.test.ts`
     - like: `test/integration/hidden_tests.test.ts`
     - proof: `pnpm vitest run test/unit/build_copy.test.ts test/integration/protocol_cli.test.ts test/integration/verifier_seat.test.ts` passes; every `with_build_copy` call under a run is handed the run's denied roots in `keep_out`, a build root that is a real linked worktree whose common directory lies in a sealed root gets copies with no `.git` and the `.git` listed as left out, at each seat that works in a copy, and a run with no sealed root and its state outside the repository gets the copies it got before

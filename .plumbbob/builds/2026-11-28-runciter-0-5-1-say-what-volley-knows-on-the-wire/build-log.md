@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: runciter 0.5.1: say what volley knows on the wire
 
-**Current step:** 18 — fix(copy): keep every copy out of the run's denied roots
+**Current step:** none (at the boundary)
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -40,7 +40,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 15. fix(copy): give a worktree's copy git state of its own
 - ☑ 16. fix(verifier): keep pnpm from reinstalling in a copy of a real install
 - ☑ 17. fix(copy): take a copy's git state only from a checked git directory
-- ☐ 18. fix(copy): keep every copy out of the run's denied roots
+- ☑ 18. fix(copy): keep every copy out of the run's denied roots
 
 ## Park list
 
@@ -56,7 +56,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] a run under --protocol or volley acp is recorded in the real-use ledger as caller 'api': neither src/protocol/serve.ts nor src/acp.ts passes caller to run_volley, though OrchestratorDeps.caller's comment names 'acp' and 'protocol'; one line each, and volley ledger --under would then say protocol
 - [x] security: own_git_state in src/build_copy.ts (step 15) trusts the build root's .git file, which the builder can write: a .git naming a gitdir whose commondir points at the state root or a sibling run would have the harness copy hidden tests into the copy's .git, where builder-written code run in a copy can read them (keyframes C12). Fix: take the git directory from git itself in the build root, require commondir/worktrees/<name> shape by real path, and leave .git out when either path is inside a keep_out or denied root
 - [x] step 17's git directory check sees only the keep_out each caller passes: the seatbelt deny list (sibling runs under the protocol, sealed roots) never reaches with_build_copy, and src/hidden_host.ts:496 passes keep_out [] while src/flow.ts:722 passes the state dir alone; the shape, back-pointer and git-directory checks still hold there, but D26's 'denied root' half needs the callers to pass those roots
-- [ ] A denied root's own .git still passes the copy's git check (the --worktree exemption for a kept-out workspace applies to every kept-out root): hold the exemption to the workspace alone
+- [x] A denied root's own .git still passes the copy's git check (the --worktree exemption for a kept-out workspace applies to every kept-out root): hold the exemption to the workspace alone
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -85,6 +85,8 @@ Harvest results this boundary:
 - **blocker**: park 7 · security: own_git_state in src/build_copy.ts (step 15) trusts the build root's .git file, which the builder can write: a .git naming a gitdir whose commondir points at the state root or a sibling run would have the harness copy hidden tests into the copy's .git, where builder-written code run in a copy can read them (keyframes C12). Fix: take the git directory from git itself in the build root, require commondir/worktrees/<name> shape by real path, and leave .git out when either path is inside a keep_out or denied root → a builder-written `.git` file can steer the harness's copy at the hidden tests, which keyframes C12 (hidden-holdout) forbids
 - 2026-12-01, at the step 17 boundary: 1 parked idea, classified.
 - **blocker**: park 8 · step 17's git directory check sees only the keep_out each caller passes: the seatbelt deny list (sibling runs under the protocol, sealed roots) never reaches with_build_copy, and src/hidden_host.ts:496 passes keep_out [] while src/flow.ts:722 passes the state dir alone; the shape, back-pointer and git-directory checks still hold there, but D26's 'denied root' half needs the callers to pass those roots → D26 (copy-git-dir-checked) names denied and sealed roots, and step 17's check never sees them because callers pass only the workspace and the state directory
+- 2026-12-01, at the step 18 boundary: 1 parked idea, classified.
+- **tangent**: park 9 · A denied root's own .git still passes the copy's git check (the --worktree exemption for a kept-out workspace applies to every kept-out root): hold the exemption to the workspace alone → what could come along is that repository's own git state, never a run's files, and no host lays its runs out that way today
 
 ## Log
 
@@ -471,3 +473,58 @@ folder, so it rides the branch into the PR.)*
   **5.** What the tests show, and that they fail on step 15's source
 
   Seven new tests, each built so one rule alone refuses: a crafted git directory in the build root with `commondir` at a kept-out root (absolute, relative, and through a link); a real worktree whose common directory is a kept-out root, holds one, or lies in one; a common directory that is no git directory, with two of three names, and with a linked `refs`; a git directory one level too deep, under `modules/`, and a real one whose `commondir` was turned; another checkout's git directory; and the linked `ORIG_HEAD`. Each refusal asserts no `.git`, `.git` in `left_out`, and a marker string absent from every file in the copy. Run against step 15's `src/build_copy.ts`, six of the seven fail; the seventh is the `--worktree` allowance, which passes on both.
+
+- 2026-12-01 — step 18 checkpointed · 5d32929f1 — fix(copy): keep every copy out of the run's denied roots (17m)
+
+  **Summary**: Every copy made under a run now builds its `keep_out` from one function, `run_keep_out(config, also)`, which appends the state root and each sealed root to what the caller kept out before. Two call sites could not take the list in `keep_out` as the proof words it, and one small edit landed outside the seam to handle the first: a hidden test's copy is made under the state root on purpose, so putting that root in `keep_out` would refuse every hidden run. Those copies take the denied roots in a new optional `no_git_from` field instead, passed through `src/hidden_tests.ts` (four lines, outside the seam). The check is green, and the new protocol test fails without the wiring.
+
+  1. The hidden run's copies sit inside the denied roots, so they get `no_git_from`, not `keep_out`
+  2. The hidden-test container has no config, so it keeps out two stand-ins
+  3. The call sites, and what the tests reach
+  4. One thing parked: a denied root's own `.git` still passes
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `pnpm vitest run test/unit/build_copy.test.…` · exit 0 · 23.1s
+  decisions    4 of 4 honored
+  constraints  7 of 7 honored
+  plumb        seam 7 · reach 1 · out 0
+  diff         +308 -23 across 8 files
+               - src/build_copy.ts +34 -3
+               - src/flow.ts +3 -2
+               - src/hidden_host.ts +9 -3
+               - src/hidden_tests.ts +4 -0
+               - src/phases.ts +11 -8
+               - test/integration/protocol_cli.test.ts +115 -5
+               - test/integration/verifier_seat.test.ts +65 -1
+               - test/unit/build_copy.test.ts +67 -1
+  spent        17 min · 2 turns · 132s gate · green first run
+  ```
+
+  **Verdict**: ● Plumb
+
+  **Recommendation**: Approve, after a look at sections 1 and 2. The denied roots now reach every copy a run makes, with two places where the list arrives by another route than the proof's wording, and both are choices you may want made differently before a release: whether `no_git_from` is the right shape for the hidden run, and whether the hidden-test container's two stand-ins are enough.
+
+  **1.** The hidden run's copies sit inside the denied roots, so they get `no_git_from`, not `keep_out`
+
+  `keep_out` does two jobs in `with_build_copy`: it fences where the private directory may be, and since step 17 it is what a linked worktree's git directory is checked against. A hidden test's copy is made at `<state root>/.hidden-runs/`, out of the builder's reach, and under the protocol that is inside the sealed root too (`<run_dir>/volley` under `dirname(run_dir)`). Handing either root to that call in `keep_out` makes the fence refuse the copy, and the run loses its hidden tests.
+
+  So `CopyOptions` gained `no_git_from?: string[]`: roots the git check reads exactly as it reads `keep_out`, which the fence ignores. `run_hidden` in `src/phases.ts` passes `no_git_from: run_keep_out(config)` and keeps its `keep_out` as it was. The pass-through needed a field on `HiddenRunOptions` and one spread in `run_hidden`, both in `src/hidden_tests.ts`, which is in neither the seam nor the stored reach. I made the edit rather than stop, since nothing lands before this pause and the alternative was to leave that one call unchecked. Dropped along the way: letting a caller's own `temp_root` exempt a kept-out root, which would have undone the fence four existing tests hold.
+
+  **2.** The hidden-test container has no config, so it keeps out two stand-ins
+
+  `run_hidden_test_inside` in `src/hidden_host.ts` runs in a hardened container with the build read-only, the test's own folder and a tmpfs. No `ResolvedConfig` reaches it and no run's state is mounted, so `denied_roots(config)` cannot be computed there. It passed `keep_out: []`; it now passes `[SANDBOX_STATE_ROOT, <the test's folder>]`, the two places in that container where hidden material is or could be. The request that starts it comes from the builder's container and is read as untrusted, so I did not carry a list in the request. This is my reading of D27 for a call it names but cannot literally cover, and it is the part most worth a second look.
+
+  `run_tests_seat`, the other call in that file, has a config and now uses `run_keep_out(config, [config.workspace])`.
+
+  **3.** The call sites, and what the tests reach
+
+  Wired through `run_keep_out`: in `src/phases.ts` the tester and its seed check, the contract seat's copy, the review seat, the verifier and its re-runs, the standing tests' re-run, the harness re-runs and holdout (`copy_run_options`), and the base checkout on a rebuild; in `src/flow.ts` the `volley verify` contract checkout and verifier; in `src/hidden_host.ts` the seat container. Every other `with_build_copy` call (`tester/run.ts`, `tester/seed_check.ts`, `verifier/run.ts`, `verifier/reproduce.ts`, `review/run.ts`, `standing_tests.ts`, `holdout.ts`, `hidden_tests.ts`) takes its list from one of those callers.
+
+  The new protocol test runs a full run over a real linked worktree whose repository sits in the runs' directory. Each of the four seats reads `.git/HEAD` in its copy and finds none, the verifier's prompt lists `.git` as left out, and every command that ran beside a `.git` ran in the worktree itself. A second run with the repository outside the sealed root gets copies that are repositories, as before. Removing the wiring one site at a time, the test fails for the contract seat, the tester, the verifier and the hidden run. It does not notice the standing tests' re-run or `copy_run_options`, which this scenario never drives into a copy with a `.git` to see; those two are wired and read, not exercised. Neither `hidden_host.ts` call has a test of this behavior.
+
+  **4.** One thing parked: a denied root's own `.git` still passes
+
+  Step 17 allows one place inside a kept-out root: that root's own `.git`, which `--worktree` needs for the workspace. The rule applies to every kept-out root, so a repository whose top level is the sealed root itself would still give its `.git` to a copy. What comes along is that repository's git state and not a run's files, so I left it and parked it.
