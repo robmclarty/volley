@@ -29,6 +29,10 @@
  * the copy is made a repository of its own (`own_git_state`, D24
  * (copy-has-its-own-git) in
  * `.plumbbob/builds/2026-11-28-runciter-0-5-1-say-what-volley-knows-on-the-wire/`).
+ * The `.git` file and what it leads to are the builder's to write, and the
+ * harness copies with its own reach, so that state is taken only from a git
+ * directory the harness has checked (`checked_git_dirs`, D26
+ * (copy-git-dir-checked) there); otherwise the copy holds no `.git`.
  *
  * Neither function throws for what the builder's code did. A copy that can't
  * be made is a refusal the caller records; a command that can't start or runs
@@ -40,7 +44,6 @@ import {
   constants,
   copyFileSync,
   cpSync,
-  existsSync,
   lstatSync,
   mkdtempSync,
   readFileSync,
@@ -52,7 +55,7 @@ import {
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawn_capture } from './check/checkride.js';
 import type { CheckLaunch } from './check/checkride.js';
 import { command_env } from './engine.js';
@@ -159,7 +162,8 @@ function carry_link(
  * file where the filesystem can, and leaving out what a copy can't hold: a
  * socket, a pipe, a device. Links are made after, by `carry_link`; the ones it
  * leaves out are returned. A linked worktree's git state, which sits outside
- * it, is brought in last (`own_git_state`).
+ * it, is brought in last (`own_git_state`), when it is one the harness has
+ * checked against `keep_out`.
  *
  * Under `--worktree` the build root's top-level `node_modules` is volley's
  * mirror of the workspace's install, a real directory of links (D76
@@ -167,7 +171,7 @@ function carry_link(
  * The copy's is then made from the install as it is from a link, and not
  * from the mirror: what a tool wrote beside the mirror's links (vitest's
  * `.vite-temp`) stays behind. */
-function copy_build(from: string, to: string, linked_modules: string | null): LeftOut[] {
+function copy_build(from: string, to: string, linked_modules: string | null, keep_out: string[]): LeftOut[] {
   const real_from = realpathSync.native(from);
   const links: Array<{ source: string; dest: string }> = [];
   const mirror = linked_modules === null ? null : join(real_from, 'node_modules');
@@ -192,7 +196,7 @@ function copy_build(from: string, to: string, linked_modules: string | null): Le
   if (mirrored !== null && linked_modules !== null) link_install_entries(linked_modules, mirrored);
   const roots = { from: real_from, to, linked_modules };
   const left_out = links.flatMap(({ source, dest }) => carry_link(source, dest, roots) ?? []);
-  const pointer = own_git_state(real_from, to);
+  const pointer = own_git_state(real_from, to, keep_out);
   return pointer === null ? left_out : [...left_out, pointer];
 }
 
@@ -222,6 +226,88 @@ function git_config(args: string[]): void {
  * a merge or a pick left half done. */
 const WORKTREE_FILES = ['HEAD', 'index', 'ORIG_HEAD', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'];
 
+/** Whether `path` is a directory, and no link to one. */
+function is_real_dir(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Whether `path` is a plain file, and no link to one. */
+function is_real_file(path: string): boolean {
+  try {
+    return lstatSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** A path as the filesystem holds it, or null when it leads nowhere. */
+function real_path(path: string): string | null {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The git directory of the linked worktree at `from` and the repository's
+ * common directory, each by real path, when the harness may copy git state
+ * from them; null when it may not (D26 (copy-git-dir-checked)).
+ *
+ * The build root's `.git` file, the directory it names and the `commondir`
+ * in it are the builder's to write, and the harness reads with its own
+ * reach, not a seat's. A crafted pair could name a run's state or a sibling
+ * run as "the repository", and its hidden tests would land in a copy that
+ * builder-written code runs in (keyframes C12 (hidden-holdout)). So every
+ * one of these must hold, of the paths as the filesystem resolves them, or
+ * the copy gets no `.git`:
+ *
+ * - the git directory is `<common>/worktrees/<name>`, the one place git
+ *   keeps a linked worktree's, so it can't be a directory the builder made
+ *   in the build root that merely points away;
+ * - its `gitdir` file names this build root's `.git` back, as `git worktree
+ *   add` writes it, so it isn't some other checkout's, or another
+ *   repository's on the machine;
+ * - the common directory is a repository's git directory: it holds `HEAD`,
+ *   `objects/` and `refs/`, none of them a link;
+ * - the common directory holds neither the build root nor a kept-out root
+ *   (the whole of it is copied), and lies inside neither. One place inside
+ *   a kept-out root is allowed: that root's own `.git`. Under `--worktree`
+ *   the workspace is kept out and the build root is a worktree of it, and a
+ *   plain copy of that root would carry the same directory.
+ */
+function checked_git_dirs(from: string, keep_out: string[]): { gitdir: string; common: string } | null {
+  const named = gitdir_of(from);
+  const gitdir = named === null ? null : real_path(named);
+  if (gitdir === null || !is_real_dir(gitdir)) return null;
+  let common: string | null;
+  try {
+    common = real_path(resolve(gitdir, readFileSync(join(gitdir, 'commondir'), 'utf8').trim()));
+  } catch {
+    return null;
+  }
+  if (common === null || !is_real_dir(common)) return null;
+  if (dirname(gitdir) !== join(common, 'worktrees') || basename(gitdir) === '') return null;
+  let back: string;
+  try {
+    back = resolve(gitdir, readFileSync(join(gitdir, 'gitdir'), 'utf8').trim());
+  } catch {
+    return null;
+  }
+  if (basename(back) !== '.git' || real_path(dirname(back)) !== from) return null;
+  if (!is_real_file(join(common, 'HEAD'))) return null;
+  if (!is_real_dir(join(common, 'objects')) || !is_real_dir(join(common, 'refs'))) return null;
+  for (const root of [from, ...keep_out]) {
+    if (path_inside(common, root)) return null;
+    if (path_inside(root, common) && (root === from || real_path(join(root, '.git')) !== common)) return null;
+  }
+  return { gitdir, common };
+}
+
 /**
  * Give the copy at `to` git state of its own when the build root at `from`
  * is a linked git worktree (D24 (copy-has-its-own-git)). The copy's `.git`,
@@ -234,12 +320,14 @@ const WORKTREE_FILES = ['HEAD', 'index', 'ORIG_HEAD', 'MERGE_HEAD', 'CHERRY_PICK
  * there moves no branch of the real repository.
  *
  * A build root whose `.git` is a directory, or that has none, is left as it
- * was copied. A `.git` file whose git directory can't be read or copied is
- * taken out of the copy and returned as left out, as a link leading outside
- * is: the copy is then no repository, and nothing in it reaches the real
- * one.
+ * was copied. A `.git` file whose git directory isn't one the harness may
+ * copy from (`checked_git_dirs`), or can't be read or copied, is taken out
+ * of the copy and returned as left out, as a link leading outside is: the
+ * copy is then no repository, and nothing in it reaches the real one.
+ * Nothing is read through a link on the way: not in the common directory,
+ * and not the worktree's own files, which the builder can write.
  */
-function own_git_state(from: string, to: string): LeftOut | null {
+function own_git_state(from: string, to: string, keep_out: string[]): LeftOut | null {
   const pointer = join(from, '.git');
   let is_file: boolean;
   try {
@@ -250,12 +338,11 @@ function own_git_state(from: string, to: string): LeftOut | null {
   if (!is_file) return null;
   const own = join(to, '.git');
   rmSync(own, { recursive: true, force: true });
-  const gitdir = gitdir_of(from);
-  const left_out = { path: '.git', target: gitdir ?? '?' };
-  if (gitdir === null) return left_out;
+  const left_out = { path: '.git', target: gitdir_of(from) ?? '?' };
+  const checked = checked_git_dirs(from, keep_out);
+  if (checked === null) return left_out;
+  const { gitdir, common } = checked;
   try {
-    // A linked worktree's git directory names the repository's in `commondir`.
-    const common = resolve(gitdir, readFileSync(join(gitdir, 'commondir'), 'utf8').trim());
     const others = join(common, 'worktrees');
     cpSync(common, own, {
       recursive: true,
@@ -269,7 +356,7 @@ function own_git_state(from: string, to: string): LeftOut | null {
     });
     for (const name of WORKTREE_FILES) {
       const file = join(gitdir, name);
-      if (existsSync(file)) copyFileSync(file, join(own, name));
+      if (is_real_file(file)) copyFileSync(file, join(own, name));
       else rmSync(join(own, name), { force: true });
     }
     // The main repository may be bare, or name a work tree of its own, and
@@ -348,7 +435,7 @@ export async function with_build_copy<T>(
       const root = join(scratch, COPY_NAME);
       let left_out: LeftOut[];
       try {
-        left_out = copy_build(options.build_root, root, options.linked_modules);
+        left_out = copy_build(options.build_root, root, options.linked_modules, options.keep_out);
       } catch (err) {
         return { ok: false, reason: `its copy of the build root could not be made: ${message(err)}` };
       }

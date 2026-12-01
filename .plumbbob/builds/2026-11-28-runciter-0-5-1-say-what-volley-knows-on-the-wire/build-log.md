@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: runciter 0.5.1: say what volley knows on the wire
 
-**Current step:** 13 — feat(ledger): count and mark runs across many state roots
+**Current step:** 17 — fix(copy): take a copy's git state only from a checked git directory
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -35,10 +35,11 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 10. docs(keyframes): say what a kept test is
 - ☑ 11. feat(run): take a baseline revision as a full run's seed
 - ☑ 12. feat(protocol): judge a rebuild against workspace.base_commit
-- ☐ 13. feat(ledger): count and mark runs across many state roots
+- ☑ 13. feat(ledger): count and mark runs across many state roots
 - ☑ 14. fix(protocol): keep every seat and the check out of all runs
 - ☑ 15. fix(copy): give a worktree's copy git state of its own
 - ☑ 16. fix(verifier): keep pnpm from reinstalling in a copy of a real install
+- ☐ 17. fix(copy): take a copy's git state only from a checked git directory
 
 ## Park list
 
@@ -49,9 +50,11 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] test/integration/narrow_rounds.test.ts:285 flakes: it asserts the narrow prompt has no 'S1', but the prompt carries mkdtemp paths whose random suffix can hold 'S1'; match the item form (e.g. '- S1:') instead
 - [x] git fails in the verifier's copy when the workspace is a git worktree: the copy's .git file points at the worktree's gitdir outside the copy, so git diff and git status fail and items read cannot_verify (C2, C3, S5 on a live runciter run, 2026-11-30)
 - [x] in the verifier's shell pnpm vitest tried to install from the network and was denied, so an item that runs the project's tests read cannot_verify (C1 on the same live runciter run)
-- [ ] on a rebuild under the host half (D57 fallback-on-a-mac) the tester's session and seed check still read the live tree, since the host half makes its own seed: red_first_from_host passes no baseline, so a contained rebuild's tests are still judged against the first attempt
-- [ ] the host half (src/hidden_host.ts:410) still builds its commands' environment from linked_modules_env alone, so a hidden test or seed check it runs in a copy of a build root with a real pnpm install is not told to skip pnpm's install verification (D25 covers the in-process paths only)
-- [ ] a run under --protocol or volley acp is recorded in the real-use ledger as caller 'api': neither src/protocol/serve.ts nor src/acp.ts passes caller to run_volley, though OrchestratorDeps.caller's comment names 'acp' and 'protocol'; one line each, and volley ledger --under would then say protocol
+- [x] on a rebuild under the host half (D57 fallback-on-a-mac) the tester's session and seed check still read the live tree, since the host half makes its own seed: red_first_from_host passes no baseline, so a contained rebuild's tests are still judged against the first attempt
+- [x] the host half (src/hidden_host.ts:410) still builds its commands' environment from linked_modules_env alone, so a hidden test or seed check it runs in a copy of a build root with a real pnpm install is not told to skip pnpm's install verification (D25 covers the in-process paths only)
+- [x] a run under --protocol or volley acp is recorded in the real-use ledger as caller 'api': neither src/protocol/serve.ts nor src/acp.ts passes caller to run_volley, though OrchestratorDeps.caller's comment names 'acp' and 'protocol'; one line each, and volley ledger --under would then say protocol
+- [x] security: own_git_state in src/build_copy.ts (step 15) trusts the build root's .git file, which the builder can write: a .git naming a gitdir whose commondir points at the state root or a sibling run would have the harness copy hidden tests into the copy's .git, where builder-written code run in a copy can read them (keyframes C12). Fix: take the git directory from git itself in the build root, require commondir/worktrees/<name> shape by real path, and leave .git out when either path is inside a keep_out or denied root
+- [ ] step 17's git directory check sees only the keep_out each caller passes: the seatbelt deny list (sibling runs under the protocol, sealed roots) never reaches with_build_copy, and src/hidden_host.ts:496 passes keep_out [] while src/flow.ts:722 passes the state dir alone; the shape, back-pointer and git-directory checks still hold there, but D26's 'denied root' half needs the callers to pass those roots
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -73,6 +76,11 @@ Harvest results this boundary:
 - **tangent**: park 1 · test/integration/narrow_rounds.test.ts:285 flakes: it asserts the narrow prompt has no 'S1', but the prompt carries mkdtemp paths whose random suffix can hold 'S1'; match the item form (e.g. '- S1:') instead → a flaky assertion that was already there and touches no part of this plan
 - **blocker**: park 2 · git fails in the verifier's copy when the workspace is a git worktree: the copy's .git file points at the worktree's gitdir outside the copy, so git diff and git status fail and items read cannot_verify (C2, C3, S5 on a live runciter run, 2026-11-30) → runciter always runs volley in a worktree, so steps 11 and 12 can't show a rebuild's items as passed while git fails in the verifier's copy
 - **blocker**: park 3 · in the verifier's shell pnpm vitest tried to install from the network and was denied, so an item that runs the project's tests read cannot_verify (C1 on the same live runciter run) → the pnpm setting that stops a copy from reinstalling is only set under volley's own `--worktree`, and a runciter worktree holds a real install, so every copy of it reads as stale
+- 2026-12-01, at range 4 of 5's stop: 4 parked ideas, classified.
+- **tangent**: park 4 · on a rebuild under the host half (D57 fallback-on-a-mac) the tester's session and seed check still read the live tree, since the host half makes its own seed: red_first_from_host passes no baseline, so a contained rebuild's tests are still judged against the first attempt → the host half is the contained path, which runciter does not use today
+- **tangent**: park 5 · the host half (src/hidden_host.ts:410) still builds its commands' environment from linked_modules_env alone, so a hidden test or seed check it runs in a copy of a build root with a real pnpm install is not told to skip pnpm's install verification (D25 covers the in-process paths only) → the same contained path, and the in-process paths are covered
+- **tangent**: park 6 · a run under --protocol or volley acp is recorded in the real-use ledger as caller 'api': neither src/protocol/serve.ts nor src/acp.ts passes caller to run_volley, though OrchestratorDeps.caller's comment names 'acp' and 'protocol'; one line each, and volley ledger --under would then say protocol → the counts are right and only the caller column reads wrong
+- **blocker**: park 7 · security: own_git_state in src/build_copy.ts (step 15) trusts the build root's .git file, which the builder can write: a .git naming a gitdir whose commondir points at the state root or a sibling run would have the harness copy hidden tests into the copy's .git, where builder-written code run in a copy can read them (keyframes C12). Fix: take the git directory from git itself in the build root, require commondir/worktrees/<name> shape by real path, and leave .git out when either path is inside a keep_out or denied root → a builder-written `.git` file can steer the harness's copy at the hidden tests, which keyframes C12 (hidden-holdout) forbids
 
 ## Log
 
@@ -297,3 +305,116 @@ folder, so it rides the branch into the PR.)*
 - 2026-12-01 — step 15 checkpointed · 496e59bd8 — fix(copy): give a worktree's copy git state of its own (4m)
 - 2026-12-01 — step 16 checkpointed · 37a5c7d40 — fix(verifier): keep pnpm from reinstalling in a copy of a real install (6m)
 - 2026-12-01 — step 12 checkpointed · e817f1828 — feat(protocol): judge a rebuild against workspace.base_commit (5m)
+- 2026-12-01 — step 13 checkpointed · ff359d6bf — feat(ledger): count and mark runs across many state roots (8m)
+- 2026-12-01 — range 4 of 5's stop recorded — review the rebuild's seeds and the ledger's reader before a release
+
+  **Summary**: One thing to settle before any release: an automated security review, run after the range landed, found that step 15's new code trusts the build root's `.git` file, which a builder can write, so a crafted one could make the harness copy another directory, the hidden tests' included, into a seat's copy. I checked the path and it is real, it is parked as P7 with a blocker lean, and nothing is fixed yet. All six steps landed, each on a green check and a green proof, with nothing pushed and no release cut. A full run given the commit its task began from now takes every seed from it when the worktree is past it, protocol mode passes `workspace.base_commit` as that commit, and `volley ledger --under <dir>` counts and marks runs across many state roots. Three fixes landed with them: under the protocol the run directory's parent is out of reach of the check and the seats, a copy of a git worktree has git state of its own, and pnpm no longer reinstalls in a copy of a real install. Four things behave in ways the plan did not spell out, and each is a call you may want to change: a restart under `--worktree` still goes back to the worktree's own commit and not the baseline; a `base_commit` that names no commit now exits 2, so the conformance fixture's placeholder fails under `--verify always` until a driver sends a real commit or null; a run directory that sits directly in the temporary directory is refused with exit 2; and `volley ledger lessons` takes `--under` too. Nothing here was run live through runciter: the Seatbelt guard was tried with a real `sandbox-exec` on this Mac, and the Landlock and Claude Code sandbox lists are held by their argv and config alone. Step 14 landed a hair off, for three unit test files outside its seam. Steps 16, 12 and 13 asked for Opus and were built on Fable, as the range itself named.
+
+  1. Step 14 landed a hair off, and made three choices the plan did not name
+  2. The rebuild's seeds: where each of the five is read, and three calls I made
+  3. The ledger's reader: what three levels means, and what the proof's five runs are
+  4. The two copy fixes: what each costs, and how the pnpm cause was shown
+  5. What was proved, and what was not
+
+  **Readout**:
+
+  ```text
+  steps        6 of 6 landed
+               - 11 3da8344 · 12 e817f18 · 13 ff359d6 · 14 4cb51dc · 15 496e59b
+               - 16 37a5c7d
+  check        green: 1 of 1 checks, 6 landings
+  proof        met
+  decisions    12 of 12 honored
+  constraints  7 of 7 honored
+  seam         strayed: 3 paths outside step 14's seam
+               - test/unit/claude_cli_permissions.test.ts
+               - test/unit/landlock.test.ts
+               - test/unit/seatbelt.test.ts
+  diff         +2361 -165 across 32 files
+               - CHANGELOG.md +9 -0
+               - README.md +64 -2
+               - src/build_copy.ts +110 -3
+               - src/builder.ts +1 -0
+               - src/changes.ts +15 -0
+               - src/claude_cli_permissions.ts +7 -3
+               - src/cli.ts +57 -17
+               - and 25 more
+  spent        48 min · green first run at every landing · 1 drift warning
+  ```
+
+  **Verdict**: ◐ A hair off (seam strayed)
+
+  **Harvested**: **4** of 7 parked ideas open
+
+  | Park | Why it matters | Lean |
+  | --- | --- | --- |
+  | **P4**: [Host half rebuild seed](#park-list) | a contained rebuild's tests are still judged against the first attempt | tangent: the host half is the contained path, which runciter does not use today |
+  | **P5**: [Host half pnpm setting](#park-list) | a hidden test run by the host half in a copy could still reinstall | tangent: the same contained path, and the in-process paths are covered |
+  | **P6**: [Ledger caller reads api](#park-list) | `volley ledger --under` lists runciter's runs as `api`, not `protocol` | tangent: the counts are right and only the caller column reads wrong |
+  | **P7**: [Copy trusts builder's .git](#park-list) | step 15 reads the git directory from a file the builder can write | blocker: a builder-written `.git` file can steer the harness's copy at the hidden tests, which keyframes C12 (hidden-holdout) forbids |
+
+  **Recommendation**: Reply `looks good` to record P4, P5 and P6 as tangents and P7 as a blocker, which adds one step to fix the copy's git directory before a release. `own_git_state` reads `gitdir:` from the build root's `.git` and then `commondir` from wherever that points, and copies the result into the copy with volley's own reach; a builder can write both files inside its build root and aim them at the state root or a sibling run. The fix is to accept only a git directory that is `<common>/worktrees/<name>` by real path, with neither path inside a kept-out or denied root, and to leave `.git` out of the copy otherwise. After that step, run one send-back through runciter before you cut the release, since the rebuild path and the sealed runs directory were never run against runciter's own layout.
+
+  **1.** Step 14 landed a hair off, and made three choices the plan did not name
+
+  The checkpoint flagged `test/unit/claude_cli_permissions.test.ts`, `test/unit/landlock.test.ts` and `test/unit/seatbelt.test.ts` as outside the seam and the reach. Each holds new assertions for a deny list the step changed, and the step's own proof command runs the Seatbelt file, so I kept them. `test/unit/protocol.test.ts` gained one assertion too, inside the reach. The source also reached past the seam, inside the reach: `src/phases.ts` (the gate check's confinement), `src/builder.ts`, `src/verifier/run.ts`, `src/preflight.ts`, `src/claude_cli_permissions.ts` and `src/protocol/serve.ts`.
+
+  The first choice is where the sealed directory lives. The plan's seam pointed at a config field. Every `VolleyConfig` key is also an arms-file setting in `src/matrix.ts`, so a key would have let a config file or a sweep set it. It is an option of `resolve_config` that only protocol mode passes, and the resolved config carries it as `sealed_roots`. `denied_roots` in `src/types.ts` is the one list every guard reads: the config's probe, the gate check's and the harness's re-runs' confinement, a contained builder's Landlock launch, and the `claude_cli` builder's sandbox deny list. Outside the protocol the config has no such key.
+
+  The second is a refusal the plan did not ask for. volley makes every seat's copy in the temporary directory. If the run directory's parent holds the temporary directory, sealing it would lock every seat out of its own copy, and the run would fail after it had spent. So that case is refused with exit 2 before any seat is called, beside the workspace refusal the plan named. A run whose `run_dir` sits directly in `/tmp` is the case this hits.
+
+  The third is `src/sandbox.ts`, which the plan listed and I left alone. A container is handed this run's state directory and nothing else of the state root, so no sibling run is ever mounted in it.
+
+  The workspace refusal applies to every protocol run, with or without `--verify always`. A run without the flag still holds no check and no seat out of anything, here as before.
+
+  **2.** The rebuild's seeds: where each of the five is read, and three calls I made
+
+  D9 (base-is-the-seed) names five seeds. Three already came from the run's baseline commit: the verifier's seed checkout, the standing tests, and the change set. Step 11 makes that baseline the given revision when the build root is past it, so those three follow with no other change. The other two read a copy of the live tree: the contract seat and the tester (its session and its seed check). On a rebuild both now read one checkout of the baseline with the build root's install linked in, through `with_base_checkout` in `src/phases.ts`, which the verifier's seed uses too.
+
+  "Past it" is D19 (base-only-when-differs) to the letter: `HEAD` is another commit, or `git status` shows a tracked file changed. Untracked files do not count. It is measured on the build root, so under `--worktree` an uncommitted change in the workspace does not make a rebuild.
+
+  Call one: a restart under `--worktree` goes back to the worktree's own starting commit, not the baseline. The worktree's branch began at the workspace's `HEAD`. Going back past it would drop the caller's commits from the branch a converged run squash-merges back, and the merge could conflict. Restart is not one of D9's five seeds, so I read this as inside the plan, but it is a judgment.
+
+  Call two: D16 (taken-path-stands-down) had no step, and I built it in step 11, since that is where the tester starts writing against the baseline. On a rebuild a visible test whose path the build root holds with other content is moved to the untested list with a warning that names the file. A hidden test's files are written over whatever is in their way already, so none needed standing down.
+
+  Call three: a run without `--verify always` reads no baseline at all, not even to check it is a commit. That keeps the plain arm exactly what it was (keyframes C4 (baseline-arm-stays)).
+
+  Step 12's seed gate change is small: on a rebuild a red seed gate warns and goes on, keeping the red seed on the state so the rule that stops a half after two rounds red the same way still reads it. Because the gate is not run on the baseline, a `cannot_verify` that names the gate is still judged against the worktree's gate, not the baseline's.
+
+  One thing the tests showed that the spec's account did not: with no baseline, a rebuild over a passing first attempt does not always end `cannot_verify`. When every tester test passes on the seed, each is rejected as testing nothing new, the check has no test to run, and the run ends failed. The protocol test for a null `base_commit` asserts that.
+
+  Not covered: under the host half (`volley contain`) the tester's seed is the host half's own, so a contained rebuild's tests are still judged against the first attempt. That is park P4.
+
+  **3.** The ledger's reader: what three levels means, and what the proof's five runs are
+
+  `find_use_ledgers` reads a `ledger.jsonl` at level one (the directory's own), level two (in a directory beneath it) and level three (`<dir>/<run>/volley/ledger.jsonl`), and opens nothing deeper. A link is skipped whether it points at a directory of runs, a state root or a ledger file. The directory named on the command line is followed if it is itself a link, since the person named it.
+
+  A mark finds its root by looking for the run id in each ledger. A run id in none is refused with how many ledgers were read. A run id in two is refused with both roots named, and `--state-dir` picks one. Marking still obeys each ledger's own rules, so a second mark needs `--force`.
+
+  `lessons` takes `--under` as well. D17 (ledger-read-under) named `volley ledger` and `volley ledger mark` only. Without it, a lesson kept through `mark --under` would be listed by no command short of naming its run's root, so I added it. It is about fifteen lines and easy to take out.
+
+  The proof's five runs are ledger entries written by `record_use_run`, the function a run calls when it ends, each under its own `<runs>/<id>/volley`, then marked through the CLI as a child process. They are not five live protocol runs.
+
+  While writing the README I found that a protocol run is recorded as caller `api`, because `src/protocol/serve.ts` passes no caller. So `volley ledger --under` will list runciter's runs as `api`. The counts are right. That is park P6.
+
+  **4.** The two copy fixes: what each costs, and how the pnpm cause was shown
+
+  Step 15 turns a linked worktree's copy into a repository of its own: the main repository's git directory, less its `worktrees/`, with the worktree's `HEAD` and index put in, and `core.bare` set false so a worktree of a bare repository works. The object store is copied for each copy, cloned where the filesystem can. A plain repository's copy has always paid that, and the harness makes a fresh copy for every re-run, so on a filesystem without cloning a large repository will be slow here. A `.git` file whose directory can't be read is taken out of the copy and listed as left out, so git there never reaches the real repository.
+
+  Step 16 reproduced the cause before changing anything, first by hand and then in a test with a real `pnpm install`. A copy is the same install at another path. pnpm's state file beside it names the old path, so `pnpm run` installs again first, which rewrites that file to name the copy. That rewrite is what the test reads. The test has to drop `pnpm_config_verify_deps_before_run` from its own environment first, because pnpm hands that setting to everything it starts, the test runner included. This is also why the bug hid: volley started by pnpm inherits the setting, and runciter starts volley directly.
+
+  The setting now goes wherever a command runs in a copy of a build with a pnpm install: the verifier's commands, every harness re-run, and also the tester's seed check, the hidden tests, the standing tests' re-run and the holdout, which the proof did not list but which run in copies too. The gate check runs in the build root and is unchanged. The new tests run `pnpm install --offline` with no dependency and are skipped where pnpm is not on the path. The host half's own commands are not covered, which is park P5.
+
+  **5.** What was proved, and what was not
+
+  After the range landed, an automated security review flagged `own_git_state` in `src/build_copy.ts`. The build root's `.git` file is the builder's to write. It names a git directory, whose `commondir` file names the directory the harness then copies into the copy's `.git`. A builder can write a `.git` that names a directory inside its own build root, with a `commondir` that points at the state root or, under the protocol, a sibling run. The harness is not confined, so it would copy the hidden tests into the copy, and code the builder wrote runs in copies: the re-runs, the hidden tests and the standing tests' re-run, whose output can reach the next builder. Before step 15 the copy held only the pointer file, so this path is new with it. It is park P7.
+
+  Every step's proof command passed at its checkpoint, and the full check (types, lint, structure, dead code, duplication, links, keyframes, and the whole test suite) was green at each of the six. `keyframes.md` was not touched.
+
+  Proved with the real thing on this Mac: `sandbox-exec` keeping a command out of a sibling run's hidden test and ledger; git in a copy of a real linked worktree; pnpm reinstalling in a copy and not reinstalling with the setting.
+
+  Held by argv and config only, with no live run: the Landlock deny list for a contained builder and a Linux check, and the Claude Code sandbox's `deny_read_paths` for a `claude_cli` builder.
+
+  Not run at all: a rebuild through runciter itself. The protocol tests drive `serve_protocol` on the mock engine with a real git worktree, a real check and real copies.
+
+  The CHANGELOG's `Unreleased` section now has six entries for this build's last three ranges, and the README has "A rebuild" under the runciter section and `--under` under the ledger.

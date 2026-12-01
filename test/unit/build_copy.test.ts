@@ -352,10 +352,13 @@ function must(cwd: string, args: string[]): string {
 
 /** A repository at `main` with one commit, and a linked worktree of it at
  * `at.root` on a branch `work`, holding an unstaged edit, a staged new file
- * and an untracked one. `bare` makes the repository a bare one. */
-function linked_worktree(at: ReturnType<typeof places>, bare = false): { main: string } {
+ * and an untracked one. `bare` makes the repository a bare one. The
+ * repository sits in `home`: a place of its own beside the build root, which
+ * no copy is told to keep out of, unless a test names another. */
+function linked_worktree(at: ReturnType<typeof places>, bare = false, home = join(at.root, '..', 'repos')): { main: string } {
   rmSync(at.root, { recursive: true });
-  const first = join(at.outside, 'first');
+  mkdirSync(home, { recursive: true });
+  const first = join(home, 'first');
   mkdirSync(first);
   must(first, ['init', '-q', '-b', 'main']);
   writeFileSync(join(first, 'a.txt'), 'original\n');
@@ -363,8 +366,8 @@ function linked_worktree(at: ReturnType<typeof places>, bare = false): { main: s
   must(first, ['commit', '-q', '-m', 'seed']);
   let main = first;
   if (bare) {
-    main = join(at.outside, 'bare.git');
-    must(at.outside, ['clone', '-q', '--bare', first, main]);
+    main = join(home, 'bare.git');
+    must(home, ['clone', '-q', '--bare', first, main]);
   }
   must(main, ['worktree', 'add', '-q', '-b', 'work', at.root]);
   writeFileSync(join(at.root, 'a.txt'), 'edited in the worktree\n');
@@ -372,6 +375,47 @@ function linked_worktree(at: ReturnType<typeof places>, bare = false): { main: s
   must(at.root, ['add', 'staged.txt']);
   writeFileSync(join(at.root, 'untracked.txt'), 'untracked\n');
   return { main };
+}
+
+/** Every file and directory under `dir`, as paths from it, links not followed. */
+function tree(dir: string, under = ''): string[] {
+  return readdirSync(join(dir, under), { withFileTypes: true }).flatMap((entry) => {
+    const path = under === '' ? entry.name : `${under}/${entry.name}`;
+    return entry.isDirectory() ? [path, ...tree(dir, path)] : [path];
+  });
+}
+
+/** The text of every plain file under `dir`, joined. */
+function all_text(dir: string): string {
+  return tree(dir)
+    .filter((path) => lstatSync(join(dir, path)).isFile())
+    .map((path) => readFileSync(join(dir, path), 'latin1'))
+    .join('\n');
+}
+
+/** What a hidden test would hold: text no copy may carry. */
+const SECRET = 'hidden-test-body-8c1f';
+
+/** Copy `at.root` keeping out of `keep_out`, and expect a copy that is no
+ * repository: no `.git`, the `.git` listed as left out, the build's own
+ * files there, and the secret nowhere in it. */
+async function expect_no_git_state(at: ReturnType<typeof places>, keep_out: string[]): Promise<void> {
+  const pointer = readFileSync(join(at.root, '.git'), 'utf8');
+  const outcome = await with_build_copy(
+    { build_root: at.root, linked_modules: null, keep_out, temp_root: at.temp },
+    async (copy) => {
+      expect(copy.left_out.filter((left) => left.path === '.git')).toEqual([
+        { path: '.git', target: expect.any(String) as string },
+      ]);
+      expect(existsSync(join(copy.root, '.git'))).toBe(false);
+      expect(readFileSync(join(copy.root, 'a.txt'), 'utf8')).toBeTypeOf('string');
+      expect(all_text(copy.root)).not.toContain(SECRET);
+      return 'done';
+    },
+  );
+  expect(outcome).toEqual({ ok: true, value: 'done' });
+  // The build root's own pointer is never touched.
+  expect(readFileSync(join(at.root, '.git'), 'utf8')).toBe(pointer);
 }
 
 describe("a copy of a build root that is a linked git worktree", () => {
@@ -511,6 +555,172 @@ describe("a copy of a build root that is a linked git worktree", () => {
             expect(readFileSync(join(copy.root, '.git', name)).equals(readFileSync(join(at.root, '.git', name)))).toBe(true);
           }
           expect(git(copy.root, ['status', '--porcelain']).stdout).toBe(' M a.txt\n');
+        },
+      );
+    } finally {
+      at.cleanup();
+    }
+  });
+});
+
+describe('a copy takes git state only from a git directory the harness has checked', () => {
+  /** A directory the builder made inside the build root to stand as its git
+   * directory, with the files a worktree's holds and `commondir` as given. */
+  function crafted_gitdir(at: ReturnType<typeof places>, commondir: string): string {
+    const gitdir = join(at.root, 'crafted', 'worktrees', 'root');
+    mkdirSync(gitdir, { recursive: true });
+    writeFileSync(join(gitdir, 'commondir'), `${commondir}\n`);
+    writeFileSync(join(gitdir, 'gitdir'), `${join(at.root, '.git')}\n`);
+    writeFileSync(join(gitdir, 'HEAD'), 'ref: refs/heads/main\n');
+    writeFileSync(join(at.root, '.git'), `gitdir: ${gitdir}\n`);
+    return gitdir;
+  }
+
+  /** A run's state as a kept-out root holds it: a hidden test, and the three
+   * names a git directory is known by, so only where it is refuses it. */
+  function state_root(dir: string): string {
+    mkdirSync(join(dir, 'tests', 'hidden'), { recursive: true });
+    writeFileSync(join(dir, 'tests', 'hidden', 'item.test.ts'), `${SECRET}\n`);
+    writeFileSync(join(dir, 'HEAD'), 'ref: refs/heads/main\n');
+    mkdirSync(join(dir, 'objects'));
+    mkdirSync(join(dir, 'refs'));
+    return dir;
+  }
+
+  it('leaves .git out when a git directory inside the build root points its commondir at a kept-out root', async () => {
+    const at = places();
+    try {
+      const state = state_root(join(at.outside, 'state'));
+      crafted_gitdir(at, state);
+      await expect_no_git_state(at, [state]);
+      // Named from the git directory, as git writes it, and through a link.
+      crafted_gitdir(at, '../../../../outside/state');
+      await expect_no_git_state(at, [state]);
+      symlinkSync(state, join(at.root, 'elsewhere'));
+      crafted_gitdir(at, join(at.root, 'elsewhere'));
+      await expect_no_git_state(at, [state]);
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it('leaves .git out when the commondir is a kept-out root that does hold this worktree, or holds one, or lies in one', async () => {
+    const at = places();
+    try {
+      // A real worktree of a real repository: only where the repository is refuses it.
+      const { main } = linked_worktree(at, false, join(at.outside, 'home'));
+      const common = join(main, '.git');
+      writeFileSync(join(common, 'hidden.test.ts'), `${SECRET}\n`);
+      mkdirSync(join(common, 'state'));
+      for (const keep_out of [[common], [join(common, 'state')], [at.outside], [join(at.outside, 'home')]]) {
+        await expect_no_git_state(at, keep_out);
+      }
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it("takes git state from a kept-out workspace's own .git, as under --worktree, and from nowhere else in it", async () => {
+    const at = places();
+    try {
+      const { main } = linked_worktree(at, false, join(at.outside, 'home'));
+      await with_build_copy(
+        { build_root: at.root, linked_modules: null, keep_out: [main, join(main, '.volley')], temp_root: at.temp },
+        async (copy) => {
+          expect(copy.left_out).toEqual([]);
+          const status = git(copy.root, ['status', '--porcelain']);
+          expect(status.status, status.stderr).toBe(0);
+          expect(status.stdout).toContain(' M a.txt');
+        },
+      );
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it('leaves .git out when the commondir is no git directory, though the git directory sits where one would', async () => {
+    const at = places();
+    try {
+      // Outside the build root and not kept out, shaped as `<common>/worktrees/<name>`.
+      const common = join(at.root, '..', 'plain');
+      const gitdir = join(common, 'worktrees', 'root');
+      mkdirSync(gitdir, { recursive: true });
+      writeFileSync(join(common, 'notes.txt'), `${SECRET}\n`);
+      writeFileSync(join(gitdir, 'commondir'), '../..\n');
+      writeFileSync(join(gitdir, 'gitdir'), `${join(at.root, '.git')}\n`);
+      writeFileSync(join(gitdir, 'HEAD'), 'ref: refs/heads/main\n');
+      writeFileSync(join(at.root, '.git'), `gitdir: ${gitdir}\n`);
+      await expect_no_git_state(at, [at.outside]);
+      // Two of the three names are not enough, and a link is not a name.
+      writeFileSync(join(common, 'HEAD'), 'ref: refs/heads/main\n');
+      mkdirSync(join(common, 'objects'));
+      await expect_no_git_state(at, [at.outside]);
+      mkdirSync(join(at.outside, 'refs'));
+      symlinkSync(join(at.outside, 'refs'), join(common, 'refs'));
+      await expect_no_git_state(at, [at.outside]);
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it("leaves .git out when the git directory is anywhere but the commondir's worktrees/<name>", async () => {
+    const at = places();
+    try {
+      const { main } = linked_worktree(at);
+      const common = join(main, '.git');
+      const real = join(common, 'worktrees', 'root');
+      writeFileSync(join(common, 'description'), `${SECRET}\n`);
+      // Made in the build root, pointing at a real repository.
+      crafted_gitdir(at, common);
+      await expect_no_git_state(at, []);
+      // Inside the repository, but not where a worktree's is: one level down,
+      // and under another directory of it.
+      for (const elsewhere of [join(real, 'deeper'), join(common, 'modules', 'root')]) {
+        mkdirSync(elsewhere, { recursive: true });
+        writeFileSync(join(elsewhere, 'commondir'), `${common}\n`);
+        writeFileSync(join(elsewhere, 'gitdir'), `${join(at.root, '.git')}\n`);
+        writeFileSync(join(elsewhere, 'HEAD'), 'ref: refs/heads/work\n');
+        writeFileSync(join(at.root, '.git'), `gitdir: ${elsewhere}\n`);
+        await expect_no_git_state(at, []);
+      }
+      // The real one's own commondir, turned to point somewhere else.
+      writeFileSync(join(at.root, '.git'), `gitdir: ${real}\n`);
+      writeFileSync(join(real, 'commondir'), `${state_root(join(at.outside, 'state'))}\n`);
+      await expect_no_git_state(at, []);
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it("leaves .git out when the git directory is another checkout's, which doesn't name this build root back", async () => {
+    const at = places();
+    try {
+      const { main } = linked_worktree(at);
+      writeFileSync(join(main, '.git', 'description'), `${SECRET}\n`);
+      must(main, ['worktree', 'add', '-q', '-b', 'side', join(at.outside, 'side')]);
+      writeFileSync(join(at.root, '.git'), `gitdir: ${join(main, '.git', 'worktrees', 'side')}\n`);
+      await expect_no_git_state(at, []);
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it("copies none of a worktree's own files through a link the builder put in their place", async () => {
+    const at = places();
+    try {
+      const { main } = linked_worktree(at);
+      const state = state_root(join(at.outside, 'state'));
+      const gitdir = join(main, '.git', 'worktrees', 'root');
+      rmSync(join(gitdir, 'ORIG_HEAD'), { force: true });
+      symlinkSync(join(state, 'tests', 'hidden', 'item.test.ts'), join(gitdir, 'ORIG_HEAD'));
+      symlinkSync(join(state, 'tests', 'hidden', 'item.test.ts'), join(main, '.git', 'description.link'));
+      await with_build_copy(
+        { build_root: at.root, linked_modules: null, keep_out: [state], temp_root: at.temp },
+        async (copy) => {
+          expect(copy.left_out).toEqual([]);
+          expect(existsSync(join(copy.root, '.git', 'ORIG_HEAD'))).toBe(false);
+          expect(all_text(copy.root)).not.toContain(SECRET);
+          expect(git(copy.root, ['status', '--porcelain']).status).toBe(0);
         },
       );
     } finally {

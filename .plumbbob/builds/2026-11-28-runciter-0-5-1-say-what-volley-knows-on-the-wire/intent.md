@@ -194,6 +194,10 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
 - **D24 (copy-has-its-own-git)**: A copy of a build root that is a git worktree has git state inside the copy, so `git diff` and `git status` work there and reach nothing outside it, *because* the copy's `.git` file pointed at the worktree's gitdir outside the copy, git failed in the verifier's shell, and three items read `cannot_verify` for that alone. Step 15, built before step 12.
 - **D25 (copied-install-not-reverified)**: pnpm is told not to verify the install wherever a seat or a re-run works in a copy that carries a pnpm install, linked or real, and not only under `--worktree`, *because* pnpm records the project's root beside an install, a runciter worktree holds a real one, and its copy at another path read as stale, so `pnpm vitest` reached for the network and was denied. The cause is read from the code and not yet reproduced, so step 16 reproduces it first. Built before step 12.
 
+*Folded in 2026-11-30 from range 4's stop, a blocker Rob confirmed, from an automated security review of step 15:*
+
+- **D26 (copy-git-dir-checked)**: A copy takes git state only from a git directory the harness has checked: by real path it is `<common>/worktrees/<name>`, and neither it nor the common directory is inside a kept-out or denied root (the state root, a sealed root, the workspace's kept-out list). Otherwise `.git` is left out of the copy and listed as left out, *because* the build root's `.git` file and the `commondir` it leads to are the builder's to write, the harness copies with its own reach, and a crafted pair could put another run's hidden tests into a copy that builder-written code runs in (keyframes C12 (hidden-holdout)). Narrows D24 (copy-has-its-own-git). Step 17.
+
 ## Constraints
 
 - **C1 (strict-wire)**: Every `RunOutput` volley writes passes volley's own strict copy of the
@@ -266,7 +270,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
     - seam: `src/protocol/runciter_run.ts`, `src/protocol/serve.ts`, `src/phases.ts`, `test/unit/protocol.test.ts`, `test/integration/protocol_cli.test.ts`, `README.md`, `CHANGELOG.md`
     - proof: `pnpm vitest run test/unit/protocol.test.ts test/integration/protocol_cli.test.ts test/integration/seed_gate.test.ts` passes; a protocol run whose `workspace.base_commit` is behind a worktree holding a passing first attempt reports those items as passed, a null `base_commit` changes nothing, and a `base_commit` that isn't a commit exits 2 naming it
     - model: opus (the seed gate on a rebuild, as D15 (rebuild-gate-goes-on) settles it)
-13. [ ] feat(ledger): count and mark runs across many state roots
+13. [x] feat(ledger): count and mark runs across many state roots
     - seam: `src/use_ledger.ts`, `src/cli.ts`, `test/integration/use_ledger.test.ts`, `README.md`, `CHANGELOG.md`
     - proof: `pnpm vitest run test/integration/use_ledger.test.ts` passes; five protocol runs, each with its own `<run_dir>/volley`, marked through `volley ledger mark`, show in one `volley ledger --under` count, a mark lands in the ledger of the root that holds the run, a ledger four levels down is not read, and a link is not followed
     - model: opus (a mark must find the right root)
@@ -284,10 +288,15 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
     - seam: `src/worktree.ts`, `src/phases.ts`, `src/verifier/run.ts`, `src/verifier/reproduce.ts`, `test/unit/worktree.test.ts`, `test/integration/verifier_seat.test.ts`
     - proof: `pnpm vitest run test/unit/worktree.test.ts test/integration/verifier_seat.test.ts` passes; a test first shows the cause, a copy of a workspace with a real pnpm install whose commands run without the setting, and then that the verifier's commands, the harness's re-runs and the seed checkout each carry pnpm's verify-deps setting off when the copy holds a pnpm install without `--worktree`; a workspace with no pnpm install gets no such variable
     - model: opus (one condition read in several places, with the cause reproduced first)
+17. [ ] fix(copy): take a copy's git state only from a checked git directory
+    - seam: `src/build_copy.ts`, `test/unit/build_copy.test.ts`
+    - like: `test/unit/build_copy.test.ts`
+    - proof: `pnpm vitest run test/unit/build_copy.test.ts test/integration/verifier_seat.test.ts` passes; a build root whose `.git` names a directory inside the build root with a `commondir` that points at a kept-out root, at a directory that is no repository's git directory, or anywhere but `<common>/worktrees/<name>`, gets a copy with no `.git`, the `.git` listed as left out, and no file of the pointed-at directory in the copy; a real linked worktree's copy, and a bare repository's, are what step 15 made them
+    - model: fable (a path check a builder will try to get around)
 
 ## Build order
 
-8, 9, 10, 11, 14, 15, 16, 12, 13
+17
 
 ## Build ranges
 
@@ -303,6 +312,8 @@ Drive the build a range at a time with `/plumbbob:run`; each stops where a call 
 4. `/plumbbob:build 11,14-16,12-13`, **stop:** review the rebuild's seeds and the ledger's reader before a release
    - model: fable
    - note: step 11 must leave a run with no baseline byte for byte what it was
+5. `/plumbbob:build 17`, **stop:** at step 17's pause, review the check on the copy's git directory before a release
+   - model: fable
 
 ## Open questions
 
