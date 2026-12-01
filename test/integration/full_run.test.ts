@@ -242,6 +242,15 @@ describe('the full run under --verify always', () => {
       expect(hidden_run).toBeGreaterThan(check);
       expect(verifier).toBeGreaterThan(hidden_run);
 
+      // The verifier is told which files are the tester's, by path, and of
+      // no hidden one (keyframes C12 (hidden-holdout)).
+      const verifier_prompt = prompt_text(engine.calls.find((call) => seat_of(call) === 'verifier'));
+      expect(verifier_prompt).toContain("THE RUN'S OWN TESTS");
+      for (const id of IDS) {
+        const listed = verifier_prompt.includes(`\n  ${test_path(id)}\n`);
+        expect(listed).toBe(id !== hidden);
+      }
+
       expect(result.verify?.status).toBe('satisfied');
       expect(result.verify?.items.map((item) => item.status)).toEqual(['pass', 'pass', 'pass']);
       // The verdict as --json carries it: each item's command, the refuted,

@@ -140,6 +140,66 @@ describe('the verifier prompt', () => {
     expect(prompt.endsWith('Try the 1 item now, and report one result for each.')).toBe(true);
   });
 
+  it("lists the tester's files by path as the run's own and not the build's", () => {
+    const prompt = compose_verifier_prompt({
+      goal: 'g',
+      items: ITEMS,
+      inventory: 'cli.js (40 bytes)',
+      left_out: [{ path: 'vendor/shared', target: '../../shared' }],
+      tester_paths: ['test/timeouts/s1.test.js', 'test/timeouts/s2.test.js'],
+    });
+    expect(prompt).toContain(
+      [
+        'cli.js (40 bytes)',
+        '',
+        "THE RUN'S OWN TESTS",
+        '-------------------',
+        'Before the first build, a tester inside the harness wrote these files. They are the',
+        "run's own and not the build's: the builder did not add them and is not allowed to",
+        'change or delete them.',
+        '  test/timeouts/s1.test.js',
+        '  test/timeouts/s2.test.js',
+        'An item about which files the build adds or changes is about the files the builder',
+        'wrote. Never fail one because a file listed here exists, and write its command so',
+        'these paths do not count against the build. Only their being there is set aside.',
+        'They are real tests of the build: when an item calls for the test suite, run it',
+        'with them in it, and a test listed here that fails on the build is a failure.',
+        '',
+        'LINKS LEFT OUT OF THE COPY',
+      ].join('\n'),
+    );
+    expect(prompt.endsWith('Try each of the 3 items now, and report one result for each.')).toBe(true);
+  });
+
+  it("says nothing of a tester's files when none were written", () => {
+    const base = { goal: 'g', items: ITEMS, inventory: 'a.js (1 bytes)', left_out: [] };
+    const prompt = compose_verifier_prompt(base);
+    expect(prompt).not.toContain("THE RUN'S OWN TESTS");
+    expect(compose_verifier_prompt({ ...base, tester_paths: [] })).toBe(prompt);
+  });
+
+  it("lists the tester's files on a narrow pass too, after the fix", () => {
+    const prompt = compose_verifier_prompt({
+      goal: 'g',
+      items: ITEMS.slice(2),
+      inventory: 'unused on a narrow pass',
+      left_out: [],
+      tester_paths: ['test/timeouts/s1.test.js'],
+      narrow: {
+        round: 2,
+        items: [{ subject: 'C1', text: '`node --test` exits 0.', command: 'node --test', rerun: 'exit 1' }],
+        findings: [],
+        diff: 'diff --git a/cli.js b/cli.js',
+        reverted: [],
+      },
+    });
+    expect(prompt).toContain(
+      "diff --git a/cli.js b/cli.js\n\nTHE RUN'S OWN TESTS\n-------------------\n",
+    );
+    expect(prompt).toContain('  test/timeouts/s1.test.js\n');
+    expect(prompt.endsWith('Try the 1 open item now, and report one result for each.')).toBe(true);
+  });
+
   it('is made of what it was given and nothing else: no path gets in from anywhere', () => {
     const prompt = compose_verifier_prompt({ goal: 'g', items: ITEMS, inventory: 'a.js (1 bytes)', left_out: [] });
     expect(prompt).not.toContain(process.cwd());

@@ -49,6 +49,21 @@ describe('the contract preset', () => {
     expect(preset).toContain('That number is a limit, never a target');
     expect(preset).toContain('The harness numbers the items, so give no ids');
   });
+
+  it("says the run adds test files, and that an item about added or changed files must allow them", () => {
+    const preset = readFileSync(join(contract_presets_dir(), 'contract.md'), 'utf8');
+    expect(preset).toContain("The run's own tests\n");
+    expect(preset).toContain('a tester turns your items into tests, each in new files of its own');
+    expect(preset).toContain('The builder did not write them and is not allowed to delete them');
+    expect(preset).toContain(
+      "an item about which files may be added or changed must allow the run's test files",
+    );
+    // The form that stopped a correct build twice is named, with what to write instead.
+    expect(preset).toContain('no other file is added');
+    expect(preset).toContain('a test path does not exist');
+    expect(preset).toContain('write the limit as what must stay as it is');
+    expect(preset).toContain('give it no check a new test file would fail');
+  });
 });
 
 describe('the contract system prompt', () => {

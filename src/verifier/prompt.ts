@@ -1,8 +1,9 @@
 /**
  * The verifier seat's prompts: its system prompt, the `verifier.md` preset and
  * a paragraph naming the tools its seat holds, and the prompt of its one call,
- * composed from the goal, the contract and the inventory of the copy it works
- * in (`research/specs/volley-spec-v4.md`, part 4).
+ * composed from the goal, the contract, the inventory of the copy it works
+ * in and the tester's files, named as the run's own
+ * (`research/specs/volley-spec-v4.md`, part 4).
  *
  * The preset is where the reproduction rule reaches the seat (D27
  * (exit-code-reproduction) and D33 (pass-reproduced) in
@@ -97,6 +98,10 @@ export type VerifierPromptInput = {
    * finding for it takes; none, or absent, when no review ran or it raised
    * none. */
   leads?: readonly OpenLead[];
+  /** The files the tester wrote before the first build, which the build
+   * holds and the builder may not change; none, or absent, when no tester
+   * ran, and the prompt is then what it was before there was one. */
+  tester_paths?: readonly string[];
   /** Set on a round after the first: the pass is narrow, and its prompt
    * holds only the open items, the open findings and the fix's diff, never
    * the contract's standing items or the copy's inventory. `items` is then
@@ -135,6 +140,32 @@ function left_out_section(left_out: readonly LeftOut[]): string[] {
     'The build holds these links to places outside it. The copy leaves them out, as does',
     'the copy your commands are re-run in, so a path through one is missing in both:',
     ...left_out.map((link) => `  ${link.path} -> ${link.target}`),
+  ];
+}
+
+/** The tester's files, by path, as the run's own and not the build's, so an
+ * item about which files the build adds or changes isn't failed for them:
+ * twice a correct build stopped for a person over a tester's file the
+ * builder could not remove (D13 (seats-told-of-tester-files) in
+ * `.plumbbob/builds/2026-11-28-runciter-0-5-1-say-what-volley-knows-on-the-wire/`).
+ * It excuses only their being there. What one shows when it is run still
+ * counts, since a rule that excused a failure these files cause would
+ * excuse a suite failing on a real fault. Empty when no tester wrote any. */
+function tester_section(paths: readonly string[]): string[] {
+  if (paths.length === 0) return [];
+  return [
+    '',
+    "THE RUN'S OWN TESTS",
+    '-------------------',
+    'Before the first build, a tester inside the harness wrote these files. They are the',
+    "run's own and not the build's: the builder did not add them and is not allowed to",
+    'change or delete them.',
+    ...paths.map((path) => `  ${path}`),
+    'An item about which files the build adds or changes is about the files the builder',
+    'wrote. Never fail one because a file listed here exists, and write its command so',
+    'these paths do not count against the build. Only their being there is set aside.',
+    'They are real tests of the build: when an item calls for the test suite, run it',
+    'with them in it, and a test listed here that fails on the build is a failure.',
   ];
 }
 
@@ -212,6 +243,7 @@ function compose_narrow_prompt(input: VerifierPromptInput, narrow: NarrowInput):
     'baseline. Report a finding beyond the contract only for a problem this fix introduced.',
     ...(narrow.reverted.length > 0 ? [`Put back as the baseline had them: ${narrow.reverted.join(', ')}`] : []),
     ...diff,
+    ...tester_section(input.tester_paths ?? []),
     ...left_out_section(input.left_out),
     ...leads_section(input.leads ?? []),
     '',
@@ -236,6 +268,7 @@ export function compose_verifier_prompt(input: VerifierPromptInput): string {
     'BUILD FILE INVENTORY',
     '--------------------',
     input.inventory,
+    ...tester_section(input.tester_paths ?? []),
     ...left_out_section(input.left_out),
     ...leads_section(input.leads ?? []),
     '',

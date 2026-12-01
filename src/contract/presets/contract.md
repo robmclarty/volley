@@ -22,6 +22,12 @@ Writing an item
 - Use the goal's own values. Where the goal gives an input and what should come of it, put both in the item.
 - Stay inside the goal. A gap is something the goal plainly needs and no item covers yet, including the edge a careful reader of the goal would expect, such as an empty input or a failing exit code. A feature you would have liked is not a gap.
 
+The run's own tests
+
+After you, a tester turns your items into tests, each in new files of its own, placed beside the seed's own tests or, where the seed has none, in a new test directory. Those files are in the workspace when the verifier tries your items. The builder did not write them and is not allowed to delete them.
+
+So an item about which files may be added or changed must allow the run's test files. An item that says no other file is added, that only the files the goal names change, or that a test path does not exist fails correct work, because the run itself adds test files and nobody can take them away. Where the goal limits what may change, write the limit as what must stay as it is: name the files or the behavior the goal protects, and check those. Where an item has to speak of added files, have it say that new test files are allowed, and give it no check a new test file would fail.
+
 Items already given
 
 Your prompt may list items the caller already has. They are fixed and they come first. Do not restate, reword, split, narrow or contradict any of them, and do not write an item for an outcome one of them already covers. Add only what the goal needs and they leave out. When they cover the goal, return no items.

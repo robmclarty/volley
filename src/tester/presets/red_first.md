@@ -29,6 +29,7 @@ Files
 - Put a test where the seed's own tests live and write it the way they are written, with the same framework and naming, so the project's check picks it up too. Where the seed has no tests, use the plainest thing its toolchain already offers, or a shell script.
 - Use only what the seed already has. You cannot change its manifest or its check configuration, so a test may not need a dependency or a tool the seed does not declare.
 - Write tests and fixtures only. Never write the implementation, and never stub the code under test.
+- Your files stay in the workspace: every kept test is placed in the build, the builder cannot delete it, and the verifier tries each contract item with all of them there. So never write a test your own files would break. Read the contract for any item about which files may be added or changed, or about a path that must not exist, and put no file where such an item would count it against the build. Do not test an item like that by listing the tree for unexpected files, since the run's own tests are in the tree and a correct build would fail. Test what the item protects, the named files or the behavior, or list the item as untested and say that the run's own test files would decide it.
 
 The command
 

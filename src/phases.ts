@@ -961,6 +961,7 @@ export async function verifier_round_phase(
   if (regression === null || narrow_open(contract, regression)) {
     renderer.phase_start(n, 'verifier');
     const narrow = regression === null ? null : narrow_input(deps, root, regression, items, s);
+    const tester_paths = Object.keys(s.tester_hashes).toSorted();
     let ran: Awaited<ReturnType<typeof run_verifier>>;
     try {
       ran = await run_verifier(
@@ -969,6 +970,7 @@ export async function verifier_round_phase(
           goal: config.prompt,
           items,
           ...(leads.length > 0 ? { leads } : {}),
+          ...(tester_paths.length > 0 ? { tester_paths } : {}),
           ...(narrow !== null ? { narrow } : {}),
         },
         ctx,

@@ -451,6 +451,9 @@ export type VerifierInput = {
   /** The review seat's open leads, for this pass to reproduce or leave;
    * absent on a pass no review preceded. */
   leads?: readonly OpenLead[];
+  /** The files the tester wrote before the first build, for the prompt to
+   * name as the run's own; absent when no tester ran. */
+  tester_paths?: readonly string[];
   /** Set on a round after the first, whose pass is narrow: `items` is then
    * the open items alone (`compose_verifier_prompt`). */
   narrow?: NarrowInput;
@@ -529,6 +532,7 @@ export async function run_verifier(
           inventory: workspace_inventory(copy.root),
           left_out: copy.left_out,
           ...(input.leads !== undefined ? { leads: input.leads } : {}),
+          ...(input.tester_paths !== undefined ? { tester_paths: input.tester_paths } : {}),
           ...(input.narrow !== undefined ? { narrow: input.narrow } : {}),
         });
         return await ctx.call(seat, prompt);

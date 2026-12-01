@@ -189,6 +189,11 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
   would write runciter's layout into a volley flag. Amends D17 (ledger-read-under). Settles
   Q14 (under-pattern).
 
+*Folded in 2026-11-30 from range 1's stop, each a blocker Rob confirmed, from a live run through runciter at v0.14.0 (shinbun task `27sL82db97yc2iySAwJI5`, run `r1wasz891h4pfxmg3b9sc`):*
+
+- **D24 (copy-has-its-own-git)**: A copy of a build root that is a git worktree has git state inside the copy, so `git diff` and `git status` work there and reach nothing outside it, *because* the copy's `.git` file pointed at the worktree's gitdir outside the copy, git failed in the verifier's shell, and three items read `cannot_verify` for that alone. Step 15, built before step 12.
+- **D25 (copied-install-not-reverified)**: pnpm is told not to verify the install wherever a seat or a re-run works in a copy that carries a pnpm install, linked or real, and not only under `--worktree`, *because* pnpm records the project's root beside an install, a runciter worktree holds a real one, and its copy at another path read as stale, so `pnpm vitest` reached for the network and was denied. The cause is read from the code and not yet reproduced, so step 16 reproduces it first. Built before step 12.
+
 ## Constraints
 
 - **C1 (strict-wire)**: Every `RunOutput` volley writes passes volley's own strict copy of the
@@ -235,7 +240,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
    - seam: `src/render/renderer.ts`, `test/unit/renderer.test.ts`, `test/integration/protocol_cli.test.ts`
    - proof: `pnpm vitest run test/unit/renderer.test.ts test/integration/protocol_cli.test.ts` passes; every `runciter.progress` line of a full run has a whole `done` of 0 or more, and the contract and tester phases each send one whose message is the phase's name, with no `total`
    - model: sonnet (one function and its lines)
-7. [ ] docs(protocol): the README and CHANGELOG for the 0.5.1 words
+7. [x] docs(protocol): the README and CHANGELOG for the 0.5.1 words
    - seam: `README.md`, `CHANGELOG.md`
    - proof: `pnpm check` passes; the README's protocol section lists the ten fail reasons, what `detail` holds, the top-level `attention`, the artifacts and the exit table's red seed, and the CHANGELOG says the new words need runciter 0.5.1 or later
    - model: sonnet (prose from what steps 1 to 6 landed)
@@ -270,10 +275,19 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
     - like: `test/integration/hidden_tests.test.ts`
     - proof: `pnpm vitest run test/integration/protocol_cli.test.ts test/unit/config.test.ts test/unit/seatbelt.test.ts` passes; under the protocol the gate check and a seat's shell can't read a file planted in a sibling run's `volley/tests/hidden/`, a workspace inside the run directory's parent exits 2 naming it, and outside the protocol each deny list is what it was
     - model: fable (five guards keyed on one path, and one missed is a leak)
+15. [ ] fix(copy): give a worktree's copy git state of its own
+    - seam: `src/build_copy.ts`, `test/unit/build_copy.test.ts`, `test/integration/verifier_seat.test.ts`
+    - like: `test/unit/build_copy.test.ts`
+    - proof: `pnpm vitest run test/unit/build_copy.test.ts test/integration/verifier_seat.test.ts` passes; in a copy of a build root that is a linked git worktree with an uncommitted change, `git status` and `git diff` exit 0 and show that change, the copy's git state lies inside the copy, a commit made in the copy leaves the worktree's branch and index as they were, and a copy of a plain repository is what it was
+    - model: fable (git state that must not reach back into the caller's worktree)
+16. [ ] fix(verifier): keep pnpm from reinstalling in a copy of a real install
+    - seam: `src/worktree.ts`, `src/phases.ts`, `src/verifier/run.ts`, `src/verifier/reproduce.ts`, `test/unit/worktree.test.ts`, `test/integration/verifier_seat.test.ts`
+    - proof: `pnpm vitest run test/unit/worktree.test.ts test/integration/verifier_seat.test.ts` passes; a test first shows the cause, a copy of a workspace with a real pnpm install whose commands run without the setting, and then that the verifier's commands, the harness's re-runs and the seed checkout each carry pnpm's verify-deps setting off when the copy holds a pnpm install without `--worktree`; a workspace with no pnpm install gets no such variable
+    - model: opus (one condition read in several places, with the cause reproduced first)
 
 ## Build order
 
-1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 12, 13
+8, 9, 10, 11, 14, 15, 16, 12, 13
 
 ## Build ranges
 
@@ -286,7 +300,7 @@ Drive the build a range at a time with `/plumbbob:run`; each stops where a call 
    - model: fable
 3. `/plumbbob:build 10`, **stop:** at step 10's pause, approve the `keyframes.md` wording before it lands
    - model: opus
-4. `/plumbbob:build 11,14,12-13`, **stop:** review the rebuild's seeds and the ledger's reader before a release
+4. `/plumbbob:build 11,14-16,12-13`, **stop:** review the rebuild's seeds and the ledger's reader before a release
    - model: fable
    - note: step 11 must leave a run with no baseline byte for byte what it was
 

@@ -37,6 +37,18 @@ describe('the red-first tester prompt', () => {
     expect(preset).toContain('List an item as untested, with the reason');
   });
 
+  it('is told its files stay in the build, and not to write a test they would break', () => {
+    const preset = readFileSync(join(tester_presets_dir(), 'red_first.md'), 'utf8');
+    expect(preset).toContain(
+      'every kept test is placed in the build, the builder cannot delete it, and the verifier tries each contract item with all of them there',
+    );
+    expect(preset).toContain('So never write a test your own files would break');
+    expect(preset).toContain('put no file where such an item would count it against the build');
+    expect(preset).toContain('Do not test an item like that by listing the tree for unexpected files');
+    // The way out is the untested list, never a weak test.
+    expect(preset).toContain("list the item as untested and say that the run's own test files would decide it");
+  });
+
   it('is its own preset and the tools its seat holds', () => {
     const preset = readFileSync(join(tester_presets_dir(), 'red_first.md'), 'utf8').trimEnd();
     const local = resolve_red_first_prompt('ollama');
