@@ -45,7 +45,7 @@ import {
   warn_unsandboxed_builder,
 } from '../../src/cli.js';
 import { load_resume_state } from '../../src/iteration.js';
-import { error_kind, phase_error } from '../../src/types.js';
+import { denied_roots, error_kind, phase_error } from '../../src/types.js';
 import type { BuilderProvider, VolleyConfig } from '../../src/types.js';
 import { create_renderer } from '../../src/render/renderer.js';
 import { initialize_run_state, write_resolved_config } from '../../src/workspace.js';
@@ -2406,5 +2406,110 @@ describe('claude_login_hint', () => {
     expect(claude_login_hint(lost_login, { VOLLEY_AUTH_MODE: 'api_key' })).toBeNull();
     expect(claude_login_hint(new provider_auth_error('openrouter', 'bad key'), {})).toBeNull();
     expect(claude_login_hint(new Error('boom'), {})).toBeNull();
+  });
+});
+
+describe('resolve_config: sealed roots, which protocol mode names', () => {
+  /** A workspace, a state root, and a directory of runs beside them. */
+  function places(): { workspace: string; state_dir: string; runs: string; cleanup: () => void } {
+    const { workspace, cleanup } = temp_workspace();
+    const home = mkdtempSync(join(tmpdir(), 'volley-sealed-'));
+    const runs = join(home, 'runs');
+    return {
+      workspace,
+      state_dir: join(runs, 'r1', 'volley'),
+      runs,
+      cleanup: () => {
+        cleanup();
+        rmSync(home, { recursive: true, force: true });
+      },
+    };
+  }
+
+  /** A full run's config on a Mac, and what its Seatbelt probe was asked to deny. */
+  function full(p: { workspace: string; state_dir: string }, sealed_roots?: string[]) {
+    const denied: string[][] = [];
+    const config = resolve_config(
+      { ...base(p.workspace), state_dir: p.state_dir, verify: 'always' },
+      {
+        env: {},
+        platform: 'darwin',
+        seatbelt_probe: (reach) => {
+          denied.push([...reach.deny]);
+          return { ok: true };
+        },
+        ...(sealed_roots !== undefined ? { sealed_roots } : {}),
+      },
+    );
+    return { config, denied };
+  }
+
+  it('carries none outside the protocol, and every deny list is the state root alone', () => {
+    const p = places();
+    try {
+      const { config, denied } = full(p);
+      expect(config).not.toHaveProperty('sealed_roots');
+      expect(denied).toEqual([[p.state_dir]]);
+      expect(denied_roots(config)).toEqual([p.state_dir]);
+      // A plain run has no guard at all, sealed or not.
+      const plain = resolve_config({ ...base(p.workspace), state_dir: p.state_dir }, { env: {} });
+      expect(plain).not.toHaveProperty('sealed_roots');
+    } finally {
+      p.cleanup();
+    }
+  });
+
+  it('adds each, absolute, to what the gate check is denied beside the state root', () => {
+    const p = places();
+    try {
+      const { config, denied } = full(p, [p.runs]);
+      expect(config.sealed_roots).toEqual([p.runs]);
+      expect(denied).toEqual([[p.state_dir, p.runs]]);
+      expect(denied_roots(config)).toEqual([p.state_dir, p.runs]);
+      // An empty list is no list.
+      expect(full(p, []).config).not.toHaveProperty('sealed_roots');
+    } finally {
+      p.cleanup();
+    }
+  });
+
+  it('refuses a workspace inside one by name, with or without --verify always', () => {
+    const p = places();
+    try {
+      const inside = join(p.runs, 'work');
+      mkdirSync(inside, { recursive: true });
+      for (const verify of ['always', undefined] as const) {
+        let thrown: unknown;
+        try {
+          resolve_config(
+            { ...base(inside), state_dir: p.state_dir, ...(verify !== undefined ? { verify } : {}) },
+            { env: {}, platform: 'darwin', seatbelt_probe: () => ({ ok: true }), sealed_roots: [p.runs] },
+          );
+        } catch (err) {
+          thrown = err;
+        }
+        expect(error_kind(thrown)).toBe('config_error');
+        expect(String(thrown)).toContain(`the workspace ${inside} is inside ${p.runs}`);
+      }
+    } finally {
+      p.cleanup();
+    }
+  });
+
+  it("refuses one that holds the temporary directory, where every seat's copy is made", () => {
+    const p = places();
+    try {
+      let thrown: unknown;
+      try {
+        // A workspace outside the temporary directory, so only the copies' home is inside.
+        resolve_config({ ...base(process.cwd()), state_dir: p.state_dir }, { env: {}, sealed_roots: [tmpdir()] });
+      } catch (err) {
+        thrown = err;
+      }
+      expect(error_kind(thrown)).toBe('config_error');
+      expect(String(thrown)).toContain('the temporary directory');
+    } finally {
+      p.cleanup();
+    }
   });
 });

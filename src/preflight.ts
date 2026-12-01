@@ -78,6 +78,7 @@ import type { Engine } from './engine.js';
 import { EXIT_CONFIG_ERROR, EXIT_SUCCESS } from './exit_codes.js';
 import { escaped } from './render/format.js';
 import type { Renderer } from './render/renderer.js';
+import { denied_roots } from './types.js';
 import type { BuilderProvider, CriticProvider, ResolvedConfig } from './types.js';
 import { run_state_dir } from './workspace.js';
 import { build_root, report_worktree_fate } from './worktree.js';
@@ -516,7 +517,8 @@ export async function preflight(
       detect_containment(env) || (probes.platform ?? process.platform) === 'linux'
         ? 'Landlock'
         : 'a Seatbelt profile (sandbox-exec)';
-    renderer.info(`gate check: under ${how}, the state root ${config.state_dir} out of reach`);
+    const sealed = (config.sealed_roots ?? []).map((root) => `, and ${root}`).join('');
+    renderer.info(`gate check: under ${how}, the state root ${config.state_dir} out of reach${sealed}`);
   }
   if (config.mode === 'critique') {
     renderer.info('builder: none (a critique checks and critiques the change once)');
@@ -549,7 +551,7 @@ export async function preflight(
     } else if (contained && full_run(config)) {
       // Resolving the config already refused a kernel without Landlock.
       const landlock = (probes.landlock ?? probe_landlock)(
-        config.state_dir === null ? null : { deny: [config.state_dir], workspace: config.workspace },
+        config.state_dir === null ? null : { deny: denied_roots(config), workspace: config.workspace },
       );
       renderer.info(
         landlock.ok

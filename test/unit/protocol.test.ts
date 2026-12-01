@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { aborted_error, provider_error, schema_validation_error } from 'fascicle';
@@ -183,6 +183,15 @@ describe('input_to_config', () => {
   it('ignores budget.timeout_ms, which runciter enforces itself', () => {
     const { config } = input_to_config(local_input());
     expect(Object.values(config)).not.toContain(1_800_000);
+  });
+
+  it("seals the run directory's parent, whatever state root the argv names, and puts no such key in the config", () => {
+    const input = local_input();
+    const parent = dirname(resolve(input.run_dir));
+    expect(input_to_config(input).sealed_roots).toEqual([parent]);
+    const moved = input_to_config(input, { state_dir: '/elsewhere/state' });
+    expect(moved.sealed_roots).toEqual([parent]);
+    expect(moved.config).not.toHaveProperty('sealed_roots');
   });
 
   it("lets the argv's --check, --state-dir and --run-id win, and passes its other settings through", () => {

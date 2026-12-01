@@ -4,6 +4,7 @@
  * immutable `ResolvedConfig` that the run's `config.json` records.
  */
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -213,6 +214,10 @@ export type ResolveOptions = {
    * resume` passes the root it found the run under, or null for a run an older
    * volley kept in the workspace's `.volley/`, which resumes there. */
   state_dir?: string | null;
+  /** Directories beside the state root to keep every seat and the check out
+   * of (`ResolvedConfig.sealed_roots`). Protocol mode passes the run
+   * directory's parent; no flag and no config key sets it. */
+  sealed_roots?: readonly string[];
   /** A run (the default), or a critique or a verify, which have no builder
    * or loop. */
   mode?: RunMode;
@@ -662,6 +667,7 @@ function refuse_unheld_hidden_tests(
   host: HostConfinement,
   role: HiddenHostRole | null = null,
   asks = false,
+  sealed_roots: readonly string[] = [],
 ): void {
   if (role === 'test') {
     throw config_error('a hidden test\'s container runs volley hidden-test alone, never a run');
@@ -690,7 +696,7 @@ function refuse_unheld_hidden_tests(
         'pass --state-dir a directory elsewhere, or leave it unset for the XDG state root',
     );
   }
-  const reach = { deny: [state_dir], workspace };
+  const reach = { deny: [state_dir, ...sealed_roots], workspace };
   // Under the host half no hidden test enters the builder's container, nor
   // the seat's, which runs no builder (D57 (fallback-on-a-mac)): neither
   // needs Landlock, and Docker Desktop's share refuses it.
@@ -986,6 +992,40 @@ function resolve_seat_url(
     throw config_error(`${setting} must not carry a query or fragment; got: ${url}`);
   }
   return url;
+}
+
+/**
+ * `sealed_roots` (an option of `resolve_config`, never a flag or a config
+ * key): the directories beside the state root that no seat's shell
+ * and no check may reach, each made absolute (D18 (all-runs-out-of-reach) in
+ * `.plumbbob/builds/2026-11-28-runciter-0-5-1-say-what-volley-knows-on-the-wire/`).
+ * Protocol mode names one, the run directory's parent, where every run's
+ * hidden tests and ledger sit. Absent or empty, the config carries none and
+ * every deny list is what it was. Two places can't be inside one, and each
+ * is refused by name before any spend: the workspace, which every seat and
+ * the check must read, and the temporary directory, where volley makes each
+ * seat's throwaway copy.
+ */
+function resolve_sealed_roots(value: readonly string[] | undefined, workspace: string): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (value.some((root) => root.trim() === '')) throw config_error('sealed_roots must be a list of directory paths');
+  const roots = [...new Set(value.map((root) => resolve(root)))];
+  if (roots.length === 0) return undefined;
+  for (const root of roots) {
+    if (path_inside(root, workspace)) {
+      throw config_error(
+        `the workspace ${workspace} is inside ${root}, which holds every run's state and is kept out of reach ` +
+          'of the seats and the check: give the run a workspace outside it, or keep run directories elsewhere',
+      );
+    }
+    if (path_inside(root, tmpdir())) {
+      throw config_error(
+        `the temporary directory ${tmpdir()} is inside ${root}, which is kept out of reach of the seats and the ` +
+          'check, and volley makes their throwaway copies there: keep run directories in a directory of their own',
+      );
+    }
+  }
+  return roots;
 }
 
 /** `--state-dir` (`state_dir`): the root each run's state sits under at
@@ -1309,6 +1349,7 @@ export function resolve_config(
   if (state_dir === workspace) {
     throw config_error(`--state-dir (state_dir) can't be the workspace itself: ${workspace}`);
   }
+  const sealed_roots = resolve_sealed_roots(options.sealed_roots, workspace);
   const run_id = resolve_run_id(options.run_id);
   // A legacy `.volley/` lives in the workspace, already checked writable.
   if (state_dir !== null) validate_run_state_dir(join(state_dir, run_id), contained);
@@ -1322,6 +1363,7 @@ export function resolve_config(
       { platform: options.platform ?? process.platform, seatbelt: options.seatbelt_probe ?? probe_seatbelt },
       hidden_host_role(env),
       asks,
+      sealed_roots ?? [],
     );
     if (hidden_host_role(env) === 'builder') refuse_missing_handoff(env);
   }
@@ -1384,6 +1426,7 @@ export function resolve_config(
     fail_on_gate_edit: raw.fail_on_gate_edit ?? false,
     sandbox_image,
     state_dir,
+    ...(sealed_roots !== undefined ? { sealed_roots } : {}),
     workspace,
     verbose: raw.verbose ?? false,
     quiet: raw.quiet ?? false,

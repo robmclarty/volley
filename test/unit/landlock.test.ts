@@ -85,6 +85,11 @@ describe("the builder's confinement", () => {
       deny: ['/state/volley'],
     });
     expect(builder_confinement(full, {})).toBeNull();
+    // Each sealed root is denied beside it (D18 (all-runs-out-of-reach)).
+    expect(builder_confinement({ ...full, sealed_roots: ['/data/runs'] }, contained)?.deny).toEqual([
+      '/state/volley',
+      '/data/runs',
+    ]);
     const { verify: _verify, ...today } = full;
     expect(builder_confinement(today, contained)).toBeNull();
     expect(builder_confinement({ ...full, mode: 'verify' }, contained)).toBeNull();

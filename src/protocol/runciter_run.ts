@@ -19,7 +19,7 @@
  * never the workspace runciter diffs (D26).
  */
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import {
   EXIT_CHECK_ERROR,
@@ -312,13 +312,14 @@ export function criteria_items(criteria: string): ContractItem[] {
  * (D25), `<run_dir>/volley` and the input's `run_id` (D26). Under the argv's
  * `--verify always` each line of the criteria is also one of the caller's
  * items, which the contract keeps as they are; without it the config is
- * what it always was. `budget.timeout_ms` is ignored: runciter stops the run
- * itself, with SIGTERM.
+ * what it always was. With them comes what the run seals
+ * (`sealed_roots_of`), for `resolve_config` to hold every guard to. `budget.timeout_ms` is ignored: runciter
+ * stops the run itself, with SIGTERM.
  */
 export function input_to_config(
   input: RunciterRunInput,
   flags: ProtocolFlags = {},
-): { config: VolleyConfig; run_id: string } {
+): { config: VolleyConfig; run_id: string; sealed_roots: string[] } {
   const { run_id: flag_run_id, ...argv } = flags;
   const max_cost_usd = input.budget.max_cost_usd ?? argv.max_cost_usd;
   const config: VolleyConfig = {
@@ -334,7 +335,16 @@ export function input_to_config(
     const caller_items = criteria_items(input.task.criteria);
     if (caller_items.length > 0) config.caller_items = caller_items;
   }
-  return { config, run_id: flag_run_id ?? input.run_id };
+  return { config, run_id: flag_run_id ?? input.run_id, sealed_roots: sealed_roots_of(input) };
+}
+
+/** What a protocol run seals beside its state root: the run directory's
+ * parent. runciter keeps every run there as a sibling, each with its hidden
+ * tests and its marked ledger, so the whole of it is out of a seat's reach
+ * and the check's (D18 (all-runs-out-of-reach) in
+ * `.plumbbob/builds/2026-11-28-runciter-0-5-1-say-what-volley-knows-on-the-wire/`). */
+function sealed_roots_of(input: Pick<RunciterRunInput, 'run_dir'>): string[] {
+  return [dirname(resolve(input.run_dir))];
 }
 
 /** The fail reason for a run that ended on an error, by the phase the error

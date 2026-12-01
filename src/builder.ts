@@ -276,6 +276,7 @@ export function with_builder_sandbox(config: ResolvedConfig): { builder_sandbox?
     builder_sandbox: {
       build_root: resolve(build_root(config.workspace, config.worktree)),
       state_root: config.state_dir,
+      ...(config.sealed_roots !== undefined ? { sealed_roots: config.sealed_roots } : {}),
       linked_modules: linked_modules(config.workspace, config.worktree),
     },
   };

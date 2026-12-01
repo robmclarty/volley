@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { detect_containment } from './containment.js';
 import { hidden_tests_on_host } from './hidden_host.js';
 import { command_env } from './engine.js';
-import { config_error } from './types.js';
+import { config_error, denied_roots } from './types.js';
 import type { ResolvedConfig } from './types.js';
 
 const LAUNCHER = 'landlock_launch.py';
@@ -117,9 +117,10 @@ export function refuse_without_landlock(probe: LandlockProbe): number {
 
 /** The Landlock launch a builder's shell takes, or null for the shell it has
  * always had: only a contained full run confines it, with the state root,
- * where the hidden tests and their copies sit, out of reach. */
+ * where the hidden tests and their copies sit, out of reach, and each sealed
+ * root beside it (`denied_roots`). */
 export function builder_confinement(
-  config: Pick<ResolvedConfig, 'mode' | 'verify' | 'state_dir'>,
+  config: Pick<ResolvedConfig, 'mode' | 'verify' | 'state_dir' | 'sealed_roots'>,
   env: Readonly<Record<string, string | undefined>>,
 ): { launcher: string; deny: string[] } | null {
   if (config.mode !== 'run' || config.verify !== 'always' || !detect_containment(env)) return null;
@@ -129,5 +130,5 @@ export function builder_confinement(
   if (config.state_dir === null) {
     throw config_error("--verify always inside the container needs a state root to keep out of the builder's shell");
   }
-  return { launcher: landlock_launcher(), deny: [config.state_dir] };
+  return { launcher: landlock_launcher(), deny: denied_roots(config) };
 }

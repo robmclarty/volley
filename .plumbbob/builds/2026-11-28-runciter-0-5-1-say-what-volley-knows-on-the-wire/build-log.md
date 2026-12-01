@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: runciter 0.5.1: say what volley knows on the wire
 
-**Current step:** 11 — feat(run): take a baseline revision as a full run's seed
+**Current step:** 14 — fix(protocol): keep every seat and the check out of all runs
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -33,7 +33,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 8. fix(seats): tell the seats the tester's files are the run's own
 - ☑ 9. feat(summary): list the tester's kept tests on the run's record
 - ☑ 10. docs(keyframes): say what a kept test is
-- ☐ 11. feat(run): take a baseline revision as a full run's seed
+- ☑ 11. feat(run): take a baseline revision as a full run's seed
 - ☐ 12. feat(protocol): judge a rebuild against workspace.base_commit
 - ☐ 13. feat(ledger): count and mark runs across many state roots
 - ☐ 14. fix(protocol): keep every seat and the check out of all runs
@@ -289,3 +289,5 @@ folder, so it rides the branch into the PR.)*
   **5.** The model row: the plan asked for Opus on this step.
 
   The session runs Fable and I did not raise that before writing, as the build skill asks. The whole step is 6 lines of `keyframes.md` and 6 of the README, so the wording above is everything there is to judge.
+
+- 2026-12-01 — step 11 checkpointed · 3da8344fd — feat(run): take a baseline revision as a full run's seed (15m)

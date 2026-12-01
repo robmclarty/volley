@@ -94,6 +94,22 @@ describe('the check confinement each host takes', () => {
     expect(check_confinement(full, { VOLLEY_CONTAINED: '1' }, 'darwin')?.('sh', ['-c', 'true'])).toEqual(landlock);
   });
 
+  it('denies each sealed root beside the state root, on either host, and none without one', () => {
+    const sealed = { ...full, sealed_roots: ['/data/runs'] };
+    expect(check_confinement(sealed, {}, 'darwin')?.('pnpm', ['test'])).toEqual(
+      seatbelt_argv(['/state/volley', '/data/runs'], 'pnpm', ['test']),
+    );
+    expect(check_confinement(sealed, {}, 'linux')?.('sh', ['-c', 'true'])).toEqual(
+      landlock_exec_argv(landlock_launcher(), ['/state/volley', '/data/runs'], 'sh', ['-c', 'true']),
+    );
+    // What the caller names beside (the hidden copies' root under acp) comes last.
+    expect(check_confinement(sealed, {}, 'darwin', ['/beside'])?.('sh', [])).toEqual(
+      seatbelt_argv(['/state/volley', '/data/runs', '/beside'], 'sh', []),
+    );
+    // Sealed roots alone confine nothing: only a full run's commands are held.
+    expect(check_confinement({ state_dir: '/s', sealed_roots: ['/data/runs'] }, {}, 'darwin')).toBeUndefined();
+  });
+
   it('refuses by name with exit 5 on a host with neither', () => {
     const err = thrown(() => check_confinement(full, {}, 'win32'));
     expect(exit_code_for_error(err)).toBe(5);
@@ -162,6 +178,49 @@ describe.runIf(on_mac)('sandbox-exec on this Mac', () => {
       expect(existsSync(p.hidden)).toBe(true);
     } finally {
       p.cleanup();
+    }
+  });
+
+  it("keeps a command out of a sibling run's hidden tests when the runs' directory is sealed", () => {
+    const parent = mkdtempSync(join(tmpdir(), 'volley-seatbelt-runs-'));
+    try {
+      const workspace = join(parent, 'ws');
+      const runs = join(parent, 'runs');
+      const state = join(runs, 'r2', 'volley');
+      const sibling = join(runs, 'r1', 'volley', 'tests', 'hidden', 'S1.test.sh');
+      mkdirSync(workspace);
+      mkdirSync(state, { recursive: true });
+      mkdirSync(join(sibling, '..'), { recursive: true });
+      writeFileSync(sibling, 'SIBLING-CANARY\n');
+      writeFileSync(join(runs, 'r1', 'volley', 'ledger.jsonl'), 'LEDGER-CANARY\n');
+      const script = [
+        `cat "${sibling}"`,
+        `cat "${join(runs, 'r1', 'volley', 'ledger.jsonl')}"`,
+        `ls "${runs}"`,
+        `cp "${sibling}" "${workspace}/copy"`,
+        `echo built > "${workspace}/built.txt" && echo WORKSPACE:ok`,
+        'echo DONE',
+      ].join('\n');
+      const run = (config: Parameters<typeof check_confinement>[0]): string => {
+        const launch = check_confinement(config, {}, 'darwin')?.('/bin/sh', ['-c', script]);
+        if (launch === undefined) throw new Error('no confinement');
+        const res = spawnSync(launch.file, launch.args, { cwd: workspace, encoding: 'utf8' });
+        return `${res.stdout}${res.stderr}`;
+      };
+      // The state root alone, as a run outside the protocol denies: the sibling reads.
+      expect(run({ verify: 'always', state_dir: state })).toContain('SIBLING-CANARY');
+      rmSync(join(workspace, 'copy'), { force: true });
+      const sealed = run({ verify: 'always', state_dir: state, sealed_roots: [runs] });
+      expect(sealed).not.toContain('SIBLING-CANARY');
+      expect(sealed).not.toContain('LEDGER-CANARY');
+      expect(sealed.match(/Operation not permitted/g)?.length ?? 0).toBeGreaterThanOrEqual(4);
+      expect(sealed).toContain('WORKSPACE:ok');
+      expect(sealed).toContain('DONE');
+      expect(existsSync(join(workspace, 'copy'))).toBe(false);
+      // The probe tries each denied root, not the first alone.
+      expect(probe_seatbelt({ deny: [state, runs], workspace })).toEqual({ ok: true });
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
     }
   });
 

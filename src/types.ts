@@ -517,6 +517,18 @@ export type ResolvedConfig = {
    * rotated aside by the next fresh run: a run an older volley started
    * resumes in it, and a hand-built config can still ask for it. */
   state_dir: string | null;
+  /** Directories beside the state root that a full run's seats and its
+   * check are kept out of, each an absolute path, by every guard that keeps
+   * them out of the state root (`denied_roots`). Under
+   * `--protocol runciter.run/1` it is the run directory's parent, where
+   * runciter keeps every run as a sibling: an earlier run's hidden tests
+   * and marked ledger sit there, and a rebuild's check runs code a builder
+   * wrote (D18 (all-runs-out-of-reach) in
+   * `.plumbbob/builds/2026-11-28-runciter-0-5-1-say-what-volley-knows-on-the-wire/`,
+   * keyframes C12 (hidden-holdout)). The workspace is never inside one.
+   * Absent on every run outside the protocol, whose deny lists are what
+   * they were. */
+  sealed_roots?: string[];
   workspace: string;
   verbose: boolean;
   quiet: boolean;
@@ -1113,4 +1125,12 @@ export function error_kind(err: unknown): string | null {
  * run's `satisfied` or `satisfied_unverified`. */
 export function converged_status(status: RunStatus): boolean {
   return status === 'success' || status === 'satisfied' || status === 'satisfied_unverified';
+}
+
+/** Every directory a full run's seats and its check are kept out of: the
+ * state root, where the run's hidden tests sit, then each sealed root
+ * (`ResolvedConfig.sealed_roots`). One list for every guard, so a root
+ * added here is denied by all of them. */
+export function denied_roots(config: Pick<ResolvedConfig, 'state_dir' | 'sealed_roots'>): string[] {
+  return [...(config.state_dir !== null ? [config.state_dir] : []), ...(config.sealed_roots ?? [])];
 }

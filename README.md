@@ -1921,6 +1921,17 @@ as it does on the command line.
 | `run_dir` and `run_id` | The run's state, at `<run_dir>/volley/<run_id>/`, outside the workspace runciter diffs and verifies. A `--state-dir` or `--run-id` in the argv wins. |
 | `budget.timeout_ms` | Nothing: runciter stops the run itself, with SIGTERM. |
 
+The run directory's parent is out of reach of every run. runciter keeps its
+runs as siblings under one directory, so an earlier run's hidden tests and
+ledger sit beside this one's. Under `--verify always`, whatever keeps the
+check, the harness's re-runs and a seat's shell out of the state root keeps
+them out of that whole directory too. So the workspace can't be inside it,
+and neither can the temporary directory, where volley makes each seat's
+throwaway copy: either is refused with exit 2, by name, before any seat is
+called. This assumes run directories are siblings with nothing else beside
+them that a build needs to read. A run without `--verify always` holds no
+check and no seat out of anything, here as elsewhere.
+
 ### What it writes
 
 On stdout, one `RunOutput`. `needs_person`, `seed_red` and the top-level

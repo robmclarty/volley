@@ -374,6 +374,9 @@ export type VerifierSandboxOptions = {
    * that is it or holds it is left off the read paths. Null or absent when
    * the run keeps its state in the workspace. */
   state_root?: string | null;
+  /** The roots beside the state root the shell may never read
+   * (`ResolvedConfig.sealed_roots`): the cache is held to them too. */
+  sealed_roots?: readonly string[];
   /** The home directory the corepack cache defaults under, `os.homedir()`
    * unless a test says. */
   home?: string;
@@ -421,7 +424,7 @@ export function verifier_claude_cli_config(
   const platform = options.platform ?? process.platform;
   const reads = [
     ...(options.linked_modules !== null ? [options.linked_modules] : []),
-    ...sandbox_read_paths(env, options.state_root ?? null, platform, options.home),
+    ...sandbox_read_paths(env, options.state_root ?? null, platform, options.home, options.sealed_roots),
   ];
   return {
     ...claude_cli_config(options.copy_root, env),
@@ -459,6 +462,10 @@ export type BuilderSandboxOptions = {
   /** The run's state root, which holds the hidden tests and the copies they
    * run in, and which neither the shell nor the file tools may read. */
   state_root: string;
+  /** The roots beside it that neither may read either
+   * (`ResolvedConfig.sealed_roots`): under the protocol, the directory that
+   * holds every run. */
+  sealed_roots?: readonly string[];
   /** The workspace's `node_modules` when the build root links to it (a
    * `--worktree` build), which the shell may then read, else null. */
   linked_modules: string | null;
@@ -516,13 +523,13 @@ export function builder_claude_cli_config(
   const env = options.env ?? process.env;
   const reads = [
     ...(options.linked_modules !== null ? [options.linked_modules] : []),
-    ...sandbox_read_paths(env, options.state_root, options.platform ?? process.platform, options.home),
+    ...sandbox_read_paths(env, options.state_root, options.platform ?? process.platform, options.home, options.sealed_roots),
   ];
   return {
     ...claude_cli_config(options.build_root, env),
     sandbox: {
       kind: 'claude_code',
-      deny_read_paths: both_spellings(options.state_root),
+      deny_read_paths: [options.state_root, ...(options.sealed_roots ?? [])].flatMap(both_spellings),
       ...(reads.length > 0 ? { additional_read_paths: reads } : {}),
     },
   };

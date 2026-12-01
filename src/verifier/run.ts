@@ -513,6 +513,7 @@ export async function run_verifier(
               env,
               // The corepack cache it may read is never the state root (D70 (verifier-runs-pnpm)).
               state_root: config.state_dir,
+              ...(config.sealed_roots !== undefined ? { sealed_roots: config.sealed_roots } : {}),
             })
           : null;
       try {

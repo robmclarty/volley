@@ -80,7 +80,7 @@ import { names_gate_command } from './verifier/gate_command.js';
 import { rerun_in_seed_form, standing_line, STANDING_TESTS_DIR } from './standing_tests.js';
 import type { StandingTests } from './standing_tests.js';
 import { archive_seed_gate, seed_gate_red_ok, seed_gate_refusal, seed_red_of, seed_unchanged_after } from './seed_gate.js';
-import { config_error, error_kind, phase_error, seed_red_error } from './types.js';
+import { config_error, denied_roots, error_kind, phase_error, seed_red_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
 import type { CheckedReport } from './verdict.js';
 import { merge_narrow, record_commands, reproduce_report, rerun_recorded, standing_items } from './verifier/index.js';
@@ -288,12 +288,16 @@ function check_env(deps: PhaseDeps): Record<string, string> {
  * its check as it always has (C2 (baseline-holds)), and so does one with no
  * state root of its own, which resolving the config refuses under the flag.
  *
+ * Under `--protocol runciter.run/1` the run directory's parent is out of
+ * reach too, where every earlier run's hidden tests sit
+ * (`ResolvedConfig.sealed_roots`).
+ *
  * `beside` names what else is out of reach: under `volley acp` the root of
  * the hidden tests' copies, for every command but a hidden test's own (D61
  * (hidden-copies-own-root)).
  */
 export function check_confinement(
-  config: Pick<ResolvedConfig, 'verify' | 'state_dir'>,
+  config: Pick<ResolvedConfig, 'verify' | 'state_dir' | 'sealed_roots'>,
   env: Readonly<Record<string, string | undefined>> = process.env,
   platform: NodeJS.Platform = process.platform,
   beside: readonly string[] = [],
@@ -303,7 +307,9 @@ export function check_confinement(
   // check away from (D57 (fallback-on-a-mac)), and Docker Desktop's share
   // would refuse the workspace under Landlock.
   if (hidden_tests_on_host(env)) return undefined;
-  const deny = [config.state_dir, ...beside];
+  // The state root, and under the protocol every run's beside it (D18
+  // (all-runs-out-of-reach)).
+  const deny = [...denied_roots(config), ...beside];
   if (detect_containment(env) || platform === 'linux') {
     const launcher = landlock_launcher();
     return (file, args) => landlock_exec_argv(launcher, deny, file, args);

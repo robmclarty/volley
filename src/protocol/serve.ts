@@ -215,6 +215,10 @@ async function serve(argv: ProtocolArgv, io: ProtocolIo, deps: ProtocolDeps): Pr
     const mapped = input_to_config(read.input, flags);
     config = resolve_config(mapped.config, {
       run_id: mapped.run_id,
+      // The run directory's parent holds every run, so no seat and no check
+      // may reach it, and a workspace inside it is refused here (D18
+      // (all-runs-out-of-reach)).
+      sealed_roots: mapped.sealed_roots,
       ...(deps.env !== undefined ? { env: deps.env } : {}),
     });
   } catch (err) {

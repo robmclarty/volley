@@ -90,10 +90,11 @@ const PROBE_STATE_READ = 4;
 export function probe_seatbelt(reach: { deny: readonly string[]; workspace: string }): SeatbeltProbe {
   const [state] = reach.deny;
   if (state === undefined) return { ok: false, reason: 'no path to deny was named' };
+  // The state root first, then each root denied beside it: none may list.
   const script =
-    `ls -A "$1" > /dev/null || exit ${String(PROBE_NO_WORKSPACE)}; ` +
-    `ls -A "$2" > /dev/null 2>&1 && exit ${String(PROBE_STATE_READ)}; exit 0`;
-  const launch = seatbelt_argv(reach.deny, '/bin/sh', ['-c', script, 'sh', reach.workspace, state]);
+    `ls -A "$1" > /dev/null || exit ${String(PROBE_NO_WORKSPACE)}; shift; ` +
+    `for denied in "$@"; do ls -A "$denied" > /dev/null 2>&1 && exit ${String(PROBE_STATE_READ)}; done; exit 0`;
+  const launch = seatbelt_argv(reach.deny, '/bin/sh', ['-c', script, 'sh', reach.workspace, ...reach.deny]);
   const tried = spawnSync(launch.file, launch.args, { env: command_env(process.env), encoding: 'utf8' });
   if (tried.error !== undefined) {
     return { ok: false, reason: `${SANDBOX_EXEC} could not be started: ${tried.error.message}` };
@@ -103,7 +104,8 @@ export function probe_seatbelt(reach: { deny: readonly string[]; workspace: stri
     return { ok: false, reason: `a check under the profile can't read the workspace ${reach.workspace}` };
   }
   if (tried.status === PROBE_STATE_READ) {
-    return { ok: false, reason: `a check under the profile could still list the state root ${state}` };
+    const which = reach.deny.length === 1 ? `the state root ${state}` : `one of ${reach.deny.join(', ')}`;
+    return { ok: false, reason: `a check under the profile could still list ${which}` };
   }
   const said = `${tried.stderr}${tried.stdout}`.trim();
   return {

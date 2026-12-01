@@ -121,17 +121,21 @@ function covers(path: string, root: string): boolean {
  * `pnpm` shim runs (D70 (verifier-runs-pnpm)), unless it is or holds the
  * run's state root, which no seat may read (keyframes C12 (hidden-holdout)).
  * A read path inside a denied one opens it again, so the two are compared by
- * every spelling, through a link and as given. Read only: neither seat writes
+ * every spelling, through a link and as given. A sealed root
+ * (`ResolvedConfig.sealed_roots`) is denied as the state root is, and the
+ * cache is left off the same way when it is one or holds one. Read only: neither seat writes
  * outside its working directory. No other seat's list changes. */
 export function sandbox_read_paths(
   env: Readonly<Record<string, string | undefined>>,
   state_root: string | null,
   platform: NodeJS.Platform = process.platform,
   home: string = homedir(),
+  sealed_roots: readonly string[] = [],
 ): string[] {
   const cache = corepack_cache(env, platform, home);
-  if (state_root === null) return [cache];
-  const roots = spellings(state_root);
+  const denied = [...(state_root !== null ? [state_root] : []), ...sealed_roots];
+  if (denied.length === 0) return [cache];
+  const roots = denied.flatMap(spellings);
   const holds = spellings(cache).some((spelled) => roots.some((root) => covers(spelled, root)));
   return holds ? [] : [cache];
 }

@@ -52,7 +52,9 @@ let run_dir = '';
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'volley-protocol-cli-'));
   workspace = join(root, 'work');
-  run_dir = join(root, 'run');
+  // Runs get a directory of their own, as runciter keeps them: its parent is
+  // sealed, and the workspace can't be inside it (D18 (all-runs-out-of-reach)).
+  run_dir = join(root, 'runs', 'run');
   mkdirSync(workspace);
   mkdirSync(join(run_dir, 'artifacts'), { recursive: true });
   writeFileSync(join(run_dir, 'context.md'), '## Task\n\nTitle: Write done.txt\n');
@@ -308,10 +310,11 @@ function commit_seed(): void {
  * every feature, a quiet review and a verifier that finds each holding.
  * Given a `conflict_note`, the builder also writes it as the file that flags
  * a test as conflicting with the goal, and the run stops for a person; given
- * `files`, it writes each of them too. */
+ * `files`, it writes each of them too; given `before_first_command`, the
+ * verifier's command for the first item opens on it. */
 function full_run_engine(
   log: string,
-  build: { conflict_note?: string; files?: Record<string, string> } = {},
+  build: { conflict_note?: string; files?: Record<string, string>; before_first_command?: string } = {},
 ): MockEngine {
   return mock_engine((call) => {
     const seat = seat_of(call);
@@ -350,7 +353,7 @@ function full_run_engine(
           results: FEATURES.map((name, n) => ({
             item: `S${String(n + 1)}`,
             status: 'pass',
-            command: `test -f ${feature_path(name)}`,
+            command: `${n === 0 ? (build.before_first_command ?? '') : ''}test -f ${feature_path(name)}`,
             saw: 'the file is there',
           })),
           findings: [],
@@ -533,6 +536,53 @@ describe('volley run --protocol runciter.run/1 --verify always, on the mock engi
     expect(readFileSync(join(artifacts, 'seed-gate', 'check.exit'), 'utf8').trim()).toBe('1');
   });
 
+  it("keeps the gate check and the harness's re-runs out of a sibling run's hidden tests and ledger", async () => {
+    commit_seed();
+    // An earlier run of the same task, a sibling under the runs' directory,
+    // with the hidden test it wrote and the ledger it was marked in.
+    const earlier = join(run_dir, '..', 'earlier', 'volley');
+    const hidden = join(earlier, 'tests', 'hidden', 'S1.test.sh');
+    mkdirSync(join(hidden, '..'), { recursive: true });
+    writeFileSync(hidden, 'SIBLING-HIDDEN-CANARY\n');
+    writeFileSync(join(earlier, 'ledger.jsonl'), 'SIBLING-LEDGER-CANARY\n');
+    // Beside the runs' directory, never in it, so the check can write here.
+    const log_dir = realpathSync(mkdtempSync(join(tmpdir(), 'volley-protocol-log-')));
+    const log = join(log_dir, 'order.log');
+    const seen = join(log_dir, 'seen.log');
+    writeFileSync(log, '');
+    writeFileSync(join(log_dir, 'beside.txt'), 'BESIDE-OK\n');
+    try {
+      // The check reads what a builder's test could: both of the sibling's
+      // files, and one outside the sealed root to show the read itself works.
+      const reads = `cat "${hidden}" "${join(earlier, 'ledger.jsonl')}" "${join(log_dir, 'beside.txt')}" >> "${seen}" 2>&1`;
+      const input = run_input(`${reads}; for f in test/*.test.sh; do sh "$f" || exit 1; done`);
+      const task = { ...(input['task'] as Record<string, unknown>), criteria: FULL_CRITERIA };
+      // The verifier records a command that reads the sibling too, which the
+      // harness re-runs in a clean copy, held as the check is.
+      const engine = full_run_engine(log, { before_first_command: `cat "${hidden}" >> "${seen}" 2>&1; ` });
+      const served = await serve(JSON.stringify({ ...input, task }), engine, {
+        flags: {
+          verify: 'always',
+          seed_gate: 'red-ok',
+          critic_provider: 'lmstudio',
+          critic_model: 'qwen',
+          allow_unsandboxed_builder: true,
+        },
+      });
+      expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+      expect(one_output(served.stdout).status).toBe('passed');
+      const read = readFileSync(seen, 'utf8');
+      // The check ran, on the seed and on the build, and read beside the runs.
+      expect(read.match(/BESIDE-OK/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+      expect(read).not.toContain('SIBLING-HIDDEN-CANARY');
+      expect(read).not.toContain('SIBLING-LEDGER-CANARY');
+      // Nothing of the sibling reached the output or the progress lines either.
+      expect(`${served.stdout}${served.stderr}`).not.toContain('CANARY');
+    } finally {
+      rmSync(log_dir, { recursive: true, force: true });
+    }
+  });
+
   it('still exits 2 with no RunOutput for a bad flag under --verify always', async () => {
     commit_seed();
     const engine = mock_engine(() => approve_reply());
@@ -555,6 +605,24 @@ describe('volley run --protocol runciter.run/1 --verify always, on the mock engi
     expect(served.stdout).toBe('');
     expect(engine.calls).toHaveLength(0);
     expect(String(last_failure(served.stderr)['error'])).toContain('refused: S13');
+  });
+});
+
+describe("volley run --protocol runciter.run/1 and the runs' directory", () => {
+  it('refuses a workspace inside the run directory\'s parent with exit 2, naming it, before any seat is called', async () => {
+    const inside = join(run_dir, '..', 'work');
+    mkdirSync(inside);
+    const input = { ...run_input(), workspace: { ...(run_input()['workspace'] as object), path: inside } };
+    for (const flags of [{}, { verify: 'always', critic_provider: 'lmstudio', critic_model: 'qwen', allow_unsandboxed_builder: true }]) {
+      const engine = mock_engine(() => approve_reply());
+      const served = await serve(JSON.stringify(input), engine, { flags });
+      expect(served.code).toBe(PROTOCOL_EXIT_CONTRACT_VIOLATION);
+      expect(served.stdout).toBe('');
+      expect(engine.calls).toHaveLength(0);
+      const error = String(last_failure(served.stderr)['error']);
+      expect(error).toContain(`the workspace ${inside} is inside`);
+      expect(error).toContain(join(run_dir, '..'));
+    }
   });
 });
 

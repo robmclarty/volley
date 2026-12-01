@@ -257,7 +257,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
     - seam: `keyframes.md`, `README.md`
     - proof: `npx @robmclarty/keyframes check` passes; `keyframes.md` holds one Decision, in the wording approved at this step's pause, that says whether a kept test is part of the work and where it is written
     - model: opus (wording a constraint file keeps)
-11. [ ] feat(run): take a baseline revision as a full run's seed
+11. [x] feat(run): take a baseline revision as a full run's seed
     - seam: `src/orchestrator.ts`, `src/phases.ts`, `src/types.ts`, `test/integration/rebuild_baseline.test.ts`
     - like: `test/integration/verify.test.ts`
     - proof: `pnpm vitest run test/integration/rebuild_baseline.test.ts test/integration/full_run.test.ts test/integration/pass_on_seed.test.ts` passes; with a baseline given, in a worktree that already holds a committed first attempt, the contract seat and the tester's seed check read a checkout of the baseline with the build root's install linked in, the items the attempt meets come back passed, not `cannot_verify`, and the change set holds the first attempt; with none given, or one the worktree doesn't differ from, every seed is what it was

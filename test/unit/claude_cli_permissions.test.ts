@@ -244,6 +244,18 @@ describe("a sandboxed claude_cli builder's read paths (D42 (host-builder-sandbox
     }
   });
 
+  it('denies each sealed root beside the state root, and leaves the cache off when one holds it', () => {
+    expect(sandbox_of({ sealed_roots: ['/data/runs'] })).toEqual({
+      kind: 'claude_code',
+      deny_read_paths: ['/Users/u/.local/state/volley', '/data/runs'],
+      additional_read_paths: ['/Users/u/.cache/node/corepack'],
+    });
+    expect(sandbox_of({ env: { COREPACK_HOME: '/data' }, sealed_roots: ['/data/runs'] })).toEqual({
+      kind: 'claude_code',
+      deny_read_paths: ['/Users/u/.local/state/volley', '/data/runs'],
+    });
+  });
+
   it("opens no write path, no network and nothing of pnpm's own config, which holds auth.ini", () => {
     const sandbox = sandbox_of() as Record<string, unknown>;
     expect(Object.keys(sandbox).toSorted()).toEqual(['additional_read_paths', 'deny_read_paths', 'kind']);
