@@ -313,13 +313,17 @@ export function criteria_items(criteria: string): ContractItem[] {
  * `--verify always` each line of the criteria is also one of the caller's
  * items, which the contract keeps as they are; without it the config is
  * what it always was. With them comes what the run seals
- * (`sealed_roots_of`), for `resolve_config` to hold every guard to. `budget.timeout_ms` is ignored: runciter
+ * (`sealed_roots_of`), for `resolve_config` to hold every guard to, and
+ * `workspace.base_commit` as the run's `baseline` when runciter set one: the
+ * commit the task's worktree began from, which a full run in a worktree past
+ * it takes every seed from (D9 (base-is-the-seed)). The spec calls it
+ * `task.base_commit`; the field is on `workspace`. `budget.timeout_ms` is ignored: runciter
  * stops the run itself, with SIGTERM.
  */
 export function input_to_config(
   input: RunciterRunInput,
   flags: ProtocolFlags = {},
-): { config: VolleyConfig; run_id: string; sealed_roots: string[] } {
+): { config: VolleyConfig; run_id: string; sealed_roots: string[]; baseline?: string } {
   const { run_id: flag_run_id, ...argv } = flags;
   const max_cost_usd = input.budget.max_cost_usd ?? argv.max_cost_usd;
   const config: VolleyConfig = {
@@ -335,7 +339,13 @@ export function input_to_config(
     const caller_items = criteria_items(input.task.criteria);
     if (caller_items.length > 0) config.caller_items = caller_items;
   }
-  return { config, run_id: flag_run_id ?? input.run_id, sealed_roots: sealed_roots_of(input) };
+  const baseline = input.workspace.base_commit;
+  return {
+    config,
+    run_id: flag_run_id ?? input.run_id,
+    sealed_roots: sealed_roots_of(input),
+    ...(baseline !== null ? { baseline } : {}),
+  };
 }
 
 /** What a protocol run seals beside its state root: the run directory's

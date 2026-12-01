@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: runciter 0.5.1: say what volley knows on the wire
 
-**Current step:** 16 — fix(verifier): keep pnpm from reinstalling in a copy of a real install
+**Current step:** 12 — feat(protocol): judge a rebuild against workspace.base_commit
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -38,7 +38,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☐ 13. feat(ledger): count and mark runs across many state roots
 - ☑ 14. fix(protocol): keep every seat and the check out of all runs
 - ☑ 15. fix(copy): give a worktree's copy git state of its own
-- ☐ 16. fix(verifier): keep pnpm from reinstalling in a copy of a real install
+- ☑ 16. fix(verifier): keep pnpm from reinstalling in a copy of a real install
 
 ## Park list
 
@@ -294,3 +294,4 @@ folder, so it rides the branch into the PR.)*
 - 2026-12-01 — step 11 checkpointed · 3da8344fd — feat(run): take a baseline revision as a full run's seed (15m)
 - 2026-12-01 — step 14 checkpointed · 4cb51dce0 — fix(protocol): keep every seat and the check out of all runs (1 drift, 9m)
 - 2026-12-01 — step 15 checkpointed · 496e59bd8 — fix(copy): give a worktree's copy git state of its own (4m)
+- 2026-12-01 — step 16 checkpointed · 37a5c7d40 — fix(verifier): keep pnpm from reinstalling in a copy of a real install (6m)

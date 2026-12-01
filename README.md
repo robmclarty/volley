@@ -1916,6 +1916,7 @@ as it does on the command line.
 | `agent.prompt`, then the text of `context.md` | The prompt. `context.md` carries the task and, on a retry, the feedback on the last attempt, so a retried task knows why it failed. |
 | `task.criteria` | The criteria. Under `--verify always` in the argv, each non-blank line is also one of the caller's items (`S1`, `S2` and on, its text as runciter gave it but for a list marker; a line that opens with `C:` is a constraint, `C1` and on, its text the rest of the line), which the contract keeps first and as they are, the contract seat drafting only what they lack. More lines than a contract holds (12) is a bad input, exit 2, before any seat is called. |
 | `workspace.path` | The workspace. |
+| `workspace.base_commit` | Under `--verify always`, the commit the task's worktree began from. When the worktree is past it, the run is a rebuild and takes its seed from that commit (see [A rebuild](#a-rebuild)). A value that names no commit in the workspace exits 2, by name. `null`, and any run without `--verify always`, reads nothing from it. |
 | `stage.verify` | The check, read as runciter's own verify reads it, so volley converges on the gate runciter checks afterwards: `none` and a command as they are, and `auto` as `pnpm check` when `package.json` has a `check` script, else no check. A `--check` in the argv wins. |
 | `budget.max_cost_usd` | The cost cap, over any `--max-cost-usd` in the argv, which stands when runciter gives no budget. |
 | `run_dir` and `run_id` | The run's state, at `<run_dir>/volley/<run_id>/`, outside the workspace runciter diffs and verifies. A `--state-dir` or `--run-id` in the argv wins. |
@@ -1931,6 +1932,37 @@ throwaway copy: either is refused with exit 2, by name, before any seat is
 called. This assumes run directories are siblings with nothing else beside
 them that a build needs to read. A run without `--verify always` holds no
 check and no seat out of anything, here as elsewhere.
+
+### A rebuild
+
+After a send-back runciter runs volley again in the same worktree, which
+still holds the first attempt. volley used to take that worktree as its seed,
+so every item the first attempt already met passed on the seed too and came
+back `cannot_verify`. With `workspace.base_commit` set and the worktree past
+it (its `HEAD` is another commit, or a tracked file is changed), a full run
+takes every seed from that commit instead:
+
+- The contract seat reads a checkout of it, and the tester writes its tests
+  in a copy of that checkout and has each one run on it. The checkout holds
+  the commit's tracked files, with the worktree's `node_modules` linked in.
+  Anything else untracked, such as a `.env`, is not there.
+- A verifier's `pass` counts when its command fails on that commit, and the
+  standing tests are the ones that commit held.
+- The change set is measured from that commit, so it is the whole task's,
+  first attempt included: the first attempt's gate edits and changed
+  manifests are reported again, and the tests the first run kept are plain
+  build files this time, which the builder may edit.
+- A red seed gate does not end the run as `seed_red`. The check still runs
+  in the worktree, where the install is, and what is red may be the attempt
+  this run is there to fix, so the run goes on as it does under
+  `--seed-gate red-ok`, and says so on stderr.
+- A test the tester writes at a path the worktree already holds with other
+  content is stood down as untested, with a warning that names the file, and
+  the run goes on. The verifier still judges its item.
+
+A worktree that is at `base_commit` with no tracked file changed is a first
+run, and is exactly the run it was before. runciter sets `base_commit` on
+every worktree run, so this is what keeps a first run unchanged.
 
 ### What it writes
 
@@ -2039,8 +2071,9 @@ Each exits 2 before stdin is read:
 [`test/fixtures/runciter_run_input.json`](test/fixtures/runciter_run_input.json)
 is a complete `RunInput`, every field §5.4 names, and the conformance input
 runciter's planned `runciter-run conform <command>` will drive volley with. Its
-paths are placeholders: a driver points `workspace.path`, `run_dir` and
-`context` at real ones, as volley's own tests do, which parse it
+paths and its `base_commit` are placeholders: a driver points
+`workspace.path`, `run_dir` and `context` at real ones, and sets
+`workspace.base_commit` to a real commit or to `null`, as volley's own tests do, which parse it
 (`test/unit/protocol.test.ts`) and run it through the CLI
 (`test/integration/protocol_cli.test.ts`). volley's schemas in `src/protocol/`
 are its own copy of runciter's, with no dependency on runciter, so that test

@@ -194,6 +194,16 @@ describe('input_to_config', () => {
     expect(moved.config).not.toHaveProperty('sealed_roots');
   });
 
+  it('hands workspace.base_commit on as the baseline when runciter set one, and none when it is null', () => {
+    const input = local_input();
+    const set = { ...input, workspace: { ...input.workspace, base_commit: 'abc1234' } };
+    expect(input_to_config(set).baseline).toBe('abc1234');
+    const unset = { ...input, workspace: { ...input.workspace, base_commit: null } };
+    expect(input_to_config(unset)).not.toHaveProperty('baseline');
+    // It is the run's seed, never a setting: the config carries nothing of it.
+    expect(JSON.stringify(input_to_config(set).config)).not.toContain('abc1234');
+  });
+
   it("lets the argv's --check, --state-dir and --run-id win, and passes its other settings through", () => {
     with_check_script();
     const { config, run_id } = input_to_config(local_input(), {

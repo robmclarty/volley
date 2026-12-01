@@ -24,6 +24,7 @@
 import { readFileSync } from 'node:fs';
 import { text } from 'node:stream/consumers';
 import type { StdioFailure } from 'fascicle/stdio';
+import { resolve_baseline } from '../changes.js';
 import { resolve_config } from '../config.js';
 import {
   EXIT_CONFIG_ERROR,
@@ -36,7 +37,7 @@ import { run_volley } from '../orchestrator.js';
 import type { OrchestratorDeps } from '../orchestrator.js';
 import { build_run_summary } from '../summary.js';
 import type { RunSummary } from '../summary.js';
-import { seed_red_of_error } from '../types.js';
+import { config_error, seed_red_of_error } from '../types.js';
 import type { ResolvedConfig, SeedGateKept } from '../types.js';
 import { run_state_dir, state_path } from '../workspace.js';
 import { keep_artifacts, keep_seed_gate } from './artifacts.js';
@@ -196,6 +197,24 @@ async function run(
   }
 }
 
+/** The baseline a run is given: the input's `workspace.base_commit`, on a
+ * full run alone, since no other run reads one. runciter sets it on every
+ * worktree run, and a run whose worktree isn't past it is as it always was
+ * (D19 (base-only-when-differs)). One that names no commit in the workspace
+ * is a bad input, refused here by its own name before any state is written. */
+function baseline_of(config: ResolvedConfig, base_commit: string | undefined): string | undefined {
+  if (base_commit === undefined || config.verify !== 'always') return undefined;
+  try {
+    resolve_baseline(config.workspace, base_commit);
+  } catch {
+    throw config_error(
+      `the RunInput's workspace.base_commit names no commit in the workspace ${config.workspace}: ${base_commit}. ` +
+        "Send the commit the task's worktree began from, or null",
+    );
+  }
+  return base_commit;
+}
+
 /** One run under runciter's protocol, to its exit code. */
 async function serve(argv: ProtocolArgv, io: ProtocolIo, deps: ProtocolDeps): Promise<number | Failed> {
   let flags: ProtocolFlags;
@@ -211,6 +230,7 @@ async function serve(argv: ProtocolArgv, io: ProtocolIo, deps: ProtocolDeps): Pr
   if ('failure' in read) return read;
 
   let config: ResolvedConfig;
+  let baseline: string | undefined;
   try {
     const mapped = input_to_config(read.input, flags);
     config = resolve_config(mapped.config, {
@@ -221,13 +241,14 @@ async function serve(argv: ProtocolArgv, io: ProtocolIo, deps: ProtocolDeps): Pr
       sealed_roots: mapped.sealed_roots,
       ...(deps.env !== undefined ? { env: deps.env } : {}),
     });
+    baseline = baseline_of(config, mapped.baseline);
   } catch (err) {
     return failed_on(err, 'validate_input');
   }
   const renderer = deps.renderer_for(config);
   deps.before_run?.(config, renderer);
 
-  const ran = await run(config, renderer, deps);
+  const ran = await run(config, renderer, { ...deps, ...(baseline !== undefined ? { baseline } : {}) });
   if ('failure' in ran) return ran;
   const warn = (message: string): void => {
     renderer.warn(message);

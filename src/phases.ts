@@ -79,7 +79,14 @@ import { seatbelt_argv, unconfined_check_reason } from './seatbelt.js';
 import { names_gate_command } from './verifier/gate_command.js';
 import { rerun_in_seed_form, standing_line, STANDING_TESTS_DIR } from './standing_tests.js';
 import type { StandingTests } from './standing_tests.js';
-import { archive_seed_gate, seed_gate_red_ok, seed_gate_refusal, seed_red_of, seed_unchanged_after } from './seed_gate.js';
+import {
+  archive_seed_gate,
+  seed_gate_red_ok,
+  seed_gate_refusal,
+  seed_red_of,
+  seed_red_subjects,
+  seed_unchanged_after,
+} from './seed_gate.js';
 import { config_error, denied_roots, error_kind, phase_error, seed_red_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
 import type { CheckedReport } from './verdict.js';
@@ -1690,7 +1697,11 @@ export async function check_phase(
  * its environment, its confinement and, under acp, its ask on the check's
  * card. A green gate goes on. A red one stops the run by name as a config
  * error, with its output kept under the run's `seed_gate/`, unless
- * `--seed-gate red-ok` says the goal is to make it green. A run with no gate
+ * `--seed-gate red-ok` says the goal is to make it green, or the run is a
+ * rebuild, whose build root is past the baseline it was given and may hold
+ * the red attempt it is there to fix (D15 (rebuild-gate-goes-on) in
+ * `.plumbbob/builds/2026-11-28-runciter-0-5-1-say-what-volley-knows-on-the-wire/`):
+ * the check still runs in the build root, where the install is. A run with no gate
  * has nothing to check, a resumed run checked when it began, and a check the
  * person rejects leaves the seed's gate unknown, so the run goes on and says
  * so. A red seed the run goes on from is kept on the state, which checks
@@ -1729,6 +1740,17 @@ export async function seed_gate_phase(
     return s;
   }
   const kept = archive_seed_gate(config, result);
+  // On a rebuild the build root holds an earlier attempt, which may be what
+  // is red and what this run is here to fix, so the run goes on as it does
+  // under `--seed-gate red-ok`, and says so (D15 (rebuild-gate-goes-on)).
+  if (deps.rebuild !== undefined && config.seed_gate !== 'red-ok') {
+    renderer.warn(
+      `seed gate: red before this run's build (${seed_red_subjects(seed_red_of(result)).join(', ')}); the build root ` +
+        'is past the baseline the run was given, so the run goes on as under --seed-gate red-ok: an earlier ' +
+        `attempt may be what is red. Its output is in ${kept.dir}`,
+    );
+    return { ...s, seed_red: seed_red_of(result) };
+  }
   if (config.seed_gate !== 'red-ok') throw seed_red_error(seed_gate_refusal(result, kept.dir), kept);
   renderer.warn(seed_gate_red_ok(result, kept.dir));
   // Kept for the rounds to compare against: a half whose first two end red

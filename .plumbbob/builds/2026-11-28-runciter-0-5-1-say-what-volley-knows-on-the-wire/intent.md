@@ -280,7 +280,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
     - like: `test/unit/build_copy.test.ts`
     - proof: `pnpm vitest run test/unit/build_copy.test.ts test/integration/verifier_seat.test.ts` passes; in a copy of a build root that is a linked git worktree with an uncommitted change, `git status` and `git diff` exit 0 and show that change, the copy's git state lies inside the copy, a commit made in the copy leaves the worktree's branch and index as they were, and a copy of a plain repository is what it was
     - model: fable (git state that must not reach back into the caller's worktree)
-16. [ ] fix(verifier): keep pnpm from reinstalling in a copy of a real install
+16. [x] fix(verifier): keep pnpm from reinstalling in a copy of a real install
     - seam: `src/worktree.ts`, `src/phases.ts`, `src/verifier/run.ts`, `src/verifier/reproduce.ts`, `test/unit/worktree.test.ts`, `test/integration/verifier_seat.test.ts`
     - proof: `pnpm vitest run test/unit/worktree.test.ts test/integration/verifier_seat.test.ts` passes; a test first shows the cause, a copy of a workspace with a real pnpm install whose commands run without the setting, and then that the verifier's commands, the harness's re-runs and the seed checkout each carry pnpm's verify-deps setting off when the copy holds a pnpm install without `--worktree`; a workspace with no pnpm install gets no such variable
     - model: opus (one condition read in several places, with the cause reproduced first)

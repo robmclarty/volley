@@ -71,7 +71,9 @@ function run_input(verify = 'test -f done.txt'): Record<string, unknown> {
   return {
     ...input,
     stage: { ...input['stage'], verify },
-    workspace: { ...input['workspace'], path: workspace },
+    // The fixture's base_commit is a placeholder, like its paths: null here,
+    // as runciter sends for a workspace that is no worktree.
+    workspace: { ...input['workspace'], path: workspace, base_commit: null },
     run_dir,
     context: { markdown_path: join(run_dir, 'context.md'), pack_path: join(run_dir, 'context-pack.json') },
   };
@@ -605,6 +607,131 @@ describe('volley run --protocol runciter.run/1 --verify always, on the mock engi
     expect(served.stdout).toBe('');
     expect(engine.calls).toHaveLength(0);
     expect(String(last_failure(served.stderr)['error'])).toContain('refused: S13');
+  });
+});
+
+describe('volley run --protocol runciter.run/1 --verify always, on a rebuild', () => {
+  const FULL_FLAGS = { verify: 'always', critic_provider: 'lmstudio', critic_model: 'qwen', allow_unsandboxed_builder: true };
+
+  function git(args: string[]): string {
+    const r = spawnSync('git', args, { cwd: workspace, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
+    return r.stdout.trim();
+  }
+
+  /** The worktree after a send-back: the seed commit, then a first attempt
+   * that wrote every feature, committed on top. Returns the seed's commit,
+   * which is what runciter sends as `workspace.base_commit`. */
+  function first_attempt(): string {
+    commit_seed();
+    const base = git(['rev-parse', 'HEAD']);
+    mkdirSync(join(workspace, 'src'), { recursive: true });
+    for (const name of FEATURES) writeFileSync(join(workspace, feature_path(name)), `${name}\n`);
+    git(['add', '-A']);
+    git(['commit', '-q', '-m', 'first attempt']);
+    return base;
+  }
+
+  /** A full run of the three features over that worktree, its check the
+   * tests the tester wrote, with `base_commit` as given. */
+  async function serve_rebuild(base_commit: string | null, flags: Record<string, unknown> = {}): Promise<Served> {
+    const log_dir = realpathSync(mkdtempSync(join(tmpdir(), 'volley-protocol-log-')));
+    const log = join(log_dir, 'order.log');
+    writeFileSync(log, '');
+    try {
+      const input = run_input('for f in test/*.test.sh; do sh "$f" || exit 1; done');
+      const task = { ...(input['task'] as Record<string, unknown>), criteria: FULL_CRITERIA };
+      const at = { ...(input['workspace'] as Record<string, unknown>), base_commit };
+      return await serve(JSON.stringify({ ...input, task, workspace: at }), full_run_engine(log), {
+        flags: { ...FULL_FLAGS, ...flags },
+      });
+    } finally {
+      rmSync(log_dir, { recursive: true, force: true });
+    }
+  }
+
+  const statuses = (served: Served): Array<[string, string]> =>
+    ((one_output(served.stdout).data as RunSummary).verify?.items ?? []).map((item) => [item.id, item.status]);
+
+  it('reports the items a committed first attempt meets as passed when base_commit is behind the worktree', async () => {
+    const base = first_attempt();
+    // No --seed-gate red-ok: the check is red before this run's tests exist,
+    // and a rebuild goes on from a red gate all the same (D15 (rebuild-gate-goes-on)).
+    const served = await serve_rebuild(base);
+    expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    const output = one_output(served.stdout);
+    expect(output.status).toBe('passed');
+    expect(output.summary.split('\n')[0]).toBe('volley: satisfied after 1 round, 3 of 3 items pass.');
+    expect(statuses(served)).toEqual([
+      ['S1', 'pass'],
+      ['S2', 'pass'],
+      ['S3', 'pass'],
+    ]);
+    expect(served.stderr).toContain(`baseline: ${base}`);
+    expect(served.stderr).toContain('the run goes on as under --seed-gate red-ok');
+    // The change set is the task's, first attempt included (D21 (change-set-is-the-tasks)).
+    const state = join(run_dir, 'volley', '01JCZ7Q3V8M2K4T6R9X0B5N1HD');
+    const round = JSON.parse(readFileSync(join(state, 'iterations', '001', 'summary.json'), 'utf8')) as {
+      changes: { baseline: string; files: Array<{ path: string }> };
+    };
+    expect(round.changes.baseline).toBe(base);
+    expect(round.changes.files.map((file) => file.path)).toEqual(expect.arrayContaining(FEATURES.map(feature_path)));
+  });
+
+  it('changes nothing with a null base_commit: the worktree is the seed, and no item it already meets reads as passed', async () => {
+    first_attempt();
+    const served = await serve_rebuild(null, { seed_gate: 'red-ok' });
+    expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    // Every test passes on a seed that already holds the attempt, so each is
+    // rejected as testing nothing new, the check has no test to run, and the
+    // run ends without one item verified.
+    expect(served.stderr.match(/was rejected: it passes on the seed/g)).toHaveLength(FEATURES.length);
+    expect(one_output(served.stdout).status).toBe('failed');
+    expect(statuses(served).filter(([, status]) => status === 'pass')).toEqual([]);
+    expect(served.stderr).not.toContain('baseline:');
+    // And with no flag its red gate still ends the run as a red seed.
+    const stopped = await serve_rebuild(null);
+    expect(one_output(stopped.stdout).fail_reason).toBe('seed_red');
+  });
+
+  it('is the run it always was when the worktree is at base_commit, as on a first run', async () => {
+    commit_seed();
+    const served = await serve_rebuild(git(['rev-parse', 'HEAD']), { seed_gate: 'red-ok' });
+    expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    expect(one_output(served.stdout).status).toBe('passed');
+    expect(statuses(served)).toEqual([
+      ['S1', 'pass'],
+      ['S2', 'pass'],
+      ['S3', 'pass'],
+    ]);
+    expect(served.stderr).not.toContain('baseline:');
+    expect(served.stderr).not.toContain('goes on as under');
+  });
+
+  it('exits 2 for a base_commit that is no commit, naming it, before any seat is called or state written', async () => {
+    commit_seed();
+    const log = join(root, 'unused.log');
+    const input = run_input();
+    const at = { ...(input['workspace'] as Record<string, unknown>), base_commit: 'not-a-commit-0000' };
+    const engine = full_run_engine(log);
+    const served = await serve(JSON.stringify({ ...input, workspace: at }), engine, { flags: FULL_FLAGS });
+    expect(served.code).toBe(PROTOCOL_EXIT_CONTRACT_VIOLATION);
+    expect(served.stdout).toBe('');
+    expect(engine.calls).toHaveLength(0);
+    const error = String(last_failure(served.stderr)['error']);
+    expect(error).toContain('workspace.base_commit names no commit');
+    expect(error).toContain('not-a-commit-0000');
+    expect(existsSync(join(run_dir, 'volley'))).toBe(false);
+  });
+
+  it('reads no base_commit on a run without --verify always, which has no seed to move', async () => {
+    const input = run_input();
+    const at = { ...(input['workspace'] as Record<string, unknown>), base_commit: 'not-a-commit-0000' };
+    const served = await serve(JSON.stringify({ ...input, workspace: at }), (role) =>
+      role === 'builder' ? builds_done() : approve_reply('All criteria met.'),
+    );
+    expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    expect(one_output(served.stdout).status).toBe('passed');
   });
 });
 
