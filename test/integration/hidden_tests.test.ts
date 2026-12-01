@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { run_mark } from '../../src/strays.js';
 import { run } from 'fascicle';
 import { with_builder_sandbox } from '../../src/builder.js';
 import { resolve_config } from '../../src/config.js';
@@ -32,9 +33,12 @@ import { initial_state } from '../../src/loop_state.js';
 import type { TestsOutput } from '../../src/tester/run.js';
 import type { ContractItem, LoopState, ResolvedConfig } from '../../src/types.js';
 import { iteration_dir, run_state_dir } from '../../src/workspace.js';
-import { silent_renderer, temp_git_workspace, test_config } from '../helpers/harness.js';
+import { silent_renderer, temp_git_workspace, test_config, without_host } from '../helpers/harness.js';
 import { mock_engine, prompt_text } from '../helpers/mock_engine.js';
 import type { MockReply } from '../helpers/mock_engine.js';
+
+// These tests hold seat calls' exact shapes, which are a run's with no host.
+without_host();
 
 const tool_ctx = { abort: new AbortController().signal, tool_call_id: 't', step_index: 0 } as const;
 
@@ -386,10 +390,12 @@ describe("the full run's builder, held away from the hidden tests", () => {
         for (const id of IDS) write(root, feature(id), 'done\n');
       });
       expect(seen.extra_args[0]).toEqual(['--permission-mode', 'acceptEdits']);
-      // pnpm's and npm's user configs, which the sandbox refuses, point at nothing.
+      // pnpm's and npm's user configs, which the sandbox refuses, point at nothing, and the
+      // session carries the run's mark, so the run can stop what its commands leave behind.
       expect(seen.env[0]).toEqual({
         XDG_CONFIG_HOME: '/var/empty/volley-verifier-config',
         NPM_CONFIG_USERCONFIG: '/var/empty/volley-verifier-npmrc',
+        VOLLEY_RUN_ID: run_mark(f.config.run_id),
       });
     } finally {
       f.cleanup();

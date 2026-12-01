@@ -277,6 +277,43 @@ describe('the full run under --verify always', () => {
     }
   });
 
+  it("stops what its seats left running once it has ended, by the run's own mark, and says what it stopped", async () => {
+    const f = fixture();
+    try {
+      const engine = mock_engine((call) => {
+        const seat = seat_of(call);
+        if (seat === 'contract') return contract_reply(f);
+        if (seat === 'tester') return tester_reply(f);
+        if (seat === 'review') return review_reply(f);
+        if (seat === 'verifier') return verifier_reply(f, all_pass());
+        return builder_reply(f, () => write_features(f));
+      });
+      const swept: { run_id: string; calls_before: number }[] = [];
+      const warnings: string[] = [];
+      const result = await run_volley(
+        f.config,
+        {
+          renderer: { ...silent_renderer(), warn: (message) => warnings.push(message) },
+          engine,
+          install_signal_handlers: false,
+          sweep: async (run_id) => {
+            swept.push({ run_id, calls_before: engine.calls.length });
+            return { stopped: [{ pid: 4242, name: 'chrome-headless-shell' }], killed: [] };
+          },
+        },
+        null,
+      );
+      // One sweep, for this run, after every seat has been called. It changes nothing of the result.
+      expect(swept).toEqual([{ run_id: f.config.run_id, calls_before: 5 }]);
+      expect(result.status).toBe('satisfied');
+      expect(warnings.filter((line) => line.startsWith('strays:'))).toEqual([
+        "strays: stopped 1 process(es) a seat's commands left running: chrome-headless-shell 4242",
+      ]);
+    } finally {
+      f.cleanup();
+    }
+  });
+
   it('counts each seat\'s spend apart', async () => {
     const f = fixture();
     try {

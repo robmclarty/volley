@@ -36,6 +36,31 @@ const ANTHROPIC_KEY_VAR = 'ANTHROPIC_API_KEY';
  * nothing the builder writes can read the keys its seats spend. */
 export const SEAT_CREDENTIAL_VARS: ReadonlyArray<string> = [OPENROUTER_KEY_VAR, ANTHROPIC_KEY_VAR];
 
+/** The variables a host that starts volley marks its run's processes with.
+ * runciter gives the run it starts `RUNCITER_RUN_ID` and, once the run has
+ * ended, stops every process that still carries it. A browser a test runner
+ * launches leaves its parent's process group, so that variable is the only
+ * way the host finds it. */
+export const HOST_RUN_VARS: ReadonlyArray<string> = ['RUNCITER_RUN_ID'];
+
+/** The host's marks, for a `claude_cli` seat that runs commands. Outside
+ * `oauth` fascicle starts the CLI with a handful of standard variables and
+ * what the call adds, so without this nothing a seat's command starts carries
+ * the mark: in two live runs through runciter the tester's and the verifier's
+ * commands left sixteen headless Chromium processes that its sweep could not
+ * see. Empty when no host set one, so a run nobody hosts makes the call it
+ * always made. */
+export function host_run_env(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string> {
+  return Object.fromEntries(
+    HOST_RUN_VARS.flatMap((name): [string, string][] => {
+      const value = env[name];
+      return value !== undefined && value.length > 0 ? [[name, value]] : [];
+    }),
+  );
+}
+
 /** The environment every process volley starts runs with: `env`, `PATH`
  * included, plus `extra` where a run sets variables of its own, less every
  * variable a seat reads a credential from. The strip comes last, so `extra`

@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { run_mark } from '../../src/strays.js';
 import { run, step } from 'fascicle';
 import type { Engine, Tool } from 'fascicle';
 import {
@@ -10,7 +11,7 @@ import {
   VERIFIER_DISALLOWED_TOOLS,
 } from '../../src/claude_cli_permissions.js';
 import { parse_items, print_items } from '../../src/contract/schema.js';
-import { command_env, verifier_claude_cli_config, verifier_network_allowlist } from '../../src/engine.js';
+import { command_env, HOST_RUN_VARS, verifier_claude_cli_config, verifier_network_allowlist } from '../../src/engine.js';
 import type { VerifierSandboxOptions } from '../../src/engine.js';
 import { verifier_reach_line, verifier_sandbox_refusal } from '../../src/preflight.js';
 import { reproduce_report } from '../../src/verifier/reproduce.js';
@@ -21,16 +22,24 @@ import { verifier_tools } from '../../src/verifier/tools.js';
 import type { ContractItem, ResolvedConfig } from '../../src/types.js';
 import { run_in_copy, run_keep_out, with_build_copy } from '../../src/build_copy.js';
 import { copied_install_env } from '../../src/worktree.js';
-import { temp_workspace, test_config } from '../helpers/harness.js';
+import { temp_workspace, test_config, without_host } from '../helpers/harness.js';
 import { mock_engine, prompt_text } from '../helpers/mock_engine.js';
 import type { MockEngine, MockReply } from '../helpers/mock_engine.js';
+
+// These tests hold seat calls' exact shapes, which are a run's with no host.
+without_host();
 
 const GOAL = 'Add a `balance` command to the ledger CLI that prints the total of every posting.';
 
 const tool_ctx = { abort: new AbortController().signal, tool_call_id: 't', step_index: 0 } as const;
 
 /** volley inside its sandbox container, where a tool-loop verifier may run. */
-const CONTAINED = { ...process.env, VOLLEY_CONTAINED: '1' };
+/** The seat's environment in these tests: this process's, contained, and no
+ * host's mark (the test of the mark adds one). */
+const CONTAINED = {
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !HOST_RUN_VARS.includes(name))),
+  VOLLEY_CONTAINED: '1',
+};
 
 function write(root: string, path: string, content: string): void {
   mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -824,6 +833,8 @@ describe('a claude_cli verifier', () => {
             NPM_CONFIG_USERCONFIG: '/var/empty/volley-verifier-npmrc',
             NPM_CONFIG_CACHE: join(copy_root, 'node_modules', '.cache', 'npm'),
             NPM_CONFIG_UPDATE_NOTIFIER: 'false',
+            // The run's mark, so the run can stop what the seat's commands leave behind.
+            VOLLEY_RUN_ID: run_mark(config.run_id),
           },
         },
       });
@@ -835,6 +846,28 @@ describe('a claude_cli verifier', () => {
       // fascicle refuses a second --settings under the sandbox, which carries the file blocks itself.
       expect(JSON.stringify(opts?.provider_options)).not.toContain('--settings');
       expect(String(opts?.system)).toContain('Bash runs in a sandbox');
+    } finally {
+      site.cleanup();
+    }
+  });
+
+  it("hands a host's mark on its run to the seat's commands, and nothing when there is no host", async () => {
+    const site = built();
+    try {
+      const session_env = async (env: Record<string, string | undefined>): Promise<Record<string, string>> => {
+        const seat = sandboxed(() => reports(PASSES));
+        const config = test_config({ workspace: site.build });
+        const deps = deps_for(mock_engine(() => reports(PASSES)), site, config, { sandbox_engine: seat.derive, env });
+        expect(await verify(deps)).toMatchObject({ ok: true });
+        const options = seat.engine.calls[0]?.opts.provider_options as { claude_cli?: { env?: Record<string, string> } } | undefined;
+        return options?.claude_cli?.env ?? {};
+      };
+      // A browser a test runner starts leaves the seat's process group, so the
+      // mark in its environment is all the host has to find it by.
+      const hosted = await session_env({ ...CONTAINED, RUNCITER_RUN_ID: 'rhostrun1', ANTHROPIC_API_KEY: 'sk-ant-secret' });
+      expect(hosted['RUNCITER_RUN_ID']).toBe('rhostrun1');
+      expect(hosted).not.toHaveProperty('ANTHROPIC_API_KEY');
+      expect(await session_env(CONTAINED)).not.toHaveProperty('RUNCITER_RUN_ID');
     } finally {
       site.cleanup();
     }
@@ -854,8 +887,10 @@ describe('a claude_cli verifier', () => {
           | { claude_cli?: { env?: Record<string, string> } }
           | undefined;
         // The npm cache's path is the copy's, which differs each session.
-        const { NPM_CONFIG_CACHE: cache, ...rest } = options?.claude_cli?.env ?? {};
+        // And the run's mark is the run's id, which differs each run.
+        const { NPM_CONFIG_CACHE: cache, VOLLEY_RUN_ID: mark, ...rest } = options?.claude_cli?.env ?? {};
         expect(cache).toBe(join(seat.derived[0]?.options.copy_root ?? '', 'node_modules', '.cache', 'npm'));
+        expect(mark).toBe(run_mark(config.run_id));
         return rest;
       };
       const unlinked = {

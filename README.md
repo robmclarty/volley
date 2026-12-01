@@ -472,6 +472,20 @@ opt-in: `--verify never`, the default, is the run described above, and
   container with a local or OpenRouter builder (below); and from Zed under
   `volley acp`, where a person approves each command
   ([The full run from Zed](#the-full-run-from-zed)).
+- **What it leaves running.** A sandboxed `claude_cli` builder's session, the
+  verifier's, and the commands the harness runs itself (the gate check, a
+  test in a throwaway copy) carry `VOLLEY_RUN_ID`, a mark made of the run id
+  and a nonce of this volley process's own, and so does everything they
+  start. When the run ends volley stops every process of yours that still
+  carries that mark, SIGTERM and then SIGKILL two seconds later, and says so
+  in one `strays:` line: a browser a test runner launched into a process
+  group of its own and never closed is the usual one. Only a process with
+  the mark in its environment is signalled, never volley or its parents, and
+  never the seats of another volley working under the same run id. Its
+  limits: on macOS the look is one `ps` call, which a Seatbelt sandbox around
+  volley itself refuses, and Apple's own binaries show no environment to it;
+  a seat on a provider other than `claude_cli` isn't marked. On Linux it
+  reads `/proc`. `volley verify` does the same.
 - **What it proves.** A verdict is only as good as its contract and the
   commands the verifier ran, and both come from models. The contract can miss
   what you meant, and an item at `cannot_verify` was never shown to hold.
@@ -1939,6 +1953,7 @@ as it does on the command line.
 | `budget.max_cost_usd` | The cost cap, over any `--max-cost-usd` in the argv, which stands when runciter gives no budget. |
 | `run_dir` and `run_id` | The run's state, at `<run_dir>/volley/<run_id>/`, outside the workspace runciter diffs and verifies. A `--state-dir` or `--run-id` in the argv wins. |
 | `budget.timeout_ms` | Nothing: runciter stops the run itself, with SIGTERM. |
+| `RUNCITER_RUN_ID` in the environment | Handed on to a `claude_cli` builder's session and the verifier's, so what their commands start carries it and runciter's sweep of the run's strays finds it. |
 
 The run directory's parent is out of reach of every run. runciter keeps its
 runs as siblings under one directory, so an earlier run's hidden tests and
@@ -2253,6 +2268,12 @@ can come from `VOLLEY_EFFORT_LADDER` or `VOLLEY_LADDER`, and the critic's effort
 from `VOLLEY_CRITIC_EFFORT`, each below its flag and config key. Every run reads
 `XDG_STATE_HOME` for its default state root, and `XDG_CONFIG_HOME` for where
 it keeps the key it signs run configs with.
+
+Two variables mark a run's processes. volley sets `VOLLEY_RUN_ID` on the
+sessions of a full run's seats that run commands and on the commands it runs
+itself, and stops what still carries it when the run ends ([The full run](#the-full-run---verify-always)). A host
+that marks the run it starts, as runciter does with `RUNCITER_RUN_ID`, has its
+mark handed on to those sessions too, so its own sweep finds what they left.
 
 ## Development
 

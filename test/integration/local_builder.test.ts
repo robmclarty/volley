@@ -6,8 +6,11 @@ import { compose_builder_system } from '../../src/builder.js';
 import { BUILDER_ALLOWED_TOOLS, settings_args } from '../../src/claude_cli_permissions.js';
 import { run_volley } from '../../src/orchestrator.js';
 import type { Renderer } from '../../src/render/renderer.js';
-import { silent_renderer, temp_workspace, test_config } from '../helpers/harness.js';
+import { silent_renderer, temp_workspace, test_config, without_host } from '../helpers/harness.js';
 import { approve_reply, mock_engine, reject_reply } from '../helpers/mock_engine.js';
+
+// These tests hold seat calls' exact shapes, which are a run's with no host.
+without_host();
 
 // The injected engine answers every model call, but the Ollama prewarm and
 // context probe still make real requests. Point them at a closed port so these
@@ -364,6 +367,32 @@ describe('local builder (ollama provider)', () => {
     }
   });
 
+  it("hands a host's mark on its run to the claude_cli builder, whose commands start what the host must find", async () => {
+    const { workspace, cleanup } = temp_workspace();
+    try {
+      vi.stubEnv('RUNCITER_RUN_ID', 'rhostrun1');
+      const config = test_config({ workspace, critic_provider: 'ollama', critic_model: 'qwen3:32b', max_iterations: 2 });
+      const engine = mock_engine((call) =>
+        call.role === 'builder'
+          ? { content: 'built', cost_usd: 0.2, effect: () => writeFileSync(join(workspace, 'out.txt'), 'done') }
+          : { content: { verdict: 'approved', feedback: 'ok', unmet_criteria: [] }, cost_usd: 0 },
+      );
+      const result = await run_volley(config, { renderer: silent_renderer(), engine, install_signal_handlers: false });
+      expect(result.status).toBe('success');
+      const builder = engine.calls.find((c) => c.role === 'builder');
+      // The call a run with no host makes, and the mark.
+      expect(builder?.opts.provider_options).toEqual({
+        claude_cli: {
+          allowed_tools: [...BUILDER_ALLOWED_TOOLS],
+          extra_args: ['--permission-mode', config.builder_permission_mode, ...settings_args()],
+          env: { RUNCITER_RUN_ID: 'rhostrun1' },
+        },
+      });
+    } finally {
+      cleanup();
+    }
+  });
+
   it('leaves the claude_cli builder arm byte-for-byte unchanged', async () => {
     const { workspace, cleanup } = temp_workspace();
     try {
@@ -385,13 +414,20 @@ describe('local builder (ollama provider)', () => {
           : { content: { verdict: 'approved', feedback: 'ok', unmet_criteria: [] }, cost_usd: 0 },
       );
 
+      const swept: string[] = [];
       const result = await run_volley(config, {
         renderer: silent_renderer(),
         engine,
         install_signal_handlers: false,
+        sweep: async (run_id) => {
+          swept.push(run_id);
+          return { stopped: [], killed: [] };
+        },
       });
 
       expect(result.status).toBe('success');
+      // No session of this arm carries the run's mark, so its end looks for nothing.
+      expect(swept).toEqual([]);
 
       const builder = engine.calls.find((c) => c.role === 'builder');
       expect(builder?.opts.provider).toBe('claude_cli');

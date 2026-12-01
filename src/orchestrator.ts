@@ -48,6 +48,8 @@ import { verify_summary_of, write_run_summary } from './summary.js';
 import { trust_key_path } from './trust.js';
 import { record_use_run } from './use_ledger.js';
 import type { Renderer } from './render/renderer.js';
+import { sweep_line, sweep_strays } from './strays.js';
+import type { SweepReport } from './strays.js';
 import { config_error, converged_status, error_kind } from './types.js';
 import type { Contract, LoopState, ResolvedConfig, RunResult, RunStatus, VerifySummary } from './types.js';
 import {
@@ -92,6 +94,9 @@ export type OrchestratorDeps = {
   check?: CheckGate;
   abort?: AbortSignal;
   install_signal_handlers?: boolean;
+  /** Stops what the run's seats left running, by the run's mark; `sweep_strays`
+   * (`./strays.ts`) unless a test hands another. */
+  sweep?: (run_id: string) => Promise<SweepReport>;
   /** volley's own environment, which a full run's verifier guard and its
    * commands read; `process.env` unless a test says. */
   env?: Record<string, string | undefined>;
@@ -329,7 +334,23 @@ async function run_loop(
     throw err;
   } finally {
     await dispose_seat_engines(engines);
+    if (full_run(config)) await stop_strays(config, renderer, deps.sweep);
   }
+}
+
+/** Once a run's seats are gone, stop what their commands left running under
+ * the run's mark (`./strays.ts`): a browser a test runner launched and never
+ * closed, say. It says what it stopped, and never fails the run. */
+async function stop_strays(
+  config: ResolvedConfig,
+  renderer: Renderer,
+  sweep: OrchestratorDeps['sweep'] = sweep_strays,
+): Promise<void> {
+  const report = await sweep(config.run_id);
+  const line = sweep_line(report);
+  if (line === null) return;
+  if (report.cannot_look !== undefined) renderer.info(line);
+  else renderer.warn(line);
 }
 
 /** Run the flow into its file trajectory and, when the caller passed one, its
@@ -593,6 +614,7 @@ export async function run_verify(config: ResolvedConfig, deps: VerifyDeps): Prom
     throw err;
   } finally {
     await verifier_engine.dispose();
+    await stop_strays(config, renderer, deps.sweep);
   }
 }
 

@@ -45,12 +45,13 @@ import type { CommandLaunch, CopyOptions } from '../build_copy.js';
 import { SANDBOX_CONFIG_ENV, VERIFIER_ALLOWED_TOOLS, VERIFIER_DISALLOWED_TOOLS } from '../claude_cli_permissions.js';
 import { refuse_uncontained_verifier, unguarded_builder } from '../config.js';
 import { named_item_id } from '../contract/index.js';
-import { command_env, seat_base_url, verifier_network_allowlist, verifier_sandbox_engine } from '../engine.js';
+import { command_env, host_run_env, seat_base_url, verifier_network_allowlist, verifier_sandbox_engine } from '../engine.js';
 import type { VerifierNetworkInput, VerifierSandboxOptions } from '../engine.js';
 import type { OpenLead } from '../ledger.js';
 import { prewarm_ollama_model } from '../prewarm.js';
 import type { ContractItem, ResolvedConfig } from '../types.js';
 import { workspace_inventory } from '../workspace_tools.js';
+import { run_mark_env } from '../strays.js';
 import { copied_install_env } from '../worktree.js';
 import { compose_verifier_prompt, resolve_verifier_prompt } from './prompt.js';
 import type { NarrowInput } from './prompt.js';
@@ -249,7 +250,14 @@ function verifier_tool_options(
         claude_cli: {
           allowed_tools: [...VERIFIER_ALLOWED_TOOLS],
           extra_args: ['--disallowedTools', VERIFIER_DISALLOWED_TOOLS],
-          env: verifier_seat_env(deps.copy_root, deps.linked_modules),
+          // And the run's mark, so the run can stop what the seat's commands
+          // leave behind when it ends (`../strays.ts`), with a host's mark on
+          // the run beside it (`host_run_env`).
+          env: {
+            ...verifier_seat_env(deps.copy_root, deps.linked_modules),
+            ...run_mark_env(deps.config.run_id),
+            ...host_run_env(deps.command_env),
+          },
         },
       },
     };

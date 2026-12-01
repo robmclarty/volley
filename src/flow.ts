@@ -157,6 +157,7 @@ import {
   remaining_iterations,
   restart_due,
 } from './loop_state.js';
+import { run_mark_env } from './strays.js';
 import {
   build_phase,
   check_phase,
@@ -743,7 +744,9 @@ async function verifier_phase(deps: VerifyFlowDeps, s: VerifyState, ctx: RunCont
   const folded = fold_seat(s, 'verifier', ran.value.result, verifier_model(config));
   const report = await reproduce_report(ran.value.report, {
     ...copy,
-    env: deps.check?.env ?? command_env(env),
+    // The seat's commands run again carry the run's mark, as the seat's
+    // session did (`./strays.ts`).
+    env: { ...(deps.check?.env ?? command_env(env)), ...run_mark_env(config.run_id) },
     abort: ctx.abort,
   });
   return { ...folded, report, settle_notes: ran.value.notes };

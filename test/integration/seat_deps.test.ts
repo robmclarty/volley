@@ -26,9 +26,12 @@ import { run_volley } from '../../src/orchestrator.js';
 import type { OrchestratorDeps } from '../../src/orchestrator.js';
 import type { Renderer } from '../../src/render/renderer.js';
 import type { ResolvedConfig } from '../../src/types.js';
-import { silent_renderer, temp_workspace, test_config } from '../helpers/harness.js';
+import { silent_renderer, temp_workspace, test_config, without_host } from '../helpers/harness.js';
 import { approve_reply, mock_engine, prompt_text } from '../helpers/mock_engine.js';
 import type { MockCall, MockEngine, MockReply } from '../helpers/mock_engine.js';
+
+// These tests hold seat calls' exact shapes, which are a run's with no host.
+without_host();
 
 const USAGE = { input_tokens: 10, output_tokens: 5 };
 

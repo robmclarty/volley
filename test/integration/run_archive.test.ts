@@ -12,8 +12,11 @@ import type { Tool } from 'fascicle';
 import { run_volley } from '../../src/orchestrator.js';
 import type { ResolvedConfig } from '../../src/types.js';
 import { worktree_branch } from '../../src/worktree.js';
-import { silent_renderer, temp_git_workspace, temp_workspace, test_config } from '../helpers/harness.js';
+import { silent_renderer, temp_git_workspace, temp_workspace, test_config, without_host } from '../helpers/harness.js';
 import { approve_reply, mock_engine, reject_reply } from '../helpers/mock_engine.js';
+
+// These tests hold seat calls' exact shapes, which are a run's with no host.
+without_host();
 
 const VAR = 'pnpm_config_verify_deps_before_run';
 const tool_ctx = { abort: new AbortController().signal, tool_call_id: 't', step_index: 0 } as const;

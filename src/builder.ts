@@ -28,8 +28,9 @@ import { CHECK_REJECTED } from './check/command.js';
 import { BUILDER_ALLOWED_TOOLS, SANDBOX_CONFIG_ENV, settings_args } from './claude_cli_permissions.js';
 import { builder_rungs, ignores_effort } from './config.js';
 import { accumulate } from './cost.js';
-import { builder_sandboxed, seat_base_url } from './engine.js';
+import { builder_sandboxed, host_run_env, seat_base_url } from './engine.js';
 import type { BuilderSandboxOptions } from './engine.js';
+import { run_mark_env } from './strays.js';
 import { builder_confinement } from './landlock.js';
 import { prewarm_ollama_model } from './prewarm.js';
 import { config_error, phase_error } from './types.js';
@@ -217,7 +218,14 @@ function builder_tool_options(
     // session points both at nothing, as the verifier's does
     // (`SANDBOX_CONFIG_ENV`). Unsandboxed, the call's env is what it has
     // always been (C2 (baseline-holds)).
-    const env = sandboxed ? { ...linked, ...SANDBOX_CONFIG_ENV } : linked;
+    // A sandboxed session also carries the run's own mark, so the run can
+    // stop what its commands leave behind when it ends (`./strays.ts`). A
+    // host's mark on its run goes with either (`host_run_env`); with no host
+    // there is none, and the unsandboxed call is unchanged.
+    const env = {
+      ...(sandboxed ? { ...linked, ...SANDBOX_CONFIG_ENV, ...run_mark_env(config.run_id) } : linked),
+      ...host_run_env(),
+    };
     return {
       provider_options: {
         claude_cli: {

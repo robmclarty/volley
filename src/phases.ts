@@ -59,12 +59,14 @@ import type { ContractDeps } from './contract/run.js';
 import { archive_ledger, lead_slugs, merge_ledger, open_leads, read_ledger, settle_leads } from './ledger.js';
 import {
   climb_reason,
+  full_run,
   half_spent,
   half_start,
   repeated_failures,
   rung_for_build,
 } from './loop_state.js';
 import type { Renderer } from './render/renderer.js';
+import { run_mark_env } from './strays.js';
 import { review_model, run_review } from './review/run.js';
 import type { ReviewDeps } from './review/run.js';
 import { write_run_summary } from './summary.js';
@@ -281,8 +283,11 @@ function report_changes(
  * in, pnpm is told not to verify dependencies it would take for stale there. */
 function check_env(deps: PhaseDeps): Record<string, string> {
   const { config } = deps;
-  const linked = linked_modules_env(config.workspace, config.worktree);
-  return deps.check?.env === undefined ? command_env(process.env, linked) : { ...deps.check.env, ...linked };
+  // Under a full run the check carries the run's mark, as the seats' sessions
+  // do, so a browser its test runner leaves is stopped when the run ends
+  // (`./strays.ts`). Every other run's check runs with what it always had.
+  const added = { ...linked_modules_env(config.workspace, config.worktree), ...(full_run(config) ? run_mark_env(config.run_id) : {}) };
+  return deps.check?.env === undefined ? command_env(process.env, added) : { ...deps.check.env, ...added };
 }
 
 /** The environment of a command the harness runs in a throwaway copy of the

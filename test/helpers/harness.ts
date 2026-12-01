@@ -7,7 +7,9 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { AcpMode, AcpSession } from 'fascicle/acp';
+import { afterEach, beforeEach, vi } from 'vitest';
 import { DEFAULT_GATE_PATTERNS } from '../../src/changes.js';
+import { HOST_RUN_VARS } from '../../src/engine.js';
 import { create_renderer } from '../../src/render/renderer.js';
 import type { Renderer } from '../../src/render/renderer.js';
 import type { ResolvedConfig } from '../../src/types.js';
@@ -129,4 +131,20 @@ export function acp_session(
     mcp_tools: [],
     approve: () => false,
   };
+}
+
+/**
+ * For a file whose tests hold a seat call's exact shape: a run nobody hosts.
+ * A host that runs this suite as its gate marks its processes
+ * (`RUNCITER_RUN_ID`, `HOST_RUN_VARS`), and a seat's call hands the mark on,
+ * so those tests would see one more variable there. An empty mark is no mark.
+ * Call it at the top of the file; a test of the mark sets one of its own.
+ */
+export function without_host(): void {
+  beforeEach(() => {
+    for (const name of HOST_RUN_VARS) vi.stubEnv(name, '');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
 }
