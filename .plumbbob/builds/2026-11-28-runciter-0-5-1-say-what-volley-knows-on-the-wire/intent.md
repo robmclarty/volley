@@ -270,7 +270,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
     - seam: `src/use_ledger.ts`, `src/cli.ts`, `test/integration/use_ledger.test.ts`, `README.md`, `CHANGELOG.md`
     - proof: `pnpm vitest run test/integration/use_ledger.test.ts` passes; five protocol runs, each with its own `<run_dir>/volley`, marked through `volley ledger mark`, show in one `volley ledger --under` count, a mark lands in the ledger of the root that holds the run, a ledger four levels down is not read, and a link is not followed
     - model: opus (a mark must find the right root)
-14. [ ] fix(protocol): keep every seat and the check out of all runs
+14. [x] fix(protocol): keep every seat and the check out of all runs
     - seam: `src/protocol/runciter_run.ts`, `src/config.ts`, `src/types.ts`, `src/seatbelt.ts`, `src/landlock.ts`, `src/engine.ts`, `src/sandbox.ts`, `test/integration/protocol_cli.test.ts`, `test/unit/config.test.ts`, `README.md`, `CHANGELOG.md`
     - like: `test/integration/hidden_tests.test.ts`
     - proof: `pnpm vitest run test/integration/protocol_cli.test.ts test/unit/config.test.ts test/unit/seatbelt.test.ts` passes; under the protocol the gate check and a seat's shell can't read a file planted in a sibling run's `volley/tests/hidden/`, a workspace inside the run directory's parent exits 2 naming it, and outside the protocol each deny list is what it was

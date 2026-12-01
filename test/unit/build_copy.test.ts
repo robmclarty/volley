@@ -8,10 +8,12 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -326,6 +328,191 @@ describe('with_build_copy', () => {
       expect(missing).toMatchObject({ ok: false, reason: expect.stringContaining('could not be made') as string });
       expect(readdirSync(at.temp)).toEqual([]);
       expect(ran).toBe(false);
+    } finally {
+      at.cleanup();
+    }
+  });
+});
+
+/** git in `cwd`, with an identity of its own and no user config. */
+function git(cwd: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
+  const res = spawnSync('git', ['-c', 'user.email=test@volley.local', '-c', 'user.name=Volley Test', ...args], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...command_env(process.env), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+  });
+  return { status: res.status, stdout: res.stdout, stderr: res.stderr };
+}
+
+function must(cwd: string, args: string[]): string {
+  const res = git(cwd, args);
+  if (res.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${res.stderr}`);
+  return res.stdout.trim();
+}
+
+/** A repository at `main` with one commit, and a linked worktree of it at
+ * `at.root` on a branch `work`, holding an unstaged edit, a staged new file
+ * and an untracked one. `bare` makes the repository a bare one. */
+function linked_worktree(at: ReturnType<typeof places>, bare = false): { main: string } {
+  rmSync(at.root, { recursive: true });
+  const first = join(at.outside, 'first');
+  mkdirSync(first);
+  must(first, ['init', '-q', '-b', 'main']);
+  writeFileSync(join(first, 'a.txt'), 'original\n');
+  must(first, ['add', '-A']);
+  must(first, ['commit', '-q', '-m', 'seed']);
+  let main = first;
+  if (bare) {
+    main = join(at.outside, 'bare.git');
+    must(at.outside, ['clone', '-q', '--bare', first, main]);
+  }
+  must(main, ['worktree', 'add', '-q', '-b', 'work', at.root]);
+  writeFileSync(join(at.root, 'a.txt'), 'edited in the worktree\n');
+  writeFileSync(join(at.root, 'staged.txt'), 'staged\n');
+  must(at.root, ['add', 'staged.txt']);
+  writeFileSync(join(at.root, 'untracked.txt'), 'untracked\n');
+  return { main };
+}
+
+describe("a copy of a build root that is a linked git worktree", () => {
+  it('holds git state of its own: status and diff show the worktree\'s changes and read nothing outside the copy', async () => {
+    const at = places();
+    try {
+      const { main } = linked_worktree(at);
+      expect(lstatSync(join(at.root, '.git')).isFile()).toBe(true);
+      const outcome = await with_build_copy(
+        { build_root: at.root, linked_modules: null, keep_out: [at.outside], temp_root: at.temp },
+        async (copy) => {
+          expect(copy.left_out).toEqual([]);
+          expect(lstatSync(join(copy.root, '.git')).isDirectory()).toBe(true);
+          const status = git(copy.root, ['status', '--porcelain']);
+          expect(status.status, status.stderr).toBe(0);
+          expect(status.stdout.split('\n').filter((line) => line !== '').toSorted()).toEqual(
+            [' M a.txt', 'A  staged.txt', '?? untracked.txt'].toSorted(),
+          );
+          const diff = git(copy.root, ['diff']);
+          expect(diff.status, diff.stderr).toBe(0);
+          expect(diff.stdout).toContain('-original');
+          expect(diff.stdout).toContain('+edited in the worktree');
+          expect(must(copy.root, ['rev-parse', '--abbrev-ref', 'HEAD'])).toBe('work');
+          // Every directory git works from lies inside the copy.
+          const own = realpathSync(join(copy.root, '.git'));
+          expect(realpathSync(must(copy.root, ['rev-parse', '--absolute-git-dir']))).toBe(own);
+          expect(realpathSync(join(copy.root, must(copy.root, ['rev-parse', '--git-common-dir'])))).toBe(own);
+          expect(realpathSync(must(copy.root, ['rev-parse', '--show-toplevel']))).toBe(realpathSync(copy.root));
+          expect(existsSync(join(own, 'worktrees'))).toBe(false);
+          // No file of it names the real repository or the real worktree.
+          for (const name of ['HEAD', 'config']) {
+            const text = readFileSync(join(own, name), 'utf8');
+            expect(text).not.toContain(main);
+            expect(text).not.toContain(at.root);
+          }
+          // With the real repository out of sight, git in the copy still works.
+          const hidden = `${main}.hidden`;
+          renameSync(main, hidden);
+          try {
+            expect(git(copy.root, ['status', '--porcelain']).status).toBe(0);
+            expect(git(copy.root, ['diff', 'HEAD', '--stat']).status).toBe(0);
+          } finally {
+            renameSync(hidden, main);
+          }
+          return 'done';
+        },
+      );
+      expect(outcome).toEqual({ ok: true, value: 'done' });
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it("leaves the worktree's branch and index as they were when the copy commits", async () => {
+    const at = places();
+    try {
+      const { main } = linked_worktree(at);
+      const before = {
+        branch: must(main, ['rev-parse', 'work']),
+        status: must(at.root, ['status', '--porcelain']),
+        index: readFileSync(join(main, '.git', 'worktrees', 'root', 'index')),
+        refs: must(main, ['for-each-ref']),
+      };
+      await with_build_copy(
+        { build_root: at.root, linked_modules: null, keep_out: [at.outside], temp_root: at.temp },
+        async (copy) => {
+          must(copy.root, ['add', '-A']);
+          must(copy.root, ['commit', '-q', '-m', 'made in the copy']);
+          must(copy.root, ['branch', 'only-in-the-copy']);
+          expect(must(copy.root, ['rev-parse', 'work'])).not.toBe(before.branch);
+        },
+      );
+      expect(must(main, ['rev-parse', 'work'])).toBe(before.branch);
+      expect(must(main, ['for-each-ref'])).toBe(before.refs);
+      expect(must(at.root, ['status', '--porcelain'])).toBe(before.status);
+      expect(readFileSync(join(main, '.git', 'worktrees', 'root', 'index')).equals(before.index)).toBe(true);
+      expect(readFileSync(join(at.root, 'a.txt'), 'utf8')).toBe('edited in the worktree\n');
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it('works as a repository when the worktree hangs off a bare one', async () => {
+    const at = places();
+    try {
+      linked_worktree(at, true);
+      await with_build_copy(
+        { build_root: at.root, linked_modules: null, keep_out: [at.outside], temp_root: at.temp },
+        async (copy) => {
+          const status = git(copy.root, ['status', '--porcelain']);
+          expect(status.status, status.stderr).toBe(0);
+          expect(status.stdout).toContain(' M a.txt');
+          expect(must(copy.root, ['rev-parse', '--is-bare-repository'])).toBe('false');
+        },
+      );
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it('takes a .git file whose git directory is gone out of the copy, and says so', async () => {
+    const at = places();
+    try {
+      const gone = join(at.outside, 'gone', '.git', 'worktrees', 'root');
+      writeFileSync(join(at.root, '.git'), `gitdir: ${gone}\n`);
+      await with_build_copy(
+        { build_root: at.root, linked_modules: null, keep_out: [at.outside], temp_root: at.temp },
+        async (copy) => {
+          expect(copy.left_out).toEqual([{ path: '.git', target: gone }]);
+          expect(existsSync(join(copy.root, '.git'))).toBe(false);
+          expect(readFileSync(join(copy.root, 'a.txt'), 'utf8')).toBe('original\n');
+        },
+      );
+      // The build root's own pointer is never touched.
+      expect(readFileSync(join(at.root, '.git'), 'utf8')).toBe(`gitdir: ${gone}\n`);
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it('copies a plain repository as it always has, its .git a directory of its own already', async () => {
+    const at = places();
+    try {
+      must(at.root, ['init', '-q', '-b', 'main']);
+      must(at.root, ['add', '-A']);
+      must(at.root, ['commit', '-q', '-m', 'seed']);
+      // A repository with a linked worktree elsewhere keeps its record of it.
+      must(at.root, ['worktree', 'add', '-q', '-b', 'side', join(at.outside, 'side')]);
+      writeFileSync(join(at.root, 'a.txt'), 'edited\n');
+      const names = (dir: string): string[] => readdirSync(dir).toSorted();
+      await with_build_copy(
+        { build_root: at.root, linked_modules: null, keep_out: [at.outside], temp_root: at.temp },
+        async (copy) => {
+          expect(copy.left_out).toEqual([]);
+          expect(names(join(copy.root, '.git'))).toEqual(names(join(at.root, '.git')));
+          for (const name of ['HEAD', 'config', 'index']) {
+            expect(readFileSync(join(copy.root, '.git', name)).equals(readFileSync(join(at.root, '.git', name)))).toBe(true);
+          }
+          expect(git(copy.root, ['status', '--porcelain']).stdout).toBe(' M a.txt\n');
+        },
+      );
     } finally {
       at.cleanup();
     }

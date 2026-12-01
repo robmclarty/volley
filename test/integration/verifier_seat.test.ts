@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -166,6 +167,69 @@ describe('the verifier seat', () => {
       expect(readdirSync(site.temp_root)).toEqual([]);
     } finally {
       site.cleanup();
+    }
+  });
+
+  it("runs git in a copy of a linked worktree: status and diff show the build's change, and a commit there moves no real branch", async () => {
+    // The build root as runciter hands it over: a linked worktree, whose
+    // `.git` is a file naming a directory in the main repository (D24
+    // (copy-has-its-own-git)).
+    const { workspace: main, cleanup: drop_main } = temp_workspace();
+    const { workspace: temp_root, cleanup: drop_temp } = temp_workspace();
+    const build = `${main}.worktree`;
+    const git = (cwd: string, args: string[]): string => {
+      const res = spawnSync('git', ['-c', 'user.email=test@volley.local', '-c', 'user.name=Volley Test', ...args], {
+        cwd,
+        encoding: 'utf8',
+      });
+      if (res.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${res.stderr}`);
+      return res.stdout.trim();
+    };
+    try {
+      git(main, ['init', '-q', '-b', 'main']);
+      write(main, 'cli.js', "console.log(process.argv[2] === 'balance' ? 41 : 'usage: cli.js balance');\n");
+      write(main, 'src/ledger.js', 'export const postings = [40, 2];\n');
+      git(main, ['add', '-A']);
+      git(main, ['commit', '-q', '-m', 'seed']);
+      git(main, ['worktree', 'add', '-q', '-b', 'task', build]);
+      // The build: an uncommitted change in the worktree.
+      write(build, 'cli.js', "console.log(process.argv[2] === 'balance' ? 42 : 'usage: cli.js balance');\n");
+      const branch = git(main, ['rev-parse', 'task']);
+
+      const seen: Record<string, { exit_code: number | null; stdout: string; stderr: string }> = {};
+      const engine = mock_engine((call) =>
+        reports(PASSES, async () => {
+          const { call: use } = tools_of(call.opts);
+          const run_it = async (command: string) => (await use('bash', { command })) as (typeof seen)[string];
+          seen['status'] = await run_it('git status --porcelain');
+          seen['diff'] = await run_it('git diff');
+          seen['dir'] = await run_it('git rev-parse --absolute-git-dir; pwd');
+          seen['commit'] = await run_it(
+            'git -c user.email=seat@volley.local -c user.name=Seat commit -q -am "made by the seat" && git rev-parse task',
+          );
+        }),
+      );
+      const site = { build, temp_root };
+      const outcome = await verify(deps_for(engine, site, local(build)));
+      expect(outcome).toMatchObject({ ok: true });
+
+      expect(seen['status']).toMatchObject({ exit_code: 0, stdout: ' M cli.js\n' });
+      expect(seen['diff']?.exit_code).toBe(0);
+      expect(seen['diff']?.stdout).toContain("-console.log(process.argv[2] === 'balance' ? 41");
+      expect(seen['diff']?.stdout).toContain("+console.log(process.argv[2] === 'balance' ? 42");
+      // Its git directory is in the copy, beside the files it judges.
+      const [git_dir = '', cwd = ''] = (seen['dir']?.stdout ?? '').trim().split('\n');
+      expect(git_dir).toBe(join(cwd, '.git'));
+      // The seat's commit moved the copy's branch and nothing real.
+      expect(seen['commit']?.exit_code).toBe(0);
+      expect(seen['commit']?.stdout.trim()).not.toBe(branch);
+      expect(git(main, ['rev-parse', 'task'])).toBe(branch);
+      expect(git(build, ['status', '--porcelain'])).toBe('M cli.js');
+      expect(readdirSync(temp_root)).toEqual([]);
+    } finally {
+      spawnSync('git', ['worktree', 'remove', '--force', build], { cwd: main });
+      drop_temp();
+      drop_main();
     }
   });
 

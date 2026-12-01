@@ -19,6 +19,17 @@
  * through one reaches the rest of the real tree. The directory is removed when the body ends, however
  * it ends, and when the process exits mid-body.
  *
+ * A build root that is a linked git worktree holds no git state of its own:
+ * its `.git` is a file naming a directory in the main repository. Copied as
+ * it is, git in the copy either fails, where a seat's sandbox can't read
+ * outside the copy, or works on the real worktree's index and branch. On a
+ * live run through runciter (2026-11-30, shinbun task
+ * `27sL82db97yc2iySAwJI5`) `git diff` and `git status` failed in the
+ * verifier's shell and three items read `cannot_verify` for that alone. So
+ * the copy is made a repository of its own (`own_git_state`, D24
+ * (copy-has-its-own-git) in
+ * `.plumbbob/builds/2026-11-28-runciter-0-5-1-say-what-volley-knows-on-the-wire/`).
+ *
  * Neither function throws for what the builder's code did. A copy that can't
  * be made is a refusal the caller records; a command that can't start or runs
  * past its time is a result. Only a stop of the run itself propagates, as it
@@ -27,19 +38,24 @@
 import {
   chmodSync,
   constants,
+  copyFileSync,
   cpSync,
+  existsSync,
   lstatSync,
   mkdtempSync,
+  readFileSync,
   readlinkSync,
   realpathSync,
   rmSync,
   statSync,
   symlinkSync,
 } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawn_capture } from './check/checkride.js';
 import type { CheckLaunch } from './check/checkride.js';
+import { command_env } from './engine.js';
 import { link_install_entries, path_inside } from './workspace.js';
 
 /** The prefix of a copy's private directory, unless the caller names its own. */
@@ -142,7 +158,8 @@ function carry_link(
 /** Copy the build root, git state and ignored files included, cloning each
  * file where the filesystem can, and leaving out what a copy can't hold: a
  * socket, a pipe, a device. Links are made after, by `carry_link`; the ones it
- * leaves out are returned.
+ * leaves out are returned. A linked worktree's git state, which sits outside
+ * it, is brought in last (`own_git_state`).
  *
  * Under `--worktree` the build root's top-level `node_modules` is volley's
  * mirror of the workspace's install, a real directory of links (D76
@@ -174,7 +191,97 @@ function copy_build(from: string, to: string, linked_modules: string | null): Le
   });
   if (mirrored !== null && linked_modules !== null) link_install_entries(linked_modules, mirrored);
   const roots = { from: real_from, to, linked_modules };
-  return links.flatMap(({ source, dest }) => carry_link(source, dest, roots) ?? []);
+  const left_out = links.flatMap(({ source, dest }) => carry_link(source, dest, roots) ?? []);
+  const pointer = own_git_state(real_from, to);
+  return pointer === null ? left_out : [...left_out, pointer];
+}
+
+/** The directory a `.git` file names (`gitdir: <path>`), as a path from
+ * `root` when it is written relative; null when the file isn't one. */
+function gitdir_of(root: string): string | null {
+  try {
+    const named = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(join(root, '.git'), 'utf8'))?.[1];
+    return named === undefined ? null : resolve(root, named);
+  } catch {
+    return null;
+  }
+}
+
+/** Set or unset one key in a git config file, best-effort: a key that isn't
+ * there, or no git at all, changes nothing. */
+function git_config(args: string[]): void {
+  try {
+    spawnSync('git', ['config', ...args], { env: command_env(process.env), encoding: 'utf8' });
+  } catch {
+    // Left as copied.
+  }
+}
+
+/** A linked worktree's own files in its git directory, which stand in the
+ * copy's `.git` for the main repository's: where it is, what is staged, and
+ * a merge or a pick left half done. */
+const WORKTREE_FILES = ['HEAD', 'index', 'ORIG_HEAD', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'];
+
+/**
+ * Give the copy at `to` git state of its own when the build root at `from`
+ * is a linked git worktree (D24 (copy-has-its-own-git)). The copy's `.git`,
+ * a file naming the worktree's git directory outside the copy, is replaced
+ * by a directory: the main repository's git directory (objects, refs,
+ * config and hooks, as a plain repository's copy holds them), less its
+ * `worktrees/`, which is other checkouts' state, with the worktree's own
+ * HEAD and index put in. So `git status` and `git diff` in the copy show
+ * what the worktree shows, read nothing outside the copy, and a commit made
+ * there moves no branch of the real repository.
+ *
+ * A build root whose `.git` is a directory, or that has none, is left as it
+ * was copied. A `.git` file whose git directory can't be read or copied is
+ * taken out of the copy and returned as left out, as a link leading outside
+ * is: the copy is then no repository, and nothing in it reaches the real
+ * one.
+ */
+function own_git_state(from: string, to: string): LeftOut | null {
+  const pointer = join(from, '.git');
+  let is_file: boolean;
+  try {
+    is_file = lstatSync(pointer).isFile();
+  } catch {
+    return null;
+  }
+  if (!is_file) return null;
+  const own = join(to, '.git');
+  rmSync(own, { recursive: true, force: true });
+  const gitdir = gitdir_of(from);
+  const left_out = { path: '.git', target: gitdir ?? '?' };
+  if (gitdir === null) return left_out;
+  try {
+    // A linked worktree's git directory names the repository's in `commondir`.
+    const common = resolve(gitdir, readFileSync(join(gitdir, 'commondir'), 'utf8').trim());
+    const others = join(common, 'worktrees');
+    cpSync(common, own, {
+      recursive: true,
+      mode: constants.COPYFILE_FICLONE,
+      preserveTimestamps: true,
+      filter: (source) => {
+        if (source === others) return false;
+        const entry = lstatSync(source);
+        return entry.isFile() || entry.isDirectory();
+      },
+    });
+    for (const name of WORKTREE_FILES) {
+      const file = join(gitdir, name);
+      if (existsSync(file)) copyFileSync(file, join(own, name));
+      else rmSync(join(own, name), { force: true });
+    }
+    // The main repository may be bare, or name a work tree of its own, and
+    // the copy is neither: its work tree is the directory its `.git` is in.
+    const config = join(own, 'config');
+    git_config(['--file', config, 'core.bare', 'false']);
+    git_config(['--file', config, '--unset-all', 'core.worktree']);
+    return null;
+  } catch {
+    rmSync(own, { recursive: true, force: true });
+    return left_out;
+  }
 }
 
 export type PrivateDirOptions = {
