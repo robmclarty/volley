@@ -253,7 +253,7 @@ volley ledger [mark] --under <dir>   reads every <dir>/*/volley/ledger.jsonl    
    - seam: `src/types.ts`, `src/summary.ts`, `src/protocol/runciter_run.ts`, `src/tester/presets/red_first.md`, `test/unit/summary.test.ts`, `test/integration/full_run.test.ts`, `README.md`, `CHANGELOG.md`
    - proof: `pnpm vitest run test/unit/summary.test.ts test/integration/full_run.test.ts test/unit/protocol.test.ts` passes; a full run's summary lists each kept test's path in `tester_files` and no hidden one, the protocol's summary text says how many tests the run left, and a run with no tester lists none
    - model: opus (must not list a hidden test)
-10. [ ] docs(keyframes): say what a kept test is
+10. [x] docs(keyframes): say what a kept test is
     - seam: `keyframes.md`, `README.md`
     - proof: `npx @robmclarty/keyframes check` passes; `keyframes.md` holds one Decision, in the wording approved at this step's pause, that says whether a kept test is part of the work and where it is written
     - model: opus (wording a constraint file keeps)

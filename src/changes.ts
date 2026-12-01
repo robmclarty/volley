@@ -158,6 +158,21 @@ export function resolve_baseline(root: string, rev: string | undefined): string 
   return sha;
 }
 
+/**
+ * Whether the build root is past `commit` (D19 (base-only-when-differs) in
+ * `.plumbbob/builds/2026-11-28-runciter-0-5-1-say-what-volley-knows-on-the-wire/`):
+ * its HEAD is another commit, or a tracked file is changed there, staged or
+ * not. An untracked file doesn't count, since a fresh worktree holds its
+ * install and its ignored files before anything is built. A root git can't
+ * read is not past any commit.
+ */
+export function differs_from(root: string, commit: string): boolean {
+  const head = capture_baseline(root);
+  if (head === null) return false;
+  if (head !== commit) return true;
+  return git(root, ['status', '--porcelain', '--untracked-files=no']).stdout.trim().length > 0;
+}
+
 /** git's status letters, folded onto the four cases worth naming. Rename and
  * copy both record the destination path — where the content lives now. */
 function change_status(code: string): ChangeStatus {

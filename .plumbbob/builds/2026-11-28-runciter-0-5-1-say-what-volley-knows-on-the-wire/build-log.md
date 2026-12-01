@@ -13,7 +13,7 @@ step boundaries. The antidote to "my plan got lost in the noise."
 
 # Build log: runciter 0.5.1: say what volley knows on the wire
 
-**Current step:** 10 — docs(keyframes): say what a kept test is
+**Current step:** 11 — feat(run): take a baseline revision as a full run's seed
 **Heavy check:** checkride (set a "check" key in .plumbbob/settings.json to override)
 
 ## Steps
@@ -32,7 +32,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - ☑ 7. docs(protocol): the README and CHANGELOG for the 0.5.1 words
 - ☑ 8. fix(seats): tell the seats the tester's files are the run's own
 - ☑ 9. feat(summary): list the tester's kept tests on the run's record
-- ☐ 10. docs(keyframes): say what a kept test is
+- ☑ 10. docs(keyframes): say what a kept test is
 - ☐ 11. feat(run): take a baseline revision as a full run's seed
 - ☐ 12. feat(protocol): judge a rebuild against workspace.base_commit
 - ☐ 13. feat(ledger): count and mark runs across many state roots
@@ -49,6 +49,7 @@ check green + checkpoint taken, via `/plumbbob:verify` or `/plumbbob:build`.)*
 - [x] test/integration/narrow_rounds.test.ts:285 flakes: it asserts the narrow prompt has no 'S1', but the prompt carries mkdtemp paths whose random suffix can hold 'S1'; match the item form (e.g. '- S1:') instead
 - [x] git fails in the verifier's copy when the workspace is a git worktree: the copy's .git file points at the worktree's gitdir outside the copy, so git diff and git status fail and items read cannot_verify (C2, C3, S5 on a live runciter run, 2026-11-30)
 - [x] in the verifier's shell pnpm vitest tried to install from the network and was denied, so an item that runs the project's tests read cannot_verify (C1 on the same live runciter run)
+- [ ] on a rebuild under the host half (D57 fallback-on-a-mac) the tester's session and seed check still read the live tree, since the host half makes its own seed: red_first_from_host passes no baseline, so a contained rebuild's tests are still judged against the first attempt
 
 ## Harvest  *(run `/plumbbob:harvest` at each step boundary, after green)*
 
@@ -240,3 +241,51 @@ folder, so it rides the branch into the PR.)*
   **5.** The CHANGELOG has a new Unreleased heading
 
   v0.14.0 was cut after range 1, so step 9 opened `## Unreleased` at the top of `CHANGELOG.md` with one Added entry for `tester_files` and one Changed entry for the three prompts. The README's protocol section and its "Red-first tests" bullet say the same. `keyframes.md` is untouched; its wording is step 10's.
+
+- 2026-12-01 — step 10 checkpointed · 7a8964510 — docs(keyframes): say what a kept test is (26m)
+
+  **Summary**: `keyframes.md` gains one Decision, uncommitted until you approve its wording, and `npx @robmclarty/keyframes check` passes with it (exit 0, the same two over-budget warnings as before). The wording to approve is: **D15 (kept-tests-are-work)**: "A test the tester wrote and the harness kept is part of the work. It is written beside the project's own tests, in their form, it stays in the workspace when the run ends, and the run's summary lists it by path. A hidden test is never left there and never listed." Its because line reads: "removing it would remove the tests the build was made to pass, and a caller that commits the workspace has to tell the tester's files from the build's." The README's red-first paragraph now says the same. This step asked for Opus and was built on Fable.
+
+  1. The Decision is D14 (kept-tests-are-work) of the plan, carried over as keyframes D15 under the same slug.
+  2. The last sentence, about hidden tests, repeats part of keyframes C12 (hidden-holdout) on purpose.
+  3. The README gained a sentence of advice the plan did not spell out.
+  4. The plan was already over keyframes' word budget, and this adds 85 words.
+  5. The model row: the plan asked for Opus on this step.
+
+  **Readout**:
+
+  ```text
+  check        green: 1 of 1 checks
+  proof        met: `npx @robmclarty/keyframes check` · exit 0 · 1.2s
+  decisions    3 of 3 honored
+  constraints  7 of 7 honored
+  plumb        seam 2 · reach 0 · out 0
+  diff         +12 -3 across 2 files
+               - README.md +6 -3
+               - keyframes.md +6 -0
+  spent        26 min · 3 turns · 157s gate · green first run
+  ```
+
+  **Verdict**: ● Plumb
+
+  **Recommendation**: Approve the wording as it stands, or reply with the words you want changed and I will rewrite it before it lands. It says only what steps 8 and 9 already made true, in the plain form the file's other Decisions use, and nothing in `keyframes.md` is committed until you say `looks good`.
+
+  **1.** The Decision is D14 (kept-tests-are-work) of the plan, carried over as keyframes D15 under the same slug.
+
+  It sits last in `## Decisions`, after D14 (lessons-to-the-project). It answers the two things the proof names: whether a kept test is part of the work (yes) and where it is written (beside the project's own tests, in their form). It also says the test stays and that the summary lists it, which is what steps 8 and 9 built, so the Decision describes behavior that already holds: the tester's prompt (`src/tester/presets/red_first.md`, lines 29 and 30) and `tester_files` in the summary.
+
+  **2.** The last sentence, about hidden tests, repeats part of keyframes C12 (hidden-holdout) on purpose.
+
+  "Kept" covers both the visible tests and the hidden share, since the harness keeps both after the seed run. Without the sentence the Decision could read as saying a hidden test stays in the workspace and is listed too, which C12 (hidden-holdout) and the plan's C2 (nothing-hidden-leaves) forbid. If you would rather not repeat C12, the alternative is to open on "A visible test the tester wrote" and drop the sentence, which saves 11 words.
+
+  **3.** The README gained a sentence of advice the plan did not spell out.
+
+  The red-first paragraph now ends: "Commit it with the build, or delete it yourself; volley removes none." The rest of the change restates the Decision. That last sentence is mine, added because a reader who finds new test files after a run wants to know what to do with them. Cut it if it says more than you want.
+
+  **4.** The plan was already over keyframes' word budget, and this adds 85 words.
+
+  The check warned before this step at 2205 words of 2000 and warns now at 2290. It also warns that the Map has 8 parts against a budget of 7. Both are warnings and the check exits 0, so the proof is met, but `--strict` would fail on either. Trimming the file is outside this step.
+
+  **5.** The model row: the plan asked for Opus on this step.
+
+  The session runs Fable and I did not raise that before writing, as the build skill asks. The whole step is 6 lines of `keyframes.md` and 6 of the README, so the wording above is everything there is to judge.

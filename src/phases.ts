@@ -6,13 +6,14 @@
  * git checkpoints, the per-iteration archive, and the progress events a
  * trajectory reader follows the run by.
  */
-import { lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { aborted_error } from 'fascicle';
 import type { RunContext, StreamChunk, ToolApprovalHandler } from 'fascicle';
 import { run_builder, TEST_CONFLICT_FILE } from './builder.js';
 import type { BuilderLadder, ConfirmedFailure, PreviousRound } from './builder.js';
 import { with_build_copy } from './build_copy.js';
+import type { CopyOutcome } from './build_copy.js';
 import {
   collect_changes,
   collect_patch,
@@ -102,8 +103,10 @@ import type {
   Verdict,
 } from './types.js';
 import { git_checkpoint, iteration_dir, run_state_dir, state_root_within } from './workspace.js';
+import { contain } from './workspace_tools.js';
 import {
   build_root,
+  linked_install_env,
   linked_modules,
   linked_modules_env,
   mirror_package_modules,
@@ -212,6 +215,14 @@ export type PhaseDeps = {
    * build root is not a git repo — then the run reports no changes at all
    * rather than guessing at them. */
   baseline: string | null;
+  /** Set on a rebuild alone (D19 (base-only-when-differs) in
+   * `.plumbbob/builds/2026-11-28-runciter-0-5-1-say-what-volley-knows-on-the-wire/`):
+   * the run was given the revision its task began from and the build root
+   * is already past it, so `baseline` is that revision and not HEAD, and
+   * the contract seat and the tester read a checkout of it in place of a
+   * copy of the build root (`with_base_checkout`). `head` is the build
+   * root's own commit when the run began, which a restart goes back to. */
+  rebuild?: { head: string | null };
   check?: CheckGate;
 };
 
@@ -558,7 +569,10 @@ export type RedFirstSeat = Pick<RedFirstDeps, 'engine_for'>;
 
 /** `tests`: under `--verify always`, before the first build, the red-first
  * tester writes one test per contract item in a throwaway copy of the build
- * root, which is still the seed. The harness then runs each test alone on a
+ * root, which is still the seed; on a rebuild, in a copy of a checkout of
+ * the baseline with the build root's install linked in (D9
+ * (base-is-the-seed), D20 (install-linked-in)), since the build root holds
+ * an earlier attempt. The harness then runs each test alone on a
  * copy of the seed, with no model call and the check's environment: one that
  * passes there on a scenario item, or can't run, is rejected and kept in the
  * run's archive with the reason, and never reaches the workspace. A share
@@ -584,35 +598,53 @@ export async function red_first_phase(
   if (hidden_tests_on_host()) return red_first_from_host(deps, items, s, ctx);
   renderer.phase_start(s.iteration, 'tester');
   const root = resolve(build_root(config.workspace, config.worktree));
-  const copy = {
+  const live = {
     seed_root: root,
     linked_modules: linked_modules(config.workspace, config.worktree),
     keep_out: [config.workspace, run_state_dir(config)],
   };
-  let wrote: Awaited<ReturnType<typeof run_red_first_tester>>;
-  try {
-    wrote = await run_red_first_tester(
-      { ...copy, config, engine_for: seat.engine_for, on_chunk: renderer.tester_chunk },
-      { items },
-      ctx,
-    );
-  } catch (err) {
-    throw phase_error('tester', s.iteration, err);
-  }
-  if (!wrote.ok) throw phase_error('tester', s.iteration, new Error(wrote.reason));
-  const { plan, notes, result } = wrote.value;
-  const folded = accumulate(s, 'tester', result, tester_model(config));
-  const record = folded.tester;
-  if (record === null) throw phase_error('tester', s.iteration, new Error("the tester's session left no record"));
-  tester_ended(renderer, s, folded, record);
-  notes.forEach((note) => renderer.warn(`tester: ${note.subject} ${note.reason}`));
+  // The session and the seed check read one seed: the build root, or on a
+  // rebuild one checkout of the baseline, held until both are done.
+  const write_and_check = async (copy: typeof live, env: Record<string, string>) => {
+    let wrote: Awaited<ReturnType<typeof run_red_first_tester>>;
+    try {
+      wrote = await run_red_first_tester(
+        { ...copy, config, engine_for: seat.engine_for, on_chunk: renderer.tester_chunk },
+        { items },
+        ctx,
+      );
+    } catch (err) {
+      throw phase_error('tester', s.iteration, err);
+    }
+    if (!wrote.ok) throw phase_error('tester', s.iteration, new Error(wrote.reason));
+    const { plan, notes, result } = wrote.value;
+    const folded = accumulate(s, 'tester', result, tester_model(config));
+    const record = folded.tester;
+    if (record === null) throw phase_error('tester', s.iteration, new Error("the tester's session left no record"));
+    tester_ended(renderer, s, folded, record);
+    notes.forEach((note) => renderer.warn(`tester: ${note.subject} ${note.reason}`));
 
-  const checked = await check_on_seed(plan.tests, {
-    ...copy,
-    env: check_env(deps),
-    abort: ctx.abort,
-    ...held_seed_check(deps, ctx.abort),
-  });
+    const checked = await check_on_seed(plan.tests, {
+      ...copy,
+      env,
+      abort: ctx.abort,
+      ...held_seed_check(deps, ctx.abort),
+    });
+    return { plan, folded, record, checked };
+  };
+  const tried =
+    deps.rebuild === undefined
+      ? { ok: true as const, value: await write_and_check(live, check_env(deps)) }
+      : await with_base_checkout(deps, root, (seed) =>
+          write_and_check(
+            { ...live, seed_root: seed.root, linked_modules: seed.linked_modules },
+            // The checkout links the build root's install whatever the run, so
+            // pnpm is told not to verify it, as on the verifier's seed.
+            { ...check_env(deps), ...linked_install_env(seed.linked_modules) },
+          ),
+        );
+  if (!tried.ok) throw phase_error('tester', s.iteration, new Error(`the seed checkout was refused: ${tried.reason}`));
+  const { plan, folded, record, checked } = tried.value;
   checked.rejected.forEach((test) => renderer.warn(`tester: the test for ${test.item} was rejected: ${test.reason}`));
   const guards = checked.accepted.filter((test) => !test.seen_to_fail).map((test) => test.item);
   const archive = archive_seed_check(config, { ...checked, untested: plan.untested });
@@ -655,6 +687,37 @@ function tester_ended(renderer: Renderer, s: LoopState, folded: LoopState, recor
   }
 }
 
+/** On a rebuild, the visible tests that can be placed, and the ones stood
+ * down as untested (D16 (taken-path-stands-down)): the tester wrote against
+ * the baseline, and the build root may hold an earlier attempt's kept test
+ * at a path it chose. A test with a file whose path is taken by other
+ * content is not placed; its item is still the verifier's to judge. */
+function stand_down_taken(
+  root: string,
+  visible: readonly AcceptedTest[],
+): { visible: AcceptedTest[]; stood_down: Array<{ item: string; reason: string }> } {
+  const other_content = (path: string, content: string): boolean => {
+    try {
+      const target = contain(root, path);
+      return existsSync(target) && readFileSync(target, 'utf8') !== content;
+    } catch {
+      // A path that can't be read here is `place_tests`'s to refuse.
+      return false;
+    }
+  };
+  const taken = (test: AcceptedTest): string | null =>
+    test.files.find((file) => other_content(file.path, file.content))?.path ?? null;
+  return {
+    visible: visible.filter((test) => taken(test) === null),
+    stood_down: visible.flatMap((test) => {
+      const path = taken(test);
+      if (path === null) return [];
+      const reason = `${path} is already in the build root with other content, from before this run, so its test was not placed`;
+      return [{ item: test.item, reason }];
+    }),
+  };
+}
+
 /** Place and lock the visible red-first tests and record them, with the
  * hidden share as `kept` holds it: the tail of the `tests` step, wherever
  * its tests were written. */
@@ -673,7 +736,9 @@ function keep_red_first(
   },
 ): LoopState {
   const { config } = deps;
-  const { root, record, visible, kept, archive } = tests;
+  const { root, record, kept, archive } = tests;
+  const { visible, stood_down } = deps.rebuild === undefined ? { visible: tests.visible, stood_down: [] } : stand_down_taken(root, tests.visible);
+  stood_down.forEach((test) => deps.renderer.warn(`tester: the test for ${test.item} was stood down: ${test.reason}`));
   const before = snapshot_changes(change_options(deps, root));
   try {
     place_tests(root, visible);
@@ -691,7 +756,7 @@ function keep_red_first(
     tester: record,
     accepted: visible,
     rejected: tests.rejected,
-    untested: tests.untested,
+    untested: [...tests.untested, ...stood_down],
     archive,
     lock,
     hidden: kept,
@@ -779,7 +844,9 @@ function contract_goal(config: ResolvedConfig): string {
 /** `contract`: under `--verify always`, before the tests and the first
  * build, the contract seat reads the goal and a throwaway copy of the build
  * root, which is still the seed, and drafts the items the build is judged
- * against (part 1). It sees no implementation, since none exists yet, and
+ * against (part 1). On a rebuild it reads a checkout of the baseline, with
+ * the build root's install linked in, in that copy's place. It sees no
+ * implementation, since the seed holds none, and
  * nothing it does reaches the build (keyframes C1
  * (only-the-builder-changes-the-build)). The contract is written to the
  * run's state directory by rename, where a resume reads it back, and opens
@@ -794,36 +861,46 @@ export async function contract_run_phase(
   const { config, renderer } = deps;
   const n = s.iteration;
   renderer.phase_start(n, 'contract');
-  const copied = await with_build_copy(
-    {
-      build_root: resolve(build_root(config.workspace, config.worktree)),
-      linked_modules: linked_modules(config.workspace, config.worktree),
-      keep_out: [config.workspace, run_state_dir(config)],
-      prefix: 'volley-contract-',
-    },
-    async (copy) => {
-      const held = engine_for(copy.root);
-      try {
-        const seat_deps: ContractDeps = {
-          engine: held.engine,
-          config,
-          seed_root: copy.root,
-          on_chunk: renderer.critic_chunk,
-        };
-        return await run_contract(
-          make_contract_step(seat_deps),
-          seat_deps,
-          { goal: contract_goal(config), caller: config.caller_items ?? [] },
-          ctx,
-        );
-      } catch (err) {
-        throw phase_error('contract', n, err);
-      } finally {
-        await held.dispose();
-      }
-    },
-  );
-  if (!copied.ok) throw phase_error('contract', n, new Error(`the seed's copy was refused: ${copied.reason}`));
+  const root = resolve(build_root(config.workspace, config.worktree));
+  const draft = async (seed_root: string) => {
+    const held = engine_for(seed_root);
+    try {
+      const seat_deps: ContractDeps = {
+        engine: held.engine,
+        config,
+        seed_root,
+        on_chunk: renderer.critic_chunk,
+      };
+      return await run_contract(
+        make_contract_step(seat_deps),
+        seat_deps,
+        { goal: contract_goal(config), caller: config.caller_items ?? [] },
+        ctx,
+      );
+    } catch (err) {
+      throw phase_error('contract', n, err);
+    } finally {
+      await held.dispose();
+    }
+  };
+  // On a rebuild the build root holds an earlier attempt, so the seat reads
+  // a checkout of the baseline, which holds none (D9 (base-is-the-seed)).
+  const copied =
+    deps.rebuild === undefined
+      ? await with_build_copy(
+          {
+            build_root: root,
+            linked_modules: linked_modules(config.workspace, config.worktree),
+            keep_out: [config.workspace, run_state_dir(config)],
+            prefix: 'volley-contract-',
+          },
+          (copy) => draft(copy.root),
+        )
+      : await with_base_checkout(deps, root, (seed) => draft(seed.root));
+  if (!copied.ok) {
+    const what = deps.rebuild === undefined ? "the seed's copy was refused" : 'the seed checkout was refused';
+    throw phase_error('contract', n, new Error(`${what}: ${copied.reason}`));
+  }
   const drafted = copied.value;
   if (!drafted.ok) throw phase_error('contract', n, new Error(drafted.reason));
   const { contract, left_out, result } = drafted.value;
@@ -1099,9 +1176,32 @@ async function standing_tests_rerun(deps: PhaseDeps, root: string, ctx: RunConte
  * gets the reason, and every `pass` stands as not checked against the seed.
  */
 async function with_seed<T>(deps: PhaseDeps, root: string, body: (seed: SeedOption) => Promise<T>): Promise<T> {
-  const { config } = deps;
   if (deps.baseline === null) return body({ refused: 'has no commit to check out, since the build root is not a git repository' });
-  const checked_out = await with_seed_checkout(
+  const checked_out = await with_base_checkout(deps, root, body);
+  return checked_out.ok ? checked_out.value : body({ refused: `checkout was refused: ${checked_out.reason}` });
+}
+
+/** A checkout of the run's baseline and the real path of the install linked
+ * into it, which a copy of it needs to keep the link; null with none. */
+type BaseCheckout = { root: string; linked_modules: string | null };
+
+/**
+ * Run `body` over a throwaway checkout of the run's baseline with the build
+ * root's install linked in (`link_seed_modules`, D20 (install-linked-in)):
+ * the verifier's seed on every full run, and on a rebuild the seed the
+ * contract seat reads and the tester writes and is checked against. It
+ * holds the baseline's tracked files and nothing else of the build root, so
+ * an untracked file such as a `.env` is absent. Refused, the body never
+ * running, with no baseline or a checkout git refuses.
+ */
+async function with_base_checkout<T>(
+  deps: PhaseDeps,
+  root: string,
+  body: (seed: BaseCheckout) => Promise<T>,
+): Promise<CopyOutcome<T>> {
+  const { config } = deps;
+  if (deps.baseline === null) return { ok: false, reason: 'the build root has no commit to check out' };
+  return with_seed_checkout(
     { workspace: config.workspace, baseline: deps.baseline, keep_out: [run_state_dir(config)] },
     async (seed_root) =>
       body({
@@ -1109,7 +1209,6 @@ async function with_seed<T>(deps: PhaseDeps, root: string, body: (seed: SeedOpti
         linked_modules: link_seed_modules(root, seed_root, linked_modules(config.workspace, config.worktree)),
       }),
   );
-  return checked_out.ok ? checked_out.value : body({ refused: `checkout was refused: ${checked_out.reason}` });
 }
 
 /** Link the build root's install into the seed's checkout, and return its
@@ -1284,14 +1383,19 @@ export function restart_phase(deps: PhaseDeps, s: LoopState): LoopState {
   if (!config.worktree || reason === null) {
     throw phase_error('builder', n, new Error('a restart needs --worktree and a spent first half, and has neither'));
   }
-  if (deps.baseline === null) {
+  // The commit the worktree was made from. On a rebuild that is not the
+  // baseline the build is judged from: the worktree's branch began at the
+  // workspace's HEAD, and going back past it would drop the caller's own
+  // commits from the branch a converged run merges back.
+  const seed = deps.rebuild === undefined ? deps.baseline : deps.rebuild.head;
+  if (seed === null) {
     throw phase_error('builder', n, new Error("the worktree has no commit to go back to, so the run can't restart"));
   }
   try {
     reset_worktree({
       workspace: config.workspace,
       branch: worktree_branch(config.run_id),
-      seed: deps.baseline,
+      seed,
       warn: renderer.warn,
     });
     restore_locked(resolve(build_root(config.workspace, true)), run_state_dir(config), s.red_first?.lock ?? []);

@@ -6,9 +6,10 @@
  * substrate.
  *
  *   run_volley
+ *   ├─ resolve a given baseline         a full run's only; a bad revision is a config error
  *   ├─ initialize the run's state (or preserve it, on resume)
  *   ├─ with_worktree                    off unless --worktree
- *   │  ├─ capture the change baseline
+ *   │  ├─ capture the change baseline   HEAD, or the given baseline when the build root is past it
  *   │  ├─ run_loop                      run the flow (streamed when a sink is given), then the final summary
  *   │  └─ integrate                     a successful --worktree --git run only
  *   └─ report a kept checkout, or a salvaged branch (re-stamping the summary)
@@ -31,7 +32,7 @@ import type { Engine, RunOptions, Step, TrajectoryLogger } from 'fascicle';
 import type { VerifierSandboxOptions } from './engine.js';
 import type { SandboxProbes } from './preflight.js';
 import type { BashExecutor } from './builder/tools.js';
-import { capture_baseline, resolve_baseline } from './changes.js';
+import { capture_baseline, differs_from, resolve_baseline } from './changes.js';
 import { detect_containment } from './containment.js';
 import { create_seat_engines, create_volley_engine, dispose_seat_engines } from './engine.js';
 import type { SeatEngines } from './engine.js';
@@ -103,6 +104,16 @@ export type OrchestratorDeps = {
   /** Who is calling, as a full run's entry in the real-use ledger names it:
    * `cli`, `acp` or `protocol`; `api` when an embedder names none. */
   caller?: string;
+  /** The revision a full run's task began from, for a run started again in
+   * a build root that already holds an earlier attempt (D9
+   * (base-is-the-seed) in
+   * `.plumbbob/builds/2026-11-28-runciter-0-5-1-say-what-volley-knows-on-the-wire/`).
+   * When the build root is past it, its HEAD another commit or a tracked
+   * file changed, every seed is a checkout of this revision and the change
+   * set is measured from it, so the earlier attempt is judged as part of
+   * the build. A build root that isn't past it, a run with none given, and
+   * every run without `--verify always` take HEAD as they always have. */
+  baseline?: string;
 };
 
 export async function run_volley(
@@ -118,6 +129,9 @@ export async function run_volley(
     const refusal = verifier_sandbox_refusal(config.critic_provider, deps.env ?? process.env, deps.sandbox_probes);
     if (refusal !== null) throw config_error(`the claude_cli verifier can't be held here: ${refusal}`);
   }
+  // Before any state is written, so a revision that isn't a commit fails
+  // first. Only a full run reads it: every other run is as it was.
+  const given = full_run(config) && deps.baseline !== undefined ? resolve_baseline(config.workspace, deps.baseline) : null;
 
   if (resume_from === null) {
     initialize_run_state(config);
@@ -170,8 +184,19 @@ export async function run_volley(
         // the worktree exists and before the builder writes anything. Null when the
         // build root is not a git repo — then the run reports no changes at all
         // rather than guessing at them.
-        const baseline = capture_baseline(build_root(config.workspace, config.worktree));
-        const result = await run_loop(config, deps, resume_from, null, baseline);
+        const root = build_root(config.workspace, config.worktree);
+        const head = capture_baseline(root);
+        // A rebuild: the build root already holds work past the revision the
+        // task began from, so that revision is the seed and not HEAD (D19
+        // (base-only-when-differs)).
+        const rebuild = given !== null && differs_from(root, given) ? { head } : null;
+        if (rebuild !== null) {
+          renderer.info(
+            `baseline: ${String(given)}; the build root is past it, so every seed is a checkout of it ` +
+              'and what the build root already holds is judged as part of the build',
+          );
+        }
+        const result = await run_loop(config, deps, resume_from, null, rebuild === null ? head : given, rebuild);
         // Integration: a *successful* `--worktree --git` run squash-merges the
         // phase branch's checkpoints onto the workspace branch before teardown
         // discards it. Any non-success outcome (cost cap, budget, interrupt,
@@ -222,6 +247,7 @@ async function run_loop(
   resume_from: LoopState | null,
   bash_executor: BashExecutor | null,
   baseline: string | null,
+  rebuild: { head: string | null } | null = null,
 ): Promise<RunResult> {
   const { renderer } = deps;
 
@@ -255,6 +281,7 @@ async function run_loop(
     renderer,
     bash_executor,
     baseline,
+    ...(rebuild !== null ? { rebuild } : {}),
     ...(deps.check !== undefined ? { check: deps.check } : {}),
   };
   const flow = full_run(config)
