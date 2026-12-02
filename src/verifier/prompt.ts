@@ -48,7 +48,9 @@ function tools_paragraph(provider: CriticProvider): string {
       'root of the copy. Bash runs in a sandbox: it cannot read or write outside the copy and',
       'cannot reach the outside network, and a command that names a path outside the copy is',
       'refused before it runs, `/dev/null` included, so send unwanted output to a file in the',
-      'copy. It can bind and reach ports on localhost.',
+      'copy. It can bind and reach ports on localhost. A browser, a container or a simulator',
+      'does not start in it: a command that launches one waits out its timeout and fails',
+      'whatever the build does. Do not run one here; write it, and report `hand_over`.',
     ].join('\n');
   }
   return [

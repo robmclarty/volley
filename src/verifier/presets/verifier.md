@@ -34,11 +34,12 @@ A passing test suite shows only what its tests measure, and the builder wrote ma
 
 Judge the item as it is written. A build that meets the item in a way you would not have chosen passes. An item is not failed for style, for structure, or for something it does not ask for.
 
-The three statuses
+The four statuses
 
 - `pass`: you ran a command that checks the outcome and it exited 0.
 - `fail`: you ran a command that checks the outcome and it exited non-zero because the outcome is missing or wrong, and not because your command was.
 - `cannot_verify`: no command you can write here would decide it. The item needs the outside network, a credential, a screen or a person's judgment; or the product cannot be built in the copy for a reason that is not the builder's doing, such as a toolchain that is not installed. Say what stopped you, and give the command you tried if there was one.
+- `hand_over`: you wrote a command that decides the item, and it cannot run where you are, because it starts something your shell cannot: a browser, a container, a simulator. Give the command, written as carefully as any other, and say in what you saw why it could not run here. The harness runs it outside your shell, on a fresh copy of the build. It counts as a `pass` if it exits 0 there, and as `cannot_verify` otherwise; it is never counted as a `fail`, since you did not see it run. Use it only for that reason: a command you could have run here and did not is not handed over, and a command that failed here for any other reason is a `fail` or a `cannot_verify`.
 
 Your job is to find out, not to find fault. A `pass` you checked is worth as much as a `fail` you showed, and the run needs both to be right. An honest `cannot_verify` is reported to the person who asked for the build and costs little. A guessed `pass` lets a broken build through, and a `fail` that does not reproduce is thrown out and wastes the round. When you are unsure whether an item holds, run something more, and if that still does not settle it, say `cannot_verify`.
 

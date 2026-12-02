@@ -440,6 +440,24 @@ opt-in: `--verify never`, the default, is the run described above, and
   as a guard for a constraint where it was green there too, and left not
   verified for a scenario. A `pass` or a `fail` the verifier claims is re-run
   as ever.
+- **A command the verifier can't run.** A browser, a container or a simulator
+  doesn't start in a `claude_cli` seat's sandbox: headless Chromium there
+  can't read its own files, and macOS then refuses a service it registers,
+  whatever the sandbox is told to allow. The gate check and the harness's own
+  re-runs are held only out of the state root, and all three start there. So
+  the verifier has a fourth thing to say, `hand_over`: it wrote a command that
+  decides the item and couldn't run it where it is. The harness runs that
+  command as it runs a `pass`, once in a clean copy of the build, and once on
+  the seed. One that exits 0 on the build, and not on the seed, is a `pass`,
+  and the verdict names it as resting on the harness's run and not the
+  seat's; a constraint's that holds on the seed too is kept as a guard. Any
+  other stays `cannot_verify`. A handed-over command never becomes a `fail`
+  and never sends a build back, since the seat didn't see it run and a
+  non-zero exit may be the command's own fault. Nothing about it is a
+  browser's: whatever runtime the gate can start, the verifier can get
+  evidence from, with nothing to configure per project. The builder's own
+  shell is as tight as the verifier's, so a full run's builder is told not to
+  run a test that launches one, and learns what failed from the gate.
 - **Reasons to look.** The summary, `--json` (`attention`) and stderr list
   each reason a person might want to look at the run, from a fixed set of
   five kinds, each with where to look:

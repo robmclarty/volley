@@ -67,16 +67,32 @@ function with_conflict_section(body: string, conflict: boolean): string {
   return conflict ? `${body}\n\n${test_conflict_section()}` : body;
 }
 
-export function compose_builder_system(conflict = false): string {
-  return with_conflict_section(
-    [
-      'You are the builder inside the volley harness: an autonomous agent',
-      'iterating on a workspace until it satisfies a task and its acceptance',
-      'criteria. Work directly in the current working directory. Plan',
-      'internally, make the changes, and verify your own work before finishing.',
-    ].join('\n'),
-    conflict,
-  );
+/** What a builder held in Claude Code's sandbox is told of its shell: what
+ * does not start there, so it does not wait out a launch that can't succeed.
+ * In three live runs each builder ran the project's browser tests, each launch
+ * hung for its whole timeout, and each left a browser behind. */
+function sandboxed_shell_section(): string {
+  return [
+    'Your shell runs in a sandbox. A browser, a container or a simulator does not',
+    'start in it: a test that launches one waits out its timeout and fails here',
+    'whatever your work does. Do not run such a test to check your work, and do',
+    "not change it or its timeout to get past this. Run the tests that don't need",
+    "one. The harness runs the project's whole check outside this sandbox when",
+    'you finish, and anything that fails there comes back to you.',
+  ].join('\n');
+}
+
+/** The `claude_cli` builder's system prompt. `sandboxed` adds what its shell
+ * cannot start, for the full run's builder alone; every other run's prompt is
+ * the one it always was. */
+export function compose_builder_system(conflict = false, sandboxed = false): string {
+  const identity = [
+    'You are the builder inside the volley harness: an autonomous agent',
+    'iterating on a workspace until it satisfies a task and its acceptance',
+    'criteria. Work directly in the current working directory. Plan',
+    'internally, make the changes, and verify your own work before finishing.',
+  ].join('\n');
+  return with_conflict_section(sandboxed ? `${identity}\n\n${sandboxed_shell_section()}` : identity, conflict);
 }
 
 /** Walk up from this module to the package root (works from src/ under tsx
@@ -141,7 +157,7 @@ export function compose_builder_system_local(
 function resolve_builder_system(config: ResolvedConfig, tool_set?: ToolSet): string {
   const conflict = config.verify === 'always';
   return config.builder_provider === 'claude_cli'
-    ? compose_builder_system(conflict)
+    ? compose_builder_system(conflict, builder_sandboxed(config))
     : compose_builder_system_local(tool_set, config.builder_max_tool_calls, conflict);
 }
 

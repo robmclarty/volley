@@ -50,6 +50,19 @@ describe('parse_report', () => {
     ).toBe(true);
   });
 
+  it('takes a hand-over that names the command it hands over, and refuses one that names none', () => {
+    const handed = parse_report({
+      results: [{ item: 'C1', status: 'cannot_verify', command: 'pnpm vitest run test/render', saw: 'no browser starts here', hand_over: true }],
+    });
+    expect(handed.ok && handed.value.results[0]).toMatchObject({ status: 'cannot_verify', hand_over: true });
+    expect(parse_report({ results: [{ item: 'C1', status: 'cannot_verify', saw: 'no browser starts here', hand_over: true }] })).toEqual({
+      ok: false,
+      reason: 'results[0] (C1).command: a hand-over names the command to run',
+    });
+    // Only a cannot_verify hands over, and only with `true`.
+    expect(parse_report({ results: [{ item: 'C1', status: 'cannot_verify', command: 'x', saw: 'y', hand_over: false }] }).ok).toBe(false);
+  });
+
   it('refuses a result that says nothing of what it saw', () => {
     expect(refusal({ results: [{ item: 'C1', status: 'cannot_verify', saw: ' ' }] })).toBe(
       'results[0] (C1).saw: say what was seen',

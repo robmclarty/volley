@@ -31,7 +31,15 @@
  *   `cannot_verify` too: the command was never shown to fail without the
  *   build. With no `seed` given (`volley verify`) a `pass` counts as it
  *   always has.
- * - A `cannot_verify` the seat gave stays as it is, and nothing runs.
+ * - A `cannot_verify` the seat gave stays as it is, and nothing runs, unless
+ *   it is a hand-over (`hand_over`): a command the seat wrote to decide the
+ *   item and could not run in its own sandbox, where a browser, a container
+ *   or a simulator does not start. The harness runs it as it runs a `pass`:
+ *   once in a clean copy, where it must exit 0, and under a full run once on
+ *   the seed, where it must not. One that holds becomes a `pass`, marked
+ *   `handed_over`; any other stays `cannot_verify`. It never becomes a
+ *   `fail`: the seat never saw the command run, so a non-zero exit may be the
+ *   command's fault, and nothing unproved sends a build back.
  *
  * From round 2 the run also holds a record of the commands that stood at the
  * last verified round (`RecordedCommand`), and `rerun_recorded` runs every
@@ -126,7 +134,9 @@ type Check =
  * `cannot_verify`, its check saying why. `regression` marks a result the
  * regression re-run gave, with the round its command was recorded in; the
  * seat said nothing of it this round, and `claimed` is what the record
- * held. */
+ * held. `handed_over` marks a result whose command the seat could not run
+ * and the harness did: its `claimed` is `cannot_verify`, and its status is
+ * the harness's alone. */
 type CheckedResult = {
   item: string;
   status: ItemStatus;
@@ -135,6 +145,7 @@ type CheckedResult = {
   saw: string;
   check: Check;
   regression?: { recorded_in: number };
+  handed_over?: true;
 };
 
 /** A finding beyond the contract after the harness; `regression` as on a
@@ -402,6 +413,16 @@ async function check_result(result: ItemResult, options: ReproduceOptions, refut
   if (result.status === 'cannot_verify') {
     const from_gate = gate_result(result.item, result.command, options.gate);
     if (from_gate !== null) return { ...base, ...from_gate };
+    if (result.hand_over === true && result.command !== undefined) {
+      const check = await check_pass(result.item, result.command, options);
+      return {
+        ...base,
+        status: check.outcome === 'reproduced' ? 'pass' : 'cannot_verify',
+        command: result.command,
+        check,
+        handed_over: true,
+      };
+    }
     return {
       ...base,
       status: 'cannot_verify',

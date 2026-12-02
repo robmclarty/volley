@@ -13,6 +13,13 @@
  * same terms: a command, or nothing. A `cannot_verify` says why in `saw`, and
  * needs no command, since it claims nothing the harness could re-run.
  *
+ * One `cannot_verify` does ask for a run: a hand-over (`hand_over: true`). The
+ * seat wrote a command that decides the item and could not run it where it
+ * is, since a browser, a container or a simulator does not start in a seat's
+ * sandbox. It names the command, and the harness runs it where the gate check
+ * runs (`reproduce.ts`). A hand-over with no command hands nothing over, and
+ * is refused.
+ *
  * Nothing here throws for what it was handed. `parse_report` returns a result
  * whose refusal names the entry at fault, for the caller to record or hand
  * back to the seat.
@@ -51,6 +58,7 @@ const item_result_schema = z.discriminatedUnion('status', [
     status: z.literal('cannot_verify'),
     command: command_schema.optional(),
     saw: saw_schema,
+    hand_over: z.literal(true).optional(),
   }),
 ]);
 
@@ -65,11 +73,20 @@ const finding_schema = z.object({
   saw: saw_schema,
 });
 
-/** The verifier's whole report. */
-const verifier_report_schema = z.object({
-  results: z.array(item_result_schema),
-  findings: z.array(finding_schema).default([]),
-});
+/** The verifier's whole report. A hand-over names the command it hands
+ * over. */
+const verifier_report_schema = z
+  .object({
+    results: z.array(item_result_schema),
+    findings: z.array(finding_schema).default([]),
+  })
+  .superRefine((report, ctx) => {
+    report.results.forEach((result, index) => {
+      if (result.status === 'cannot_verify' && result.hand_over === true && result.command === undefined) {
+        ctx.addIssue({ code: 'custom', path: ['results', index, 'command'], message: 'a hand-over names the command to run' });
+      }
+    });
+  });
 
 export type ItemResult = z.infer<typeof item_result_schema>;
 export type ItemStatus = ItemResult['status'];

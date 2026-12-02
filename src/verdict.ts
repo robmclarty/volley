@@ -208,6 +208,8 @@ export function tally_verdict(input: TallyInput): VerdictRecord {
     .map((result) => result.item);
   // A result the seat could not verify, taken from the gate the harness ran.
   const from_gate = checked.filter((result) => result.check.outcome === 'gate').map((result) => result.item);
+  // A pass the seat could not run and handed over, on the harness's run alone.
+  const handed_over = checked.filter((result) => result.handed_over === true && result.status === 'pass').map((result) => result.item);
 
   const reasons: string[] = [];
   if (!gate_green) reasons.push('the gate is red');
@@ -230,6 +232,9 @@ export function tally_verdict(input: TallyInput): VerdictRecord {
   if (guards.length > 0) reasons.push(`a constraint's pass that exits 0 on the seed too, kept as a guard: ${guards.join(', ')}`);
   if (from_gate.length > 0) {
     reasons.push(`named the run's own gate, so taken from the gate the harness ran green this round: ${from_gate.join(', ')}`);
+  }
+  if (handed_over.length > 0) {
+    reasons.push(`a pass the verifier handed over, on the harness's run of its command and not the seat's: ${handed_over.join(', ')}`);
   }
   // Named after the status is settled, which it never moves: a report, not
   // a refusal (D63 (standing-tests-in-seed-form)).
@@ -372,6 +377,7 @@ function item_evidence(item: ContractItem, result: CheckedResult | undefined, fa
     command: result?.command ?? null,
     saw: result?.saw ?? null,
     check: result?.check ?? null,
+    ...(result?.handed_over === true ? { handed_over: true } : {}),
     failures: failures.filter((record) => record.subject === item.id && record.source !== 'beyond_contract' && record.source !== 'review_lead'),
   };
 }

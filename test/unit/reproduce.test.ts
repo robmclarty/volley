@@ -325,6 +325,103 @@ describe('reproduce_report: a cannot_verify', () => {
   });
 });
 
+describe('reproduce_report: a cannot_verify that hands its command over', () => {
+  const handed = (item: string, command: string): VerifierReport => ({
+    results: [{ item, status: 'cannot_verify', command, saw: 'no browser starts in the sandbox', hand_over: true }],
+    findings: [],
+  });
+
+  it('is run by the harness once in a clean copy, and stands as a pass when it exits 0', async () => {
+    const at = places();
+    try {
+      const counter = join(at.outside, 'count');
+      const checked = await reproduce_report(handed('C1', counted(counter, 'grep -q original a.txt')), options(at));
+      expect(checked.results[0]).toMatchObject({
+        item: 'C1',
+        status: 'pass',
+        claimed: 'cannot_verify',
+        handed_over: true,
+        check: { outcome: 'reproduced' },
+      });
+      expect(runs(counter)).toBe(1);
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it('stays cannot_verify when it does not exit 0, is never a fail, and refutes nothing', async () => {
+    const at = places();
+    try {
+      const counter = join(at.outside, 'count');
+      for (const rest of ['echo broken; exit 1', 'exit 127', 'kill -9 $$']) {
+        const checked = await reproduce_report(handed('S1', counted(counter, rest)), options(at));
+        expect(checked.results[0]).toMatchObject({
+          status: 'cannot_verify',
+          claimed: 'cannot_verify',
+          handed_over: true,
+          check: { outcome: 'not_reproduced' },
+        });
+        // Nothing unproved is logged against the command either.
+        expect(checked.refuted).toEqual([]);
+      }
+      // One run each: a failure is not tried twice, since it is never confirmed.
+      expect(runs(counter)).toBe(3);
+    } finally {
+      at.cleanup();
+    }
+  });
+
+  it('must fail on the seed as any pass must: a scenario that holds there too is not verified, a constraint is a guard', async () => {
+    const at = places();
+    const seed = realpathSync(mkdtempSync(join(tmpdir(), 'volley-reproduce-seed-')));
+    try {
+      writeFileSync(join(at.root, 'built.txt'), 'the build\n');
+      writeFileSync(join(seed, 'a.txt'), 'original\n');
+      const with_seed = options(at, { seed: { root: seed, linked_modules: null } });
+      // Needs the build: red on the seed.
+      const needs = await reproduce_report(handed('S1', 'test -f built.txt'), with_seed);
+      expect(needs.results[0]).toMatchObject({ status: 'pass', handed_over: true, check: { outcome: 'reproduced', on_seed: { exit_code: 1 } } });
+      // Holds on the seed too.
+      const scenario = await reproduce_report(handed('S2', 'test -f a.txt'), with_seed);
+      expect(scenario.results[0]).toMatchObject({ status: 'cannot_verify', handed_over: true, check: { outcome: 'passes_on_seed' } });
+      const constraint = await reproduce_report(handed('C1', 'test -f a.txt'), with_seed);
+      expect(constraint.results[0]).toMatchObject({ status: 'pass', handed_over: true, check: { outcome: 'reproduced', guard: true } });
+    } finally {
+      at.cleanup();
+      rmSync(seed, { recursive: true, force: true });
+    }
+  });
+
+  it("starts as every re-run does, confined and asked for where the caller confines and asks", async () => {
+    const at = places();
+    try {
+      const asked: string[] = [];
+      const confined: string[] = [];
+      const checked = await reproduce_report(
+        handed('C1', 'true'),
+        options(at, {
+          allow: async (rerun) => {
+            asked.push(`${rerun.on}: ${rerun.command}`);
+            return true;
+          },
+          confine: (file, args) => {
+            confined.push(file);
+            return { file, args: [...args] };
+          },
+        }),
+      );
+      expect(checked.results[0]?.status).toBe('pass');
+      expect(asked).toEqual(['build: true']);
+      expect(confined).toHaveLength(1);
+      // Rejected, it never runs and is not verified.
+      const rejected = await reproduce_report(handed('C1', 'true'), options(at, { allow: async () => false }));
+      expect(rejected.results[0]).toMatchObject({ status: 'cannot_verify', handed_over: true });
+    } finally {
+      at.cleanup();
+    }
+  });
+});
+
 describe("reproduce_report: a cannot_verify that names the run's own gate", () => {
   const cannot = (item: string, command: string): VerifierReport => ({
     results: [{ item, status: 'cannot_verify', command, saw: 'my sandbox refused a socket' }],

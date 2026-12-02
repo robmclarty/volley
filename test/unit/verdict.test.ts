@@ -52,6 +52,11 @@ function unverified(id: string): Result {
   return { item: id, status: 'cannot_verify', claimed: 'cannot_verify', saw: 'no way to run it', check: { outcome: 'not_run' } };
 }
 
+/** A pass the seat could not run and the harness did. */
+function handed_over(id: string): Result {
+  return { ...pass(id), claimed: 'cannot_verify', handed_over: true };
+}
+
 function finding(slug: string, outcome: 'confirmed' | 'refuted'): CheckedFinding {
   const check: CheckedFinding['check'] =
     outcome === 'confirmed'
@@ -65,6 +70,27 @@ function report(results: Result[], findings: CheckedFinding[] = []): CheckedRepo
 }
 
 describe('tally_verdict', () => {
+  it("counts a pass the verifier handed over as a pass, and says whose run it rests on", () => {
+    const verdict = tally_verdict({
+      contract,
+      report: report([pass('S1'), pass('S2'), handed_over('C1')]),
+      gate_green: true,
+      hidden: null,
+    });
+    expect(verdict.status).toBe('satisfied');
+    expect(verdict.counts).toMatchObject({ pass: 3, cannot_verify: 0 });
+    expect(verdict.reasons).toEqual(["a pass the verifier handed over, on the harness's run of its command and not the seat's: C1"]);
+    // One that did not hold is not verified, and is named as any other is.
+    const held_back = tally_verdict({
+      contract,
+      report: report([pass('S1'), pass('S2'), { ...unverified('C1'), handed_over: true }]),
+      gate_green: true,
+      hidden: null,
+    });
+    expect(held_back.status).toBe('satisfied_unverified');
+    expect(held_back.reasons).toEqual(['not verified: C1']);
+  });
+
   it('is satisfied when the gate is green, hidden tests pass and every pass reproduced', () => {
     const verdict = tally_verdict({
       contract,

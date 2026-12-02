@@ -70,18 +70,20 @@ export const report_schema = z.object({
       z.object({
         item: z.string().describe("The contract item's id, as the contract gives it: S1, C2."),
         status: z
-          .enum(['pass', 'fail', 'cannot_verify'])
+          .enum(['pass', 'fail', 'cannot_verify', 'hand_over'])
           .describe(
             'pass when your command exited 0 because the item holds; fail when it exited non-zero ' +
-              'because the item does not; cannot_verify when no command here could decide it.',
+              'because the item does not; cannot_verify when no command here could decide it; ' +
+              'hand_over when your command decides the item but cannot run in your sandbox (it ' +
+              'starts a browser, a container or a simulator), for the harness to run outside it.',
           ),
         command: z
           .string()
           .nullable()
           .describe(
             'One shell command, run with `sh -c` from the root of a fresh copy of the build, that ' +
-              'exits 0 exactly when the item holds. Required for pass and fail; for cannot_verify, ' +
-              'the command you tried, or null.',
+              'exits 0 exactly when the item holds. Required for pass, fail and hand_over; for ' +
+              'cannot_verify, the command you tried, or null.',
           ),
         saw: z
           .string()
@@ -333,6 +335,14 @@ function settle_result(id: string, reported: ReportedResult, notes: SettleNote[]
   const saw = present(reported.saw) ?? NOTHING_SEEN;
   if (reported.status === 'cannot_verify') {
     return { item: id, status: 'cannot_verify', ...(command !== null ? { command } : {}), saw };
+  }
+  // A hand-over is a `cannot_verify` that asks the harness to run its command
+  // where the seat's sandbox could not. With no command there is nothing to
+  // hand over, and it stands as a plain `cannot_verify`.
+  if (reported.status === 'hand_over') {
+    if (command !== null) return { item: id, status: 'cannot_verify', command, saw, hand_over: true };
+    notes.push({ subject: id, reason: 'handed over no command, so it stands as cannot_verify' });
+    return { item: id, status: 'cannot_verify', saw: `The verifier handed the item over and named no command to run. It saw: ${saw}` };
   }
   if (command === null) {
     notes.push({

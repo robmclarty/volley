@@ -240,6 +240,32 @@ describe('settle_report', () => {
     expect(parse_report(report)).toEqual({ ok: true, value: report });
   });
 
+  it('settles a hand_over as a cannot_verify that hands its command over, and one with no command as a plain cannot_verify', () => {
+    const { report, notes } = settled([
+      PASS_S1,
+      { item: 'S2', status: 'hand_over', command: 'pnpm exec playwright test empty.spec.ts', saw: 'Chromium does not start in this sandbox.' },
+      { item: 'C1', status: 'hand_over', command: null, saw: 'It needs a browser.' },
+    ]);
+    expect(report.results[1]).toEqual({
+      item: 'S2',
+      status: 'cannot_verify',
+      command: 'pnpm exec playwright test empty.spec.ts',
+      saw: 'Chromium does not start in this sandbox.',
+      hand_over: true,
+    });
+    expect(report.results[2]).toEqual({
+      item: 'C1',
+      status: 'cannot_verify',
+      saw: 'The verifier handed the item over and named no command to run. It saw: It needs a browser.',
+    });
+    expect(notes).toEqual([{ subject: 'C1', reason: 'handed over no command, so it stands as cannot_verify' }]);
+    expect(parse_report(report)).toEqual({ ok: true, value: report });
+    // The seat is told the status exists, what it is for, and what it can't become.
+    expect(report_schema.safeParse({ results: [{ item: 'S2', status: 'hand_over', command: 'x', saw: 'y' }], findings: [] }).success).toBe(true);
+    expect(preset()).toContain('The four statuses');
+    expect(preset()).toContain('it is never counted as a `fail`, since you did not see it run');
+  });
+
   it('stands an item the seat skipped as cannot_verify, and says so', () => {
     const { report, notes } = settled([PASS_S1]);
     expect(report.results.map((result) => [result.item, result.status])).toEqual([

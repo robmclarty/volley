@@ -184,6 +184,23 @@ describe('compose_builder_prompt: the previous round', () => {
   });
 });
 
+describe("compose_builder_system: what a sandboxed builder is told of its shell", () => {
+  it('says a browser, a container or a simulator does not start there, and that the check runs outside it', () => {
+    const flat = compose_builder_system(false, true).replace(/\s+/g, ' ');
+    expect(flat).toContain('Your shell runs in a sandbox. A browser, a container or a simulator does not start in it');
+    expect(flat).toContain("The harness runs the project's whole check outside this sandbox when you finish");
+    // The test conflict section still ends the prompt under a full run.
+    expect(compose_builder_system(true, true).startsWith(compose_builder_system(false, true))).toBe(true);
+    expect(compose_builder_system(true, true).length).toBeGreaterThan(compose_builder_system(false, true).length);
+  });
+
+  it('leaves every other builder the prompt it always had', () => {
+    expect(compose_builder_system()).not.toContain('sandbox');
+    expect(compose_builder_system(false, false)).toBe(compose_builder_system());
+    expect(compose_builder_system(true)).not.toContain('Your shell runs in a sandbox');
+  });
+});
+
 describe('compose_builder_system_local', () => {
   // Assertions run on whitespace-flattened text so the preset's markdown can
   // be re-wrapped without breaking phrase matches.
