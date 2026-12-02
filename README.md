@@ -1,5 +1,7 @@
 # volley
 
+![volley: turn a goal into code and an evidence-backed verdict](./hero.svg)
+
 [![CI](https://github.com/robmclarty/volley/actions/workflows/ci.yml/badge.svg)](https://github.com/robmclarty/volley/actions/workflows/ci.yml)
 
 A build step that turns a goal into code and an evidence-backed verdict. A
@@ -11,6 +13,13 @@ seat, tallies the verdict, so a "satisfied" names the evidence behind it.
 Without the flag, volley runs its original **builder/critic loop**: a builder,
 a deterministic check and a read-only critic, round after round, until both
 pass.
+
+New here? [`docs/`](./docs/README.md) explains the system with diagrams:
+[how it works](./docs/how-it-works.md), [why](./docs/why.md),
+[getting started](./docs/getting-started.md),
+[security and sandboxing](./docs/security.md),
+[runciter](./docs/runciter.md) and
+[similar tools](./docs/comparison.md). This README is the full reference.
 
 volley is built on two substrates:
 

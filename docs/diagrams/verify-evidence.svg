@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="640" viewBox="0 0 1120 640" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">How a verifier's claim becomes evidence</title>
+  <desc id="desc">The verifier reports pass, fail, cannot_verify or hand_over for each item with a command. The harness re-runs each command in clean copies, on the build and on the seed, and only what it saw itself is counted.</desc>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+  </defs>
+  <style>
+    .h1{font-size:22px;font-weight:700;fill:#0F172A}
+    .sub{font-size:14px;fill:#475569}
+    .col{font-size:12px;font-weight:700;letter-spacing:1.2px;fill:#64748B}
+    .t{font-size:15px;font-weight:650;fill:#0F172A}
+    .mono{font-size:15px;font-weight:700;fill:#4C1D95;font-family:ui-monospace, SFMono-Regular, Menlo, monospace}
+    .s{font-size:12.5px;fill:#334155}
+    .seat{fill:#F1EAFB;stroke:#6B46C1;stroke-width:1.5}
+    .harness{fill:#E8EEF6;stroke:#3B5B8C;stroke-width:1.5}
+    .out{fill:#FFFFFF;stroke:#94A3B8;stroke-width:1.5}
+    .g{fill:#15803D;font-weight:700}
+    .r{fill:#B42318;font-weight:700}
+    .a{fill:#B45309;font-weight:700}
+    .edge{stroke:#334155;stroke-width:1.6;fill:none}
+  </style>
+  <rect width="1120" height="640" fill="#FFFFFF"/>
+  <text x="30" y="42" class="h1">How a verifier's claim becomes evidence</text>
+  <text x="30" y="66" class="sub">A seat's word counts for nothing on its own. The harness runs the command itself, on the build and on the seed, before it counts anything.</text>
+
+  <text x="40" y="104" class="col">THE VERIFIER SAYS</text>
+  <text x="300" y="104" class="col">THE HARNESS RUNS</text>
+  <text x="730" y="104" class="col">WHAT COUNTS</text>
+
+  <!-- pass -->
+  <rect x="40" y="118" width="220" height="104" rx="10" class="seat"/>
+  <text x="56" y="146" class="mono">pass</text>
+  <text x="56" y="168" class="s">"this command shows</text>
+  <text x="56" y="185" class="s">the item holds"</text>
+  <rect x="300" y="118" width="390" height="104" rx="10" class="harness"/>
+  <text x="316" y="146" class="t">Re-run on a clean copy of the build,</text>
+  <text x="316" y="166" class="t">then on the seed (the baseline commit)</text>
+  <text x="316" y="190" class="s">A red-first proof must fail before the build</text>
+  <text x="316" y="207" class="s">and pass after it.</text>
+  <rect x="730" y="118" width="360" height="104" rx="10" class="out"/>
+  <text x="746" y="143" class="s"><tspan class="g">pass</tspan> when it fails on the seed and passes on the build</text>
+  <text x="746" y="166" class="s"><tspan class="a">cannot_verify</tspan> when it passes on the seed too</text>
+  <text x="746" y="183" class="s">(passes_on_seed; a constraint's is kept as a guard)</text>
+  <text x="746" y="206" class="s"><tspan class="r">refuted</tspan> when it fails on the build</text>
+
+  <!-- fail -->
+  <rect x="40" y="240" width="220" height="104" rx="10" class="seat"/>
+  <text x="56" y="268" class="mono">fail</text>
+  <text x="56" y="290" class="s">"this command shows</text>
+  <text x="56" y="307" class="s">the item is broken"</text>
+  <rect x="300" y="240" width="390" height="104" rx="10" class="harness"/>
+  <text x="316" y="268" class="t">Re-run on a clean copy of the build</text>
+  <text x="316" y="292" class="s">The builder's own copy may have been left in a state</text>
+  <text x="316" y="309" class="s">a fresh checkout doesn't share.</text>
+  <rect x="730" y="240" width="360" height="104" rx="10" class="out"/>
+  <text x="746" y="265" class="s"><tspan class="r">confirmed failure</tspan> when it fails again: it goes to</text>
+  <text x="746" y="282" class="s">the next builder with the command and what it showed</text>
+  <text x="746" y="306" class="s"><tspan class="g">refuted</tspan> when it doesn't: logged in refuted.json</text>
+  <text x="746" y="323" class="s">and never run again</text>
+
+  <!-- cannot_verify -->
+  <rect x="40" y="362" width="220" height="104" rx="10" class="seat"/>
+  <text x="56" y="390" class="mono">cannot_verify</text>
+  <text x="56" y="412" class="s">"I couldn't get</text>
+  <text x="56" y="429" class="s">evidence either way"</text>
+  <rect x="300" y="362" width="390" height="104" rx="10" class="harness"/>
+  <text x="316" y="390" class="t">Is the command exactly the run's gate?</text>
+  <text x="316" y="414" class="s">A seat's sandbox can be tighter than the gate's, so the</text>
+  <text x="316" y="431" class="s">item may take the gate's own result from this round.</text>
+  <rect x="730" y="362" width="360" height="104" rx="10" class="out"/>
+  <text x="746" y="387" class="s"><tspan class="g">pass</tspan> when it was the gate, the gate ran green this</text>
+  <text x="746" y="404" class="s">round and it was red on the seed</text>
+  <text x="746" y="428" class="s"><tspan class="a">cannot_verify</tspan> otherwise, raised as a reason to look</text>
+
+  <!-- hand_over -->
+  <rect x="40" y="484" width="220" height="104" rx="10" class="seat"/>
+  <text x="56" y="512" class="mono">hand_over</text>
+  <text x="56" y="534" class="s">"this command decides it,</text>
+  <text x="56" y="551" class="s">but it won't start here"</text>
+  <text x="56" y="568" class="s">(a browser, a container)</text>
+  <rect x="300" y="484" width="390" height="104" rx="10" class="harness"/>
+  <text x="316" y="512" class="t">Run it once on a clean copy of the build,</text>
+  <text x="316" y="532" class="t">once on the seed</text>
+  <text x="316" y="556" class="s">The harness's runs start outside the seat's sandbox,</text>
+  <text x="316" y="573" class="s">so whatever the gate can start, this can too.</text>
+  <rect x="730" y="484" width="360" height="104" rx="10" class="out"/>
+  <text x="746" y="509" class="s"><tspan class="g">pass</tspan>, resting on the harness's run, when it exits 0</text>
+  <text x="746" y="526" class="s">on the build and not on the seed</text>
+  <text x="746" y="550" class="s"><tspan class="a">cannot_verify</tspan> otherwise. Never a fail: no seat</text>
+  <text x="746" y="567" class="s">saw it run, and the command itself may be at fault.</text>
+
+  <path d="M260,170 H298" class="edge" marker-end="url(#arr)"/>
+  <path d="M690,170 H728" class="edge" marker-end="url(#arr)"/>
+  <path d="M260,292 H298" class="edge" marker-end="url(#arr)"/>
+  <path d="M690,292 H728" class="edge" marker-end="url(#arr)"/>
+  <path d="M260,414 H298" class="edge" marker-end="url(#arr)"/>
+  <path d="M690,414 H728" class="edge" marker-end="url(#arr)"/>
+  <path d="M260,536 H298" class="edge" marker-end="url(#arr)"/>
+  <path d="M690,536 H728" class="edge" marker-end="url(#arr)"/>
+
+  <text x="40" y="620" class="s">From round 2, every recorded pass is re-run before any model call: a pass that now fails reopens its item as a confirmed failure.</text>
+</svg>

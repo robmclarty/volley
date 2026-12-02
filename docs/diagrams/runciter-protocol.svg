@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="560" viewBox="0 0 1040 560" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">volley as a runciter run child (runciter.run/1)</title>
+  <desc id="desc">runciter starts volley with --protocol runciter.run/1. It writes one RunInput to volley's stdin. volley writes exactly one RunOutput to stdout, progress lines to stderr, and exits with the protocol's code.</desc>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+  </defs>
+  <style>
+    .h1{font-size:22px;font-weight:700;fill:#0F172A}
+    .sub{font-size:14px;fill:#475569}
+    .t{font-size:16px;font-weight:700;fill:#0F172A}
+    .s{font-size:12.5px;fill:#334155}
+    .mono{font-size:12px;fill:#1E293B;font-family:ui-monospace, SFMono-Regular, Menlo, monospace}
+    .pipe{font-size:13px;font-weight:700;fill:#0F172A;font-family:ui-monospace, SFMono-Regular, Menlo, monospace}
+    .host{fill:#ECFEFF;stroke:#0E7490;stroke-width:1.8}
+    .vol{fill:#FDEBD8;stroke:#C2620A;stroke-width:1.8}
+    .box{fill:#FFFFFF;stroke:#CBD5E1;stroke-width:1.2}
+    .edge{stroke:#334155;stroke-width:1.8;fill:none}
+  </style>
+  <rect width="1040" height="560" fill="#FFFFFF"/>
+  <text x="30" y="42" class="h1">volley as a runciter run child</text>
+  <text x="30" y="66" class="sub">runciter's process runner starts volley like any child that speaks the protocol. No adapter on either side.</text>
+
+  <rect x="30" y="96" width="270" height="330" rx="12" class="host"/>
+  <text x="48" y="124" class="t">runciter</text>
+  <text x="48" y="146" class="s">schedules tasks through pipelines</text>
+  <text x="48" y="163" class="s">of agents; owns the worktree,</text>
+  <text x="48" y="180" class="s">the commit and the gate after</text>
+  <rect x="44" y="196" width="242" height="140" rx="8" class="box"/>
+  <text x="56" y="216" class="mono">---</text>
+  <text x="56" y="232" class="mono">label: Volley</text>
+  <text x="56" y="248" class="mono">runner: process</text>
+  <text x="56" y="264" class="mono">command: [volley, run,</text>
+  <text x="72" y="280" class="mono">--protocol, runciter.run/1,</text>
+  <text x="72" y="296" class="mono">--verify, always]</text>
+  <text x="56" y="312" class="mono">---</text>
+  <text x="56" y="328" class="mono">You are the build stage…</text>
+  <text x="48" y="362" class="s">sets RUNCITER_RUN_ID, which volley</text>
+  <text x="48" y="379" class="s">hands to its seats so runciter's own</text>
+  <text x="48" y="396" class="s">sweep finds what they leave running</text>
+
+  <rect x="740" y="96" width="270" height="330" rx="12" class="vol"/>
+  <text x="758" y="124" class="t">volley</text>
+  <text x="758" y="146" class="s">one run: the builder/critic loop,</text>
+  <text x="758" y="163" class="s">or the full run under --verify always</text>
+  <text x="758" y="196" class="s">reads the task from the RunInput;</text>
+  <text x="758" y="213" class="s">every other flag in the argv applies</text>
+  <text x="758" y="230" class="s">as it does on the command line</text>
+  <text x="758" y="263" class="s">a send-back reruns it in the same</text>
+  <text x="758" y="280" class="s">worktree: past base_commit, it seeds</text>
+  <text x="758" y="297" class="s">from that commit (a rebuild)</text>
+  <text x="758" y="330" class="s">refuses --worktree, --git, --json,</text>
+  <text x="758" y="347" class="s">--holdout and a positional prompt</text>
+  <text x="758" y="364" class="s">(exit 2, before stdin is read)</text>
+
+  <!-- stdin -->
+  <path d="M300,150 H738" class="edge" marker-end="url(#arr)"/>
+  <text x="320" y="132" class="pipe">stdin · one RunInput</text>
+  <text x="320" y="170" class="s">agent.prompt + context.md, task.criteria, workspace.path,</text>
+  <text x="320" y="186" class="s">workspace.base_commit, stage.verify, budget, run_dir</text>
+
+  <!-- stdout -->
+  <path d="M738,240 H302" class="edge" marker-end="url(#arr)"/>
+  <text x="320" y="222" class="pipe">stdout · exactly one RunOutput</text>
+  <text x="320" y="260" class="s">status + fail_reason, summary (the verdict), detail,</text>
+  <text x="320" y="276" class="s">attention, usage, data (summary.json), artifacts</text>
+
+  <!-- stderr -->
+  <path d="M738,320 H302" class="edge" marker-end="url(#arr)"/>
+  <text x="320" y="302" class="pipe">stderr · progress</text>
+  <text x="320" y="340" class="s">plain progress, plus runciter.progress and runciter.usage lines</text>
+
+  <!-- exit -->
+  <path d="M738,390 H302" class="edge" marker-end="url(#arr)"/>
+  <text x="320" y="372" class="pipe">exit code</text>
+  <text x="320" y="410" class="s">0 a RunOutput was written · 1 runner_error · 2 bad input</text>
+
+  <rect x="30" y="450" width="980" height="90" rx="10" class="box"/>
+  <text x="46" y="474" class="t">Where it keeps things</text>
+  <text x="46" y="496" class="s">Run state at &lt;run_dir&gt;/volley/&lt;run_id&gt;/, outside the workspace runciter diffs. Artifacts are copied to &lt;run_dir&gt;/artifacts/ by a fixed list of names,</text>
+  <text x="46" y="513" class="s">following no link, so none can come from a hidden test. Under --verify always the whole parent of the run directory is out of every seat's reach,</text>
+  <text x="46" y="530" class="s">since runciter keeps earlier runs, and their hidden tests, beside this one.</text>
+</svg>

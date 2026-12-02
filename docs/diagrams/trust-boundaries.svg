@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="760" viewBox="0 0 1120 760" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">volley: where each part runs, and what it can reach</title>
+  <desc id="desc">The volley process holds the seat keys and never hands them to a child. The builder is the only writer to the workspace. Every other seat works in a throwaway copy. The state root holds the hidden tests and evidence and is denied to the builder's shell, the gate check and the harness's re-runs. A builder that isn't claude_cli runs inside a hardened container.</desc>
+  <style>
+    .h1{font-size:22px;font-weight:700;fill:#0F172A}
+    .sub{font-size:14px;fill:#475569}
+    .zone{font-size:12px;font-weight:700;letter-spacing:1.2px}
+    .t{font-size:14.5px;font-weight:650;fill:#0F172A}
+    .s{font-size:12.5px;fill:#334155}
+    .wall{font-size:12px;font-weight:700;fill:#B42318}
+    .host{fill:#F8FAFC;stroke:#94A3B8;stroke-width:1.5}
+    .harness{fill:#E8EEF6;stroke:#3B5B8C;stroke-width:1.5}
+    .seat{fill:#F1EAFB;stroke:#6B46C1;stroke-width:1.5}
+    .builder{fill:#FDEBD8;stroke:#C2620A;stroke-width:2.2}
+    .private{fill:#E3F2E8;stroke:#2F7D4A;stroke-width:1.8}
+    .box{fill:#FFFFFF;stroke:#CBD5E1;stroke-width:1.2}
+    .deny{stroke:#B42318;stroke-width:2.5;fill:none;stroke-dasharray:8 5}
+  </style>
+  <rect width="1120" height="760" fill="#FFFFFF"/>
+  <text x="30" y="42" class="h1">Where each part runs, and what it can reach</text>
+  <text x="30" y="66" class="sub">Role separation is enforced by where things run, not by asking a model to behave.</text>
+
+  <rect x="20" y="86" width="1080" height="654" rx="16" class="host"/>
+  <text x="40" y="112" class="zone" fill="#475569">YOUR MACHINE</text>
+
+  <!-- harness -->
+  <rect x="40" y="128" width="300" height="592" rx="12" class="harness"/>
+  <text x="58" y="154" class="zone" fill="#3B5B8C">THE VOLLEY PROCESS (HARNESS)</text>
+  <rect x="58" y="170" width="264" height="96" rx="8" class="box"/>
+  <text x="72" y="194" class="t">Holds the seats' keys</text>
+  <text x="72" y="214" class="s">ANTHROPIC_API_KEY and</text>
+  <text x="72" y="231" class="s">OPENROUTER_API_KEY never reach</text>
+  <text x="72" y="248" class="s">a process volley starts</text>
+  <rect x="58" y="280" width="264" height="96" rx="8" class="box"/>
+  <text x="72" y="304" class="t">Writes the verdict</text>
+  <text x="72" y="324" class="s">feedback.md, verdict and the</text>
+  <text x="72" y="341" class="s">tally come from the harness,</text>
+  <text x="72" y="358" class="s">never from a seat's own file</text>
+  <rect x="58" y="390" width="264" height="96" rx="8" class="box"/>
+  <text x="72" y="414" class="t">Signs its run configs</text>
+  <text x="72" y="434" class="s">a resume refuses a config the</text>
+  <text x="72" y="451" class="s">builder could have rewritten</text>
+  <text x="72" y="468" class="s">(one written in the container)</text>
+  <rect x="58" y="500" width="264" height="96" rx="8" class="box"/>
+  <text x="72" y="524" class="t">Sweeps strays at the end</text>
+  <text x="72" y="544" class="s">stops every process still marked</text>
+  <text x="72" y="561" class="s">with this run's VOLLEY_RUN_ID</text>
+  <text x="72" y="578" class="s">(a browser a test left open)</text>
+  <rect x="58" y="610" width="264" height="92" rx="8" class="box"/>
+  <text x="72" y="634" class="t">Fails before spend</text>
+  <text x="72" y="654" class="s">an unsafe or impossible config</text>
+  <text x="72" y="671" class="s">is refused (exit 5) before any</text>
+  <text x="72" y="688" class="s">model call</text>
+
+  <!-- workspace -->
+  <rect x="370" y="128" width="340" height="300" rx="12" fill="#FFF7ED" stroke="#C2620A" stroke-width="1.5"/>
+  <text x="388" y="154" class="zone" fill="#9A4A06">THE WORKSPACE (OR A PER-RUN WORKTREE)</text>
+  <rect x="388" y="170" width="304" height="112" rx="10" class="builder"/>
+  <text x="404" y="194" class="t">Builder: the only writer</text>
+  <text x="404" y="214" class="s">Claude Code's file tools stay inside the</text>
+  <text x="404" y="231" class="s">build root in every permission mode.</text>
+  <text x="404" y="248" class="s">Its Bash isn't confined in the default run;</text>
+  <text x="404" y="265" class="s">in the full run it runs in Claude's sandbox.</text>
+  <rect x="388" y="296" width="304" height="114" rx="10" class="box"/>
+  <text x="404" y="320" class="t">--worktree</text>
+  <text x="404" y="340" class="s">a volley/&lt;run id&gt; branch in its own</text>
+  <text x="404" y="357" class="s">worktree, so your working tree isn't</text>
+  <text x="404" y="374" class="s">touched while the loop runs. A run that</text>
+  <text x="404" y="391" class="s">doesn't converge is thrown away whole.</text>
+
+  <!-- copies -->
+  <rect x="370" y="448" width="340" height="272" rx="12" fill="#FAF5FF" stroke="#6B46C1" stroke-width="1.5"/>
+  <text x="388" y="474" class="zone" fill="#6B46C1">THROWAWAY COPIES</text>
+  <rect x="388" y="490" width="146" height="50" rx="8" class="seat"/><text x="400" y="520" class="t">contract seat</text>
+  <rect x="546" y="490" width="146" height="50" rx="8" class="seat"/><text x="558" y="520" class="t">red-first tester</text>
+  <rect x="388" y="550" width="146" height="50" rx="8" class="seat"/><text x="400" y="580" class="t">review seat</text>
+  <rect x="546" y="550" width="146" height="50" rx="8" class="seat"/><text x="558" y="580" class="t">verifier</text>
+  <text x="388" y="630" class="s">Each works on a copy of the seed or of the build.</text>
+  <text x="388" y="647" class="s">What it writes there never reaches the build. The</text>
+  <text x="388" y="664" class="s">critic and the review seat get no write tool and</text>
+  <text x="388" y="681" class="s">no shell at all; the tester's writes are held to new</text>
+  <text x="388" y="698" class="s">test and fixture files.</text>
+
+  <!-- state root -->
+  <rect x="740" y="128" width="340" height="300" rx="12" class="private"/>
+  <text x="758" y="154" class="zone" fill="#2F7D4A">THE STATE ROOT (OUTSIDE THE WORKSPACE)</text>
+  <text x="758" y="180" class="s">~/.local/state/volley/&lt;run id&gt;/, mode 0700</text>
+  <rect x="758" y="194" width="304" height="84" rx="8" class="box"/>
+  <text x="772" y="218" class="t">Hidden tests · the holdout</text>
+  <text x="772" y="238" class="s">evidence/ · contract · ledger · trajectories</text>
+  <text x="772" y="258" class="s">signed config · each round's patch</text>
+  <rect x="740" y="128" width="340" height="300" rx="12" class="deny"/>
+  <text x="758" y="302" class="wall">DENIED to the builder's shell, the gate check</text>
+  <text x="758" y="320" class="wall">and the harness's re-runs of a seat's commands:</text>
+  <text x="758" y="344" class="s">· Claude builder: its own sandbox's deny_read_paths,</text>
+  <text x="758" y="361" class="s">  and no network for its shell</text>
+  <text x="758" y="380" class="s">· macOS: sandbox-exec with a Seatbelt profile</text>
+  <text x="758" y="399" class="s">· Linux and the container: Landlock</text>
+  <text x="758" y="418" class="s">Refused at startup (exit 5) where it can't hold.</text>
+
+  <!-- container -->
+  <rect x="740" y="448" width="340" height="272" rx="12" fill="#F1F5F9" stroke="#0F172A" stroke-width="1.8"/>
+  <text x="758" y="474" class="zone" fill="#0F172A">THE SANDBOX CONTAINER</text>
+  <text x="758" y="498" class="s">Required for a builder that isn't claude_cli</text>
+  <text x="758" y="515" class="s">(a local or OpenRouter model with a real bash),</text>
+  <text x="758" y="532" class="s">unless --allow-unsandboxed-builder. volley and</text>
+  <text x="758" y="549" class="s">its builder both run inside it.</text>
+  <text x="758" y="577" class="s">· every capability dropped, no-new-privileges</text>
+  <text x="758" y="596" class="s">· read-only root filesystem, tmpfs scratch</text>
+  <text x="758" y="615" class="s">· 4 GB memory, 2 CPUs, 1,024 processes</text>
+  <text x="758" y="634" class="s">· network default-deny, model hosts allowlisted</text>
+  <text x="758" y="653" class="s">· only this run's state directory is mounted</text>
+  <text x="758" y="681" class="s">On a Mac, volley contain keeps the hidden tests</text>
+  <text x="758" y="698" class="s">on the host and out of the container entirely.</text>
+</svg>

@@ -1,0 +1,237 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1220" viewBox="0 0 1200 1220" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">volley: the full run (--verify always)</title>
+  <desc id="desc">Flowchart of the full run. Once per run: preflight, a seed gate, a contract seat, a red-first tester, and the harness keeping only the tests that fail on the seed, split into visible and hidden tests. Each round: builder, check, hidden tests, review seat, verifier, harness reproduction, tally and guard, with confirmed failures fed back to the next builder. It ends in one of four statuses with a list of reasons to look and an evidence trail.</desc>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+    <marker id="arr-fb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#C2620A"/></marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#B42318"/></marker>
+  </defs>
+  <style>
+    .h1{font-size:24px;font-weight:700;fill:#0F172A}
+    .sub{font-size:14px;fill:#475569}
+    .t{font-size:15px;font-weight:650;fill:#0F172A}
+    .s{font-size:12.5px;fill:#334155}
+    .lg{font-size:12.5px;fill:#334155}
+    .lane{font-size:12px;font-weight:700;letter-spacing:1.2px;fill:#64748B}
+    .note{font-size:12.5px;fill:#9A4A06;font-weight:600}
+    .lbl{font-size:12px;fill:#475569;font-style:italic}
+    .input{fill:#FFFFFF;stroke:#94A3B8;stroke-width:1.5}
+    .harness{fill:#E8EEF6;stroke:#3B5B8C;stroke-width:1.5}
+    .seat{fill:#F1EAFB;stroke:#6B46C1;stroke-width:1.5}
+    .builder{fill:#FDEBD8;stroke:#C2620A;stroke-width:2.2}
+    .private{fill:#E3F2E8;stroke:#2F7D4A;stroke-width:1.5}
+    .exit{fill:#FDE8E8;stroke:#B42318;stroke-width:1.5}
+    .warn{fill:#FEF3C7;stroke:#B45309;stroke-width:1.5}
+    .lanebox{fill:#F8FAFC;stroke:#CBD5E1;stroke-width:1.2;stroke-dasharray:6 4}
+    .edge{stroke:#334155;stroke-width:1.6;fill:none}
+    .fb{stroke:#C2620A;stroke-width:2;fill:none}
+    .red{stroke:#B42318;stroke-width:1.6;fill:none}
+  </style>
+
+  <rect width="1200" height="1220" fill="#FFFFFF"/>
+
+  <text x="40" y="46" class="h1">The full run (--verify always)</text>
+  <text x="40" y="72" class="sub">Only the builder changes the build. Every other seat works in a throwaway copy or only reads. The harness, not a model, decides the verdict.</text>
+
+  <!-- legend -->
+  <g transform="translate(40,92)">
+    <rect x="0" y="0" width="18" height="14" rx="3" class="builder"/><text x="26" y="12" class="lg">builder (writes the build)</text>
+    <rect x="210" y="0" width="18" height="14" rx="3" class="seat"/><text x="236" y="12" class="lg">model seat (copy or read-only)</text>
+    <rect x="450" y="0" width="18" height="14" rx="3" class="harness"/><text x="476" y="12" class="lg">harness (no model call)</text>
+    <rect x="650" y="0" width="18" height="14" rx="3" class="private"/><text x="676" y="12" class="lg">private to the harness (no seat sees it)</text>
+    <rect x="950" y="0" width="18" height="14" rx="3" class="exit"/><text x="976" y="12" class="lg">stop</text>
+  </g>
+
+  <!-- inputs -->
+  <rect x="40" y="125" width="360" height="54" rx="8" class="input"/>
+  <text x="56" y="148" class="t">Goal + criteria</text>
+  <text x="56" y="167" class="s">--prompt and --criteria, or runciter's RunInput</text>
+  <rect x="420" y="125" width="360" height="54" rx="8" class="input"/>
+  <text x="436" y="148" class="t">Your items (optional)</text>
+  <text x="436" y="167" class="s">--items: kept word for word, and first</text>
+  <rect x="800" y="125" width="360" height="54" rx="8" class="input"/>
+  <text x="816" y="148" class="t">Workspace at its baseline commit</text>
+  <text x="816" y="167" class="s">"the seed": every claim is measured against it</text>
+  <path d="M220,179 V203" class="edge" marker-end="url(#arr)"/>
+  <path d="M600,179 V203" class="edge" marker-end="url(#arr)"/>
+  <path d="M980,179 V203" class="edge" marker-end="url(#arr)"/>
+
+  <!-- setup lane -->
+  <rect x="20" y="205" width="1160" height="265" rx="14" class="lanebox"/>
+  <text x="40" y="230" class="lane">ONCE, BEFORE ANY BUILD</text>
+
+  <rect x="40" y="245" width="200" height="105" rx="10" class="harness"/>
+  <text x="56" y="272" class="t">Preflight</text>
+  <text x="56" y="294" class="s">config, endpoints and</text>
+  <text x="56" y="311" class="s">sandbox checked before</text>
+  <text x="56" y="328" class="s">any model call costs money</text>
+
+  <rect x="270" y="245" width="200" height="105" rx="10" class="harness"/>
+  <text x="286" y="272" class="t">Seed gate</text>
+  <text x="286" y="294" class="s">run the check once on</text>
+  <text x="286" y="311" class="s">the untouched workspace</text>
+
+  <rect x="500" y="245" width="200" height="105" rx="10" class="seat"/>
+  <text x="516" y="272" class="t">Contract seat</text>
+  <text x="516" y="294" class="s">reads the goal and a copy</text>
+  <text x="516" y="311" class="s">drafts at most 12 items</text>
+  <text x="516" y="328" class="s">→ contract.json / .md</text>
+
+  <rect x="730" y="245" width="200" height="105" rx="10" class="seat"/>
+  <text x="746" y="272" class="t">Red-first tester</text>
+  <text x="746" y="294" class="s">writes one test per item</text>
+  <text x="746" y="311" class="s">in a copy of the seed</text>
+
+  <rect x="960" y="245" width="200" height="105" rx="10" class="harness"/>
+  <text x="976" y="272" class="t">Keep only red tests</text>
+  <text x="976" y="294" class="s">runs each on the seed;</text>
+  <text x="976" y="311" class="s">a test that passes there</text>
+  <text x="976" y="328" class="s">proves nothing, so it goes</text>
+
+  <path d="M240,297 H268" class="edge" marker-end="url(#arr)"/>
+  <path d="M470,297 H498" class="edge" marker-end="url(#arr)"/>
+  <path d="M700,297 H728" class="edge" marker-end="url(#arr)"/>
+  <path d="M930,297 H958" class="edge" marker-end="url(#arr)"/>
+
+  <rect x="270" y="378" width="200" height="72" rx="10" class="exit"/>
+  <text x="286" y="404" class="t">Red seed → exit 5</text>
+  <text x="286" y="424" class="s">unless --seed-gate red-ok</text>
+  <text x="286" y="440" class="s">(making it green is the goal)</text>
+  <path d="M370,350 V376" class="red" marker-end="url(#arr-red)"/>
+  <text x="378" y="368" class="lbl">red</text>
+
+  <rect x="730" y="378" width="200" height="72" rx="10" class="harness"/>
+  <text x="746" y="404" class="t">Visible tests, locked</text>
+  <text x="746" y="424" class="s">beside the project's tests;</text>
+  <text x="746" y="440" class="s">they stay after the run</text>
+
+  <rect x="960" y="378" width="200" height="72" rx="10" class="private"/>
+  <text x="976" y="404" class="t">Hidden share (~⅓)</text>
+  <text x="976" y="424" class="s">held in the state dir,</text>
+  <text x="976" y="440" class="s">never in the workspace</text>
+
+  <path d="M1060,350 V376" class="edge" marker-end="url(#arr)"/>
+  <path d="M1000,350 L900,376" class="edge" marker-end="url(#arr)"/>
+
+  <path d="M600,470 V498" class="edge" marker-end="url(#arr)"/>
+  <text x="610" y="489" class="lbl">round 1</text>
+
+  <!-- loop lane -->
+  <rect x="20" y="500" width="1160" height="470" rx="14" class="lanebox"/>
+  <text x="40" y="525" class="lane">EACH ROUND: FRESH SESSIONS, THREE ROUNDS BY DEFAULT</text>
+
+  <rect x="40" y="545" width="240" height="120" rx="10" class="builder"/>
+  <text x="56" y="572" class="t">Builder</text>
+  <text x="56" y="594" class="s">the only seat that writes</text>
+  <text x="56" y="611" class="s">gets the goal, the contract,</text>
+  <text x="56" y="628" class="s">the visible tests and what</text>
+  <text x="56" y="645" class="s">failed last round</text>
+
+  <rect x="330" y="545" width="240" height="120" rx="10" class="harness"/>
+  <text x="346" y="572" class="t">Check (the gate)</text>
+  <text x="346" y="594" class="s">checkride or your command,</text>
+  <text x="346" y="611" class="s">held away from the state dir</text>
+  <text x="346" y="628" class="s">red → its output goes to</text>
+  <text x="346" y="645" class="s">the next builder</text>
+
+  <rect x="620" y="545" width="240" height="120" rx="10" class="private"/>
+  <text x="636" y="572" class="t">Hidden tests</text>
+  <text x="636" y="594" class="s">after a green gate, each</text>
+  <text x="636" y="611" class="s">alone in a copy of the build;</text>
+  <text x="636" y="628" class="s">a seat hears only a failed</text>
+  <text x="636" y="645" class="s">item's id and text</text>
+
+  <rect x="910" y="545" width="240" height="120" rx="10" class="seat"/>
+  <text x="926" y="572" class="t">Review seat</text>
+  <text x="926" y="594" class="s">read-only, over a copy:</text>
+  <text x="926" y="611" class="s">goal + contract + diff</text>
+  <text x="926" y="628" class="s">→ leads, each on a line</text>
+  <text x="926" y="645" class="s">the change added</text>
+
+  <path d="M280,605 H328" class="edge" marker-end="url(#arr)"/>
+  <path d="M570,605 H618" class="edge" marker-end="url(#arr)"/>
+  <path d="M860,605 H908" class="edge" marker-end="url(#arr)"/>
+  <path d="M1030,665 V713" class="edge" marker-end="url(#arr)"/>
+  <text x="1040" y="694" class="lbl">leads</text>
+
+  <rect x="910" y="715" width="240" height="130" rx="10" class="seat"/>
+  <text x="926" y="742" class="t">Verifier</text>
+  <text x="926" y="764" class="s">a shell in a copy of the build;</text>
+  <text x="926" y="781" class="s">per item: pass · fail ·</text>
+  <text x="926" y="798" class="s">cannot_verify · hand_over,</text>
+  <text x="926" y="815" class="s">each with the command it ran</text>
+
+  <rect x="620" y="715" width="240" height="130" rx="10" class="harness"/>
+  <text x="636" y="742" class="t">Reproduce</text>
+  <text x="636" y="764" class="s">re-run every command in a</text>
+  <text x="636" y="781" class="s">clean copy; a pass counts only</text>
+  <text x="636" y="798" class="s">if it also fails on the seed</text>
+  <text x="636" y="815" class="s">refuted → refuted.json</text>
+
+  <rect x="330" y="715" width="240" height="130" rx="10" class="harness"/>
+  <text x="346" y="742" class="t">Tally</text>
+  <text x="346" y="764" class="s">no model call: counts only</text>
+  <text x="346" y="781" class="s">what the harness saw run</text>
+  <text x="346" y="798" class="s">confirmed failures go back</text>
+  <text x="346" y="815" class="s">under CONFIRMED FAILURES</text>
+
+  <rect x="40" y="715" width="240" height="130" rx="10" class="harness"/>
+  <text x="56" y="742" class="t">Guard</text>
+  <text x="56" y="764" class="s">stop on a green gate, passed</text>
+  <text x="56" y="781" class="s">hidden tests and no failure;</text>
+  <text x="56" y="798" class="s">or the round cap, the cost cap</text>
+  <text x="56" y="815" class="s">(exit 7), or a conflict</text>
+
+  <path d="M910,780 H862" class="edge" marker-end="url(#arr)"/>
+  <path d="M620,780 H572" class="edge" marker-end="url(#arr)"/>
+  <path d="M330,780 H282" class="edge" marker-end="url(#arr)"/>
+
+  <path d="M200,715 V667" class="fb" marker-end="url(#arr-fb)"/>
+  <text x="212" y="687" class="note">not done → a fresh builder, told what was confirmed broken</text>
+  <text x="212" y="704" class="note">(never a hidden test's path, body or output)</text>
+
+  <rect x="330" y="870" width="400" height="80" rx="10" class="harness"/>
+  <text x="346" y="895" class="t">Standing tests</text>
+  <text x="346" y="915" class="s">the build changed a test the seed had? re-run the gate</text>
+  <text x="346" y="932" class="s">with the seed's version put back. Reported, never refused.</text>
+
+  <rect x="750" y="870" width="400" height="80" rx="10" class="harness"/>
+  <text x="766" y="895" class="t">Lead ledger</text>
+  <text x="766" y="915" class="s">a review lead the verifier didn't confirm is recorded</text>
+  <text x="766" y="932" class="s">in lead_ledger.json and never sends the work back</text>
+
+  <path d="M120,845 V1008" class="edge" marker-end="url(#arr)"/>
+  <text x="130" y="990" class="lbl">stops</text>
+
+  <!-- outcomes -->
+  <text x="300" y="996" class="lane">HOW IT ENDS: THE HARNESS TALLIES, WITH NO MODEL CALL</text>
+  <rect x="40" y="1010" width="260" height="72" rx="10" class="private"/>
+  <text x="56" y="1036" class="t">satisfied · exit 0</text>
+  <text x="56" y="1056" class="s">every item's pass reproduced</text>
+  <text x="56" y="1072" class="s">by the harness</text>
+
+  <rect x="320" y="1010" width="260" height="72" rx="10" class="private"/>
+  <text x="336" y="1036" class="t">satisfied_unverified · exit 0</text>
+  <text x="336" y="1056" class="s">the same, with some items</text>
+  <text x="336" y="1072" class="s">at cannot_verify</text>
+
+  <rect x="600" y="1010" width="260" height="72" rx="10" class="exit"/>
+  <text x="616" y="1036" class="t">not_converged · exit 2</text>
+  <text x="616" y="1056" class="s">the rounds ran out on failures</text>
+  <text x="616" y="1072" class="s">that kept changing</text>
+
+  <rect x="880" y="1010" width="280" height="72" rx="10" class="warn"/>
+  <text x="896" y="1036" class="t">needs_person · exit 9</text>
+  <text x="896" y="1056" class="s">a test conflicts with the goal, or</text>
+  <text x="896" y="1072" class="s">the same failure came back</text>
+
+  <rect x="40" y="1100" width="550" height="86" rx="10" class="input"/>
+  <text x="56" y="1126" class="t">Reasons to look (from a fixed list of five)</text>
+  <text x="56" y="1147" class="s">standing_test · review_lead · cannot_verify · contract_changed ·</text>
+  <text x="56" y="1164" class="s">dependency_manifest. None changes the status: the caller decides.</text>
+
+  <rect x="610" y="1100" width="550" height="86" rx="10" class="input"/>
+  <text x="626" y="1126" class="t">The evidence trail (in the run's state dir)</text>
+  <text x="626" y="1147" class="s">contract.md · verdict.md · evidence/ · refuted.json ·</text>
+  <text x="626" y="1164" class="s">lead_ledger.json · summary.json · iterations/NNN/changes.patch</text>
+</svg>

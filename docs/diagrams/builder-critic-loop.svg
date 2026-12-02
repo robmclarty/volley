@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="500" viewBox="0 0 960 500" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">volley: the builder/critic loop (the default run)</title>
+  <desc id="desc">A task goes to a builder, then a deterministic check, then a read-only critic. When the critic approves and the check is green the run ends with exit 0. Otherwise the critic's feedback and a red check's output go to a fresh builder.</desc>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+    <marker id="arr-fb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#C2620A"/></marker>
+  </defs>
+  <style>
+    .h1{font-size:22px;font-weight:700;fill:#0F172A}
+    .sub{font-size:14px;fill:#475569}
+    .t{font-size:15px;font-weight:650;fill:#0F172A}
+    .s{font-size:12.5px;fill:#334155}
+    .note{font-size:12.5px;fill:#9A4A06;font-weight:600}
+    .lbl{font-size:12px;fill:#475569;font-style:italic}
+    .input{fill:#FFFFFF;stroke:#94A3B8;stroke-width:1.5}
+    .harness{fill:#E8EEF6;stroke:#3B5B8C;stroke-width:1.5}
+    .seat{fill:#F1EAFB;stroke:#6B46C1;stroke-width:1.5}
+    .builder{fill:#FDEBD8;stroke:#C2620A;stroke-width:2.2}
+    .ok{fill:#E3F2E8;stroke:#2F7D4A;stroke-width:1.5}
+    .edge{stroke:#334155;stroke-width:1.6;fill:none}
+    .fb{stroke:#C2620A;stroke-width:2;fill:none}
+  </style>
+  <rect width="960" height="500" fill="#FFFFFF"/>
+  <text x="30" y="42" class="h1">The builder/critic loop (the default run)</text>
+  <text x="30" y="66" class="sub">Round after round, until a read-only critic approves over a green check.</text>
+
+  <rect x="30" y="110" width="150" height="90" rx="10" class="input"/>
+  <text x="46" y="138" class="t">Task</text>
+  <text x="46" y="160" class="s">prompt + criteria</text>
+  <text x="46" y="177" class="s">+ the workspace</text>
+
+  <rect x="230" y="110" width="180" height="90" rx="10" class="builder"/>
+  <text x="246" y="138" class="t">Builder</text>
+  <text x="246" y="160" class="s">one full agentic session</text>
+  <text x="246" y="177" class="s">in your workspace</text>
+
+  <rect x="460" y="110" width="180" height="90" rx="10" class="harness"/>
+  <text x="476" y="138" class="t">Check</text>
+  <text x="476" y="160" class="s">checkride, any shell</text>
+  <text x="476" y="177" class="s">command, or none</text>
+
+  <rect x="690" y="110" width="240" height="90" rx="10" class="seat"/>
+  <text x="706" y="138" class="t">Critic</text>
+  <text x="706" y="160" class="s">read-only; told what changed</text>
+  <text x="706" y="177" class="s">→ { verdict, feedback, unmet }</text>
+
+  <path d="M180,155 H228" class="edge" marker-end="url(#arr)"/>
+  <path d="M410,155 H458" class="edge" marker-end="url(#arr)"/>
+  <path d="M640,155 H688" class="edge" marker-end="url(#arr)"/>
+  <path d="M810,200 V248" class="edge" marker-end="url(#arr)"/>
+
+  <path d="M810,250 L925,300 L810,350 L695,300 Z" class="harness"/>
+  <text x="810" y="296" class="t" text-anchor="middle">approved and</text>
+  <text x="810" y="314" class="t" text-anchor="middle">check green?</text>
+
+  <path d="M810,350 V388" class="edge" marker-end="url(#arr)"/>
+  <text x="820" y="374" class="lbl">yes</text>
+  <rect x="725" y="390" width="170" height="56" rx="10" class="ok"/>
+  <text x="741" y="414" class="t">Done · exit 0</text>
+  <text x="741" y="433" class="s">harness writes verdict</text>
+
+  <path d="M695,300 H320 V202" class="fb" marker-end="url(#arr-fb)"/>
+  <text x="336" y="268" class="note">no → a fresh builder gets the critic's feedback</text>
+  <text x="336" y="286" class="note">and a red check's output (capped at 6,000 chars)</text>
+
+  <rect x="30" y="380" width="640" height="90" rx="10" class="input"/>
+  <text x="46" y="405" class="t">What carries between rounds, and what stops it</text>
+  <text x="46" y="427" class="s">Only the workspace, the critic's feedback and a failed check's output. Every session is fresh.</text>
+  <text x="46" y="445" class="s">--max-iterations (default 10) ends it with exit 2. --max-cost-usd ends it with exit 7, checked</text>
+  <text x="46" y="462" class="s">between phases so no session is killed mid-edit. --critic none makes it a plain retry on the check.</text>
+</svg>
