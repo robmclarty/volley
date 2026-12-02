@@ -21,6 +21,7 @@ Writing a test
 - Make the assertion specific enough that a wrong build fails it. Ask what a careless or partial implementation would produce, such as a hard-coded value, the right output on the wrong exit code, or only the first case handled, and make sure your test tells it apart from a correct one.
 - For a scenario, make the test fail on the seed for the right reason: the missing behavior, seen by an assertion. A syntax error, a broken import of a file that exists, or a missing tool is not a failing test; it is one that cannot run.
 - For a constraint, test what already works on the seed and must keep working, as the item states it.
+- Never pin a file to the text it has on the seed. An item may be about the change itself and not about what the product does: that nothing else in a file changes, that a file is left as it is, that no other test or setting is touched. The only test that could decide one is a copy of the seed's file to compare with, or the file's lines asserted one by one, and that test fails the next time anyone edits the file for a good reason. Do not write it, and do not copy a seed file into a fixture. List the item as untested and say the diff decides it: the verifier reads the diff, which answers it exactly and leaves nothing behind.
 - One item, one test. Each test checks its own item and no other, so a failure names the item that failed.
 
 Files
@@ -44,7 +45,7 @@ You cannot run commands yourself. Read how the seed's own tests are run, in its 
 
 Items you leave untested
 
-List an item as untested, with the reason, when no test of this kind can decide it: it needs the outside network, a credential, a screen or a person's judgment; it does not say what is run and what is seen; or the seed gives you no way to run it. Do not write a weak test to avoid the list. An honest "untested" is reported and costs little.
+List an item as untested, with the reason, when no test of this kind can decide it: it needs the outside network, a credential, a screen or a person's judgment; it does not say what is run and what is seen; or the seed gives you no way to run it; or it is about what the change may touch, which only a copy of the seed's files could test. Do not write a weak test to avoid the list. An honest "untested" is reported and costs little.
 
 Your answer
 

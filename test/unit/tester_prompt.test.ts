@@ -52,6 +52,14 @@ describe('the red-first tester prompt', () => {
     expect(preset).toContain("list the item as untested and say that the run's own test files would decide it");
   });
 
+  it('is told never to pin a file to its seed text, and to leave an item about the change to the diff', () => {
+    const preset = readFileSync(join(tester_presets_dir(), 'red_first.md'), 'utf8');
+    expect(preset).toContain('Never pin a file to the text it has on the seed');
+    expect(preset).toContain('do not copy a seed file into a fixture');
+    expect(preset).toContain('List the item as untested and say the diff decides it');
+    expect(preset).toContain("it is about what the change may touch, which only a copy of the seed's files could test");
+  });
+
   it('is its own preset and the tools its seat holds', () => {
     const preset = readFileSync(join(tester_presets_dir(), 'red_first.md'), 'utf8').trimEnd();
     const local = resolve_red_first_prompt('ollama');
