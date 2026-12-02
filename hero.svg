@@ -41,22 +41,52 @@
   <text x="996" y="196" font-size="13" fill="#94A3B8" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">the gate</text>
 
   <!-- serve: builder to verifier -->
-  <path d="M840,250 Q996,20 1152,250" fill="none" stroke="#F8FAFC" stroke-width="2" stroke-dasharray="2 9" stroke-linecap="round"/>
+  <path d="M830,231 Q996,9 1162,231" fill="none" stroke="#F8FAFC" stroke-width="2" stroke-dasharray="2 9" stroke-linecap="round"/>
   <!-- return: confirmed failures -->
   <path d="M1140,300 Q996,372 856,300" fill="none" stroke="#F97316" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#ah)"/>
   <text x="996" y="384" font-size="13" fill="#FDBA74" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">confirmed failures</text>
-
-  <!-- ball trail -->
-  <circle cx="885" cy="176" r="5" fill="#F8FAFC" opacity="0.25"/>
-  <circle cx="920" cy="146" r="7" fill="#F8FAFC" opacity="0.45"/>
-  <circle cx="1040" cy="133" r="40" fill="url(#glow)"/>
-  <circle cx="1040" cy="133" r="15" fill="#FFFFFF"/>
-  <path d="M1027,126 Q1040,138 1053,126" fill="none" stroke="#F97316" stroke-width="2"/>
-  <path d="M1029,143 Q1040,133 1051,143" fill="none" stroke="#F97316" stroke-width="2"/>
 
   <!-- seats -->
   <circle cx="830" cy="280" r="34" fill="#7C2D12" stroke="#F97316" stroke-width="2.5"/>
   <text x="830" y="286" font-size="14" font-weight="700" fill="#FFEDD5" text-anchor="middle">builder</text>
   <circle cx="1162" cy="280" r="34" fill="#3B0764" stroke="#A78BFA" stroke-width="2.5"/>
   <text x="1162" y="286" font-size="14" font-weight="700" fill="#EDE9FE" text-anchor="middle">verifier</text>
+
+
+  <!-- hit rings: pulse as the ball lands on each seat -->
+  <circle cx="830" cy="280" r="34" fill="none" stroke="#F97316" stroke-width="2" opacity="0">
+    <animate attributeName="opacity" dur="2.8s" repeatCount="indefinite" values="0.9;0;0" keyTimes="0;0.15;1"/>
+    <animate attributeName="r" dur="2.8s" repeatCount="indefinite" values="34;48;48" keyTimes="0;0.15;1"/>
+  </circle>
+  <circle cx="1162" cy="280" r="34" fill="none" stroke="#A78BFA" stroke-width="2" opacity="0">
+    <animate attributeName="opacity" dur="2.8s" repeatCount="indefinite" values="0;0;0.9;0;0" keyTimes="0;0.499;0.5;0.65;1"/>
+    <animate attributeName="r" dur="2.8s" repeatCount="indefinite" values="34;34;34;48;48" keyTimes="0;0.499;0.5;0.65;1"/>
+  </circle>
+
+  <!-- the ball's shadow on the ground: darker and tighter as it falls -->
+  <g><animateTransform attributeName="transform" type="translate" dur="2.8s" begin="0s" repeatCount="indefinite" values="830 0;830 0;1162 0;1162 0;830 0;830 0" keyTimes="0;0.02;0.48;0.52;0.98;1"/>
+    <ellipse cx="0" cy="321" rx="14" ry="3.5" fill="#000000" opacity="0.35">
+      <animate attributeName="opacity" dur="2.8s" repeatCount="indefinite" values="0.4;0.4;0.12;0.4;0.4;0.12;0.4;0.4" keyTimes="0;0.02;0.25;0.48;0.52;0.75;0.98;1" calcMode="spline" keySplines="0 0 1 1;0.33 0.67 0.67 1;0.33 0 0.67 0.33;0 0 1 1;0.33 0.67 0.67 1;0.33 0 0.67 0.33;0 0 1 1"/>
+      <animate attributeName="rx" dur="2.8s" repeatCount="indefinite" values="14;14;24;14;14;24;14;14" keyTimes="0;0.02;0.25;0.48;0.52;0.75;0.98;1" calcMode="spline" keySplines="0 0 1 1;0.33 0.67 0.67 1;0.33 0 0.67 0.33;0 0 1 1;0.33 0.67 0.67 1;0.33 0 0.67 0.33;0 0 1 1"/>
+    </ellipse>
+  </g>
+
+  <!-- the ball: steady across, parabolic up and down, squashing on each bounce; two ghosts trail it -->
+  <g><animateTransform attributeName="transform" type="translate" dur="2.8s" begin="-2.68s" repeatCount="indefinite" values="830 0;830 0;1162 0;1162 0;830 0;830 0" keyTimes="0;0.02;0.48;0.52;0.98;1"/><g><animateTransform attributeName="transform" type="translate" dur="2.8s" begin="-2.68s" repeatCount="indefinite" values="0 231;0 231;0 120;0 231;0 231;0 120;0 231;0 231" keyTimes="0;0.02;0.25;0.48;0.52;0.75;0.98;1" calcMode="spline" keySplines="0 0 1 1;0.33 0.67 0.67 1;0.33 0 0.67 0.33;0 0 1 1;0.33 0.67 0.67 1;0.33 0 0.67 0.33;0 0 1 1"/>
+    <circle r="5" fill="#F8FAFC" opacity="0.22"/>
+  </g></g>
+  <g><animateTransform attributeName="transform" type="translate" dur="2.8s" begin="-2.74s" repeatCount="indefinite" values="830 0;830 0;1162 0;1162 0;830 0;830 0" keyTimes="0;0.02;0.48;0.52;0.98;1"/><g><animateTransform attributeName="transform" type="translate" dur="2.8s" begin="-2.74s" repeatCount="indefinite" values="0 231;0 231;0 120;0 231;0 231;0 120;0 231;0 231" keyTimes="0;0.02;0.25;0.48;0.52;0.75;0.98;1" calcMode="spline" keySplines="0 0 1 1;0.33 0.67 0.67 1;0.33 0 0.67 0.33;0 0 1 1;0.33 0.67 0.67 1;0.33 0 0.67 0.33;0 0 1 1"/>
+    <circle r="8" fill="#F8FAFC" opacity="0.4"/>
+  </g></g>
+  <g><animateTransform attributeName="transform" type="translate" dur="2.8s" begin="0s" repeatCount="indefinite" values="830 0;830 0;1162 0;1162 0;830 0;830 0" keyTimes="0;0.02;0.48;0.52;0.98;1"/><g><animateTransform attributeName="transform" type="translate" dur="2.8s" begin="0s" repeatCount="indefinite" values="0 231;0 231;0 120;0 231;0 231;0 120;0 231;0 231" keyTimes="0;0.02;0.25;0.48;0.52;0.75;0.98;1" calcMode="spline" keySplines="0 0 1 1;0.33 0.67 0.67 1;0.33 0 0.67 0.33;0 0 1 1;0.33 0.67 0.67 1;0.33 0 0.67 0.33;0 0 1 1"/>
+    <circle r="40" fill="url(#glow)"/>
+    <g><animateTransform attributeName="transform" type="scale" dur="2.8s" repeatCount="indefinite" values="1.25 0.75;1 1;1 1;0.9 1.1;1.25 0.75;1 1;1 1;0.9 1.1;1.25 0.75" keyTimes="0;0.04;0.42;0.47;0.5;0.54;0.92;0.97;1"/>
+      <circle r="15" fill="#FFFFFF"/>
+      <g>
+        <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="1.4s" repeatCount="indefinite"/>
+        <path d="M-13,-7 Q0,5 13,-7" fill="none" stroke="#F97316" stroke-width="2"/>
+        <path d="M-11,10 Q0,0 11,10" fill="none" stroke="#F97316" stroke-width="2"/>
+      </g>
+    </g>
+  </g></g>
 </svg>
