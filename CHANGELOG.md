@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.15.2 — 2026-12-01
 
 ### Added
 - **The verifier can hand a command to the harness.** A browser, a container or a simulator doesn't start in a `claude_cli` seat's sandbox, so every item that needed one came back `cannot_verify`, and a run with such an item could never end `satisfied`: in each of five live runs on a project with Playwright tests, the item that ran them was left not verified. Headless Chromium there can't read its own files outside the copy, and with those made readable macOS refuses the Mach service it registers, with `allowMachLookup` set or not. The gate check and the harness's re-runs are held only out of the state root, and Chromium starts there. The verifier's report has a fourth status, `hand_over`: a command that decides the item, which the seat couldn't run where it is. The harness runs it as it runs a `pass`, once in a clean copy of the build and, under a full run, once on the seed. Exit 0 on the build and not on the seed is a `pass`, marked `handed_over` in its evidence file and named in the verdict's reasons as resting on the harness's run; a constraint's that holds on the seed too is kept as a guard; any other stays `cannot_verify`. It never becomes a `fail`, is never run twice to confirm one, and is never logged as refuted, so a command the seat never saw run can't send a build back. Nothing in it is a browser's: any runtime the gate can start, the verifier can get evidence from, and a project configures nothing. A `hand_over` with no command stands as `cannot_verify`.
