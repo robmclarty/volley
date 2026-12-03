@@ -493,6 +493,81 @@ opt-in: `--verify never`, the default, is the run described above, and
   and `--review-model` override one seat. `--tester-model` is read only here. A critic preset
   beside the flag is refused (exit 5), since no critic runs. Each seat's spend is in the
   summary: `contract_cost_usd`, `tester_cost_usd`, `verifier_cost_usd`.
+- **The prober (`--probe`, off by default).** The contract is one reading
+  of the goal, and the verifier checks that reading: an outcome the contract
+  seat missed is one the verifier is never asked about. With `--probe`
+  (config `probe`), each wide verifier round has a second fresh session of
+  the verifier's seat, in a copy of its own under the same shell, told to
+  break the build against the goal's own words. It is never shown the
+  contract. It reports only findings, each with a command, and they join the
+  verifier's findings beyond the contract: the harness re-runs each one in
+  clean copies, a confirmed one sends the build back with its text and
+  what was seen, and one that doesn't reproduce is thrown out. The builder
+  is never shown a prober's command or what it printed: a check a builder
+  can read is one it can build to, so the command stays the harness's, as a
+  hidden test's does. The prober runs once, on the wide round, and its
+  confirmed findings are the bar: each later round re-runs them and adds
+  none, so the bar a build is held to stops moving. Probing again after each
+  fix was tried by hand: every probe found more, on a nearly right build
+  too, and the later fix rounds lost as many hidden cases as they gained.
+  A finding whose command still fails after a fix is put to the prober's
+  seat once, in a copy of the fixed build, to rule on: `stands`, and its
+  reason is what the builder then reads; `rewrite`, with a new command the
+  harness runs, which closes the finding if it exits 0 and replaces the old
+  command if it fails twice; or `withdraw`, which drops it. The call adds no
+  finding. It is there because a hidden command can insist on one remedy: a
+  builder that closed a defect by refusing the bad input failed a command
+  that expected the input handled, three rounds running.
+  It runs on the verifier's model, its spend is counted in
+  `verifier_cost_usd`, and each round's record holds it under
+  `verification.probe`. It was added after one comparison on 2026-12-02: on
+  a task where a bare session and a full run both kept the same defect, a
+  session told to break the build from the goal alone showed it on both
+  builds tried, on opus and not on sonnet. Inside a run it has not yet
+  raised that task's score: the first live run with it, which probed only
+  the first round and showed the builder each command, scored 28 of 36
+  where the run without it scored 27, and withholding the command came of
+  that run. `volley verify --probe` adds the same pass to a
+  verify of a build already made.
+- **The lean run (`--lean`, off by default).** `--verify always --lean`
+  (config `lean`) drops every seat but two. No contract is drafted, no tester
+  writes tests, and neither the review seat nor the verifier's pass over
+  items runs. A round is the builder, then the gate. After the first green
+  gate the prober attacks the build once, and the findings the harness
+  confirms are the bar. The builder hears each in words, without its
+  command, and each later round is the builder, the gate and the harness's
+  re-run of that bar, with no model call but the builder's, until every
+  finding's command passes or the rounds run out, with the one ruling call
+  above for a finding a fix left failing. Its rounds are counted from the
+  probed round, so rounds spent reaching a green gate leave the fix its
+  budget. A probe that shows nothing ends the run `satisfied` after one
+  round. The verdict then rests on the
+  gate and on what one probe found: it says nothing about what the prober
+  didn't try. `--lean` turns `--probe` on, is refused without
+  `--verify always` (exit 5), and its seed gate, cost cap and holdout are
+  the full run's. **Guards (`--pin`, `--items`).** A goal seldom says what
+  must not change, and a fix for a real finding can change it: in two lean
+  runs a fix for colliding run ids changed how every run id is made, the
+  gate stayed green, every finding passed, and the run ended `satisfied`
+  two hidden cases down. With `--pin` (config `pin`), before the first
+  build one session of the verifier's seat, in a copy of the code as it is,
+  writes checks of how the code beside the change behaves today. The
+  harness runs each on a clean copy of the same code and keeps those that
+  exit 0. The builder is told from its first prompt what must still hold,
+  in words; the commands stay in the run's state directory. Every verified
+  round re-runs them with no model call, and one that stops passing sends
+  the build back as behaviour its work changed. With `--items`, a lean run
+  pins each of the caller's constraints (its `C` items) the same way, with
+  or without `--pin`; its scenario items are not read. A guard the goal in
+  fact requires changing can't be passed, and the run then stops for a
+  person on the same failure twice: no ruling is made on a guard yet.
+  `--pin` is refused without `--lean` (exit 5). Whether pinning protects
+  what it is for is not measured yet. It came of six full runs on
+  one task on 2026-12-02 and 2026-12-03, three of which the contract, the
+  tester's own files or a stalled session ended before any verification,
+  and of a hand-run build, probe and fix that scored higher than any of them
+  on the hidden suite at under half the cost. What the lean run itself
+  scores is not measured yet.
 - **Resume.** A resumed full run keeps its contract, its tests and its
   refuted commands, so neither the contract seat nor the tester runs again.
 - **Where it runs.** On the host with a `claude_cli` builder; in volley's
@@ -817,6 +892,9 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--tester-model` | the critic's | The red-first tester's model, under `--verify always` only; refused otherwise (it applies only with `--verify always`). Or `VOLLEY_TESTER_MODEL`, or `tester_model` in a config file. |
 | `--critic-prefilter` | retired | Retired: refused with exit 5, any value (see [Retired: `--tester` and `--critic-prefilter`](#retired---tester-and---critic-prefilter)). In a config file, `off` reads as nothing and any other value is refused. |
 | `--lean-seats` | off | Run the read-mostly `claude_cli` seats in a smaller Claude Code session that holds only the tools each needs and volley's prompt as its whole system prompt: the critic, and under `--verify always` the contract, red-first tester and review seats too. The builder is untouched (see [Lean seats](#lean-seats)). Refused when the critic isn't on `claude_cli`. `volley critique` takes it too, for its critic. Or `lean_seats` in a config file. |
+| `--probe` | off | With `--verify always`: a prober beside the verifier on the wide round, told to break the build against the goal's own words and never shown the contract; each finding it shows by a command is re-run by the harness and, confirmed, sends the build back without that command, and later rounds re-run those findings and add none (see [The full run](#the-full-run---verify-always)). Refused without a verifier (exit 5). |
+| `--lean` | off | With `--verify always`: the lean run. No contract, tester, review or verifier pass; a round is the builder, the gate and, once, the prober, whose confirmed findings are the bar every later round re-runs until they pass (see [The full run](#the-full-run---verify-always)). Turns `--probe` on. Refused without `--verify always` (exit 5). |
+| `--pin` | off | With `--lean`: a pinner before the first build writes checks of how the code beside the change behaves today; the harness keeps those that pass on the untouched code, re-runs them on every verified build, and sends back a build that breaks one. A caller's `--items` constraints are pinned in a lean run either way. Refused without `--lean` (exit 5). |
 | `--max-iterations` | `10` | Hard iteration cap. |
 | `--max-cost-usd` | none | Hard USD ceiling. Set it. |
 | `--git` | off | Commit after each phase (workspace must be a git repo). |
@@ -1300,7 +1378,7 @@ volley verify --workspace ./build --baseline <seed-rev> \
   fails, and the usual codes otherwise.
 - **Flags**: the critic's seat flags, `--verifier-allow-host <host>`
   (repeat it, or separate hosts with commas), `--check`, `--lean-seats`,
-  `--gate-paths`, `--state-dir`, `--run-id`, `--dry-run`, `--json`, and the
+  `--probe`, `--gate-paths`, `--state-dir`, `--run-id`, `--dry-run`, `--json`, and the
   output flags work as they do for a critique. Every flag only a builder or its
   loop uses is refused by name (exit 5), as are `--critic` and `--criteria`,
   since a verify judges by its contract, and `--config`.

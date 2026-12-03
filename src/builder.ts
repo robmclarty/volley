@@ -155,7 +155,11 @@ export function compose_builder_system_local(
  * `--verify always` either one ends on how to flag a test that conflicts with
  * the goal; on every other run it is the prompt it always was. */
 function resolve_builder_system(config: ResolvedConfig, tool_set?: ToolSet): string {
-  const conflict = config.verify === 'always';
+  // A lean run seats no tester, so no test was written from an item and there
+  // is nothing for a builder to flag: told of the file anyway, three lean and
+  // full-run builders flagged one of the seed's own tests, which the goal has
+  // to change, and each run stopped for a person after one round.
+  const conflict = config.verify === 'always' && !config.lean;
   return config.builder_provider === 'claude_cli'
     ? compose_builder_system(conflict, builder_sandboxed(config))
     : compose_builder_system_local(tool_set, config.builder_max_tool_calls, conflict);
@@ -327,7 +331,26 @@ export type PreviousRound = {
  * it is about (a contract item's id and text, or a finding's slug and
  * text), the command, what the verifier saw, and the tail of what the
  * command printed when the harness ran it in a clean copy. */
-export type ConfirmedFailure = { subject: string; text: string; command: string; saw: string; output: string };
+export type ConfirmedFailure = {
+  subject: string;
+  text: string;
+  command: string;
+  saw: string;
+  output: string;
+  /** Set on a prober's finding (`--probe`): the builder is told what is
+   * wrong and what was seen, and never the command or what it printed. In
+   * the first live run with a prober, on 2026-12-02, the builder was shown
+   * the command for "a file the holdout writes reaches no seat and doesn't
+   * stay in the workspace", which checked only the model calls; its fix made
+   * that command exit 0 and left the file in the workspace. A check a
+   * builder can read is a check it can build to, as with a hidden test
+   * (keyframes C12 (hidden-holdout)). */
+  held?: true;
+  /** Set on a lean run's guard (`--pin`, `--items`): a behaviour the harness
+   * saw hold before the build and no longer sees. Held as a prober's finding
+   * is, and told apart, since the remedy is to put something back. */
+  guard?: true;
+};
 
 /** The tester's test, as the builder hears of it: the files it wrote, and,
  * in the iteration it opened, the check that failed on them. */
@@ -348,6 +371,9 @@ export type BuilderPromptInput = {
   /** The full run's contract items; absent on every other run, whose prompt
    * is what it always was. */
   contract?: readonly ContractItem[];
+  /** Set on a lean run (`--lean`), whose items are guards: behaviour the
+   * harness saw hold before the build, which must hold after it. */
+  guards?: true;
 };
 
 /** How much of the last check's output the builder's prompt carries: a few KB,
@@ -480,18 +506,62 @@ function confirmed_section(confirmed: ReadonlyArray<ConfirmedFailure> | undefine
     'each failure below in a clean copy. Each command exits 0 once the failure',
     'is fixed; run it yourself before you finish.',
   ];
-  for (const failure of confirmed) {
+  const shown = confirmed.filter((failure) => failure.held !== true);
+  const held = confirmed.filter((failure) => failure.held === true && failure.guard !== true);
+  const broken = confirmed.filter((failure) => failure.guard === true);
+  if (shown.length === 0) lines.length = 0;
+  for (const failure of shown) {
     lines.push('', `${failure.subject}: ${failure.text}`, `  command: ${failure.command}`, `  saw: ${failure.saw}`);
     const output = failure.output.trimEnd();
     if (output.length > 0) lines.push('  output:', tail(output, CONFIRMED_OUTPUT_MAX_CHARS));
+  }
+  if (held.length > 0) {
+    lines.push(
+      '',
+      'DEFECTS A PROBER SHOWED',
+      '-----------------------',
+      'A prober attacked the work your last session left, against the goal\'s own',
+      'words, and the harness reproduced each defect below in a clean copy. The',
+      'check that shows each one is the harness\'s and is not given to you; the',
+      'harness runs it again after your fix. So fix the cause, in every form it',
+      'can take, and not only the one case described: what was seen is an example',
+      'of the defect, not its whole extent. Write a test of your own for each, and',
+      'change nothing that already worked.',
+    );
+    for (const failure of held) lines.push('', `${failure.subject}: ${failure.text}`, `  seen: ${failure.saw}`);
+  }
+  if (broken.length > 0) {
+    lines.push(
+      '',
+      'BEHAVIOUR YOUR WORK CHANGED',
+      '---------------------------',
+      'Each of these held on the code before your work, and the harness checked',
+      'it there. On the work your last session left, it no longer holds. The task',
+      'does not ask for it to change, so put it back as it was, without undoing',
+      'what the task does ask for. The check is the harness\'s and is not given to',
+      'you. If the task cannot be met without changing one of these, say so in',
+      'your reply, naming it, and leave it changed.',
+    );
+    for (const failure of broken) lines.push('', `${failure.subject}: ${failure.text}`, `  on the code as it was: ${failure.saw}`);
   }
   return lines;
 }
 
 /** The contract's section of a full run's prompt: the items the work is
  * judged against, each by its id, as the tests and the verifier name them. */
-function contract_section(items: readonly ContractItem[] | undefined): string[] {
+function contract_section(items: readonly ContractItem[] | undefined, guards = false): string[] {
   if (items === undefined || items.length === 0) return [];
+  if (guards) {
+    return [
+      '',
+      'WHAT MUST STILL HOLD',
+      '--------------------',
+      'Each of these holds on the code as it is now, and the harness checked it',
+      'there. It runs the same checks on your work, and you are not shown them.',
+      'The task does not ask for any of these to change: leave each as it is.',
+      ...items.map((item) => `  ${item.id} (${item.slug}): ${item.text}`),
+    ];
+  }
   return [
     '',
     'CONTRACT',
@@ -525,7 +595,7 @@ export function compose_builder_prompt(input: BuilderPromptInput): string {
     '----',
     input.task,
     ...criteria,
-    ...contract_section(input.contract),
+    ...contract_section(input.contract, input.guards === true),
     '',
     `ITERATION: ${input.iteration}`,
   ];
@@ -701,6 +771,8 @@ export async function run_builder(
         previous,
         tester: tester_test(state),
         ...(state.contract !== null ? { contract: state.contract.items } : {}),
+        // A lean run's items are its guards: what held before the build.
+        ...(config.lean ? { guards: true as const } : {}),
       }),
     );
     const built = with_effort_ignored(

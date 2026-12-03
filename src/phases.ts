@@ -92,10 +92,11 @@ import {
 import { config_error, denied_roots, error_kind, phase_error, seed_red_error } from './types.js';
 import { archive_verdict, fold_failures, tally_verdict } from './verdict.js';
 import type { CheckedReport } from './verdict.js';
-import { merge_narrow, record_commands, reproduce_report, rerun_recorded, standing_items } from './verifier/index.js';
-import type { RegressionRun, ReproduceOptions, SeedOption } from './verifier/index.js';
+import { apply_rulings, merge_narrow, record_commands, reproduce_report, rerun_recorded, standing_items } from './verifier/index.js';
+import type { RecordedCommand, RegressionRun, ReproduceOptions, RulingRecord, SeedOption, VerifierReport } from './verifier/index.js';
 import type { NarrowInput, NarrowOpen } from './verifier/prompt.js';
-import { run_verifier, verifier_model } from './verifier/run.js';
+import { join_findings, run_pinner, run_prober, run_ruling, run_verifier, verifier_model } from './verifier/run.js';
+import type { ProbeOutcome } from './verifier/run.js';
 import type { VerifierDeps } from './verifier/run.js';
 import type {
   AcceptedTest,
@@ -106,12 +107,13 @@ import type {
   HiddenRun,
   HiddenShare,
   LoopState,
+  PhaseRecord,
   RejectedTest,
   ResolvedConfig,
   TestConflict,
   Verdict,
 } from './types.js';
-import { git_checkpoint, iteration_dir, run_state_dir, state_root_within } from './workspace.js';
+import { git_checkpoint, iteration_dir, run_state_dir, state_root_within, write_atomic } from './workspace.js';
 import { contain } from './workspace_tools.js';
 import {
   build_root,
@@ -508,7 +510,12 @@ function next_iteration(s: LoopState): LoopState {
 function previous_round(config: ResolvedConfig, s: LoopState): PreviousRound | null {
   if (s.iteration === half_start(s)) return null;
   const hidden_failed = failed_hidden_items(s.red_first?.hidden, s.hidden);
-  const confirmed = confirmed_failures(s.contract, s.verification?.report ?? null);
+  const confirmed = confirmed_failures(
+    s.contract,
+    s.verification?.report ?? null,
+    new Set(s.recorded.filter((entry) => entry.probe === true).map((entry) => entry.subject)),
+    config.lean,
+  );
   return {
     check: s.check,
     step_limit_hit: s.builder?.finish_reason === 'max_steps' ? config.builder_max_steps : null,
@@ -530,7 +537,12 @@ function confirmed_output(check: CheckedReport['results'][number]['check']): str
  * command, what the verifier saw, and what the command printed. A result or
  * finding the harness didn't confirm is left out: a seat's claim alone sends
  * nothing back (D8 (harness-tallies)). */
-function confirmed_failures(contract: Contract | null, report: CheckedReport | null): ConfirmedFailure[] {
+function confirmed_failures(
+  contract: Contract | null,
+  report: CheckedReport | null,
+  probed: ReadonlySet<string> = new Set(),
+  guards = false,
+): ConfirmedFailure[] {
   if (report === null) return [];
   const text = new Map((contract?.items ?? []).map((item) => [item.id, item.text]));
   const items = report.results
@@ -539,8 +551,12 @@ function confirmed_failures(contract: Contract | null, report: CheckedReport | n
       subject: result.item,
       text: text.get(result.item) ?? '',
       command: result.command ?? '',
-      saw: result.saw,
+      // A guard that broke is told by what held on the seed, which the
+      // re-run's own line wraps (`rerun_pass`).
+      saw: guards ? (/^a pass in round \d+ \((.*)\); in a clean copy it now /s.exec(result.saw)?.[1] ?? result.saw) : result.saw,
       output: confirmed_output(result.check),
+      // A lean run's items are its guards, and go back without their commands.
+      ...(guards ? { held: true as const, guard: true as const } : {}),
     }));
   const findings = report.findings
     .filter((finding) => finding.check.outcome === 'confirmed')
@@ -550,6 +566,8 @@ function confirmed_failures(contract: Contract | null, report: CheckedReport | n
       command: finding.command,
       saw: finding.saw,
       output: confirmed_output(finding.check),
+      // A prober's finding goes back without its command (`ConfirmedFailure`).
+      ...(probed.has(finding.slug) ? { held: true as const } : {}),
     }));
   return [...items, ...findings];
 }
@@ -1019,6 +1037,240 @@ export async function review_round_phase(
   };
 }
 
+/** What a call of the verifier's seat came to, or the phase's error: a call
+ * that threw, and one refused before it ran, each fail the verifier's phase
+ * of round `n`. */
+async function seat_value<T>(n: number, call: () => Promise<{ ok: true; value: T } | { ok: false; reason: string }>): Promise<T> {
+  const ran = await call().catch((err: unknown) => {
+    throw phase_error('verifier', n, err);
+  });
+  if (!ran.ok) throw phase_error('verifier', n, new Error(ran.reason));
+  return ran.value;
+}
+
+/** The run's state with one more session of the verifier's seat counted: a
+ * prober's or a ruling's. Its spend joins the run's, the round's and the
+ * verifier's totals, and the verifier's own record stays the verifier's. */
+function with_seat_spend(s: LoopState, usage: Parameters<typeof add_usage>[1], record: PhaseRecord): LoopState {
+  const cost = record.cost_usd ?? 0;
+  return {
+    ...s,
+    total_usage: add_usage(s.total_usage, usage),
+    total_cost_usd: s.total_cost_usd + cost,
+    iteration_cost_usd: s.iteration_cost_usd + cost,
+    verifier_cost_usd: s.verifier_cost_usd + cost,
+    cost_warned: s.cost_warned || record.cost_usd === null,
+  };
+}
+
+/** Where a session of the verifier's seat works from: the run's state
+ * directory, the build root, and what a throwaway copy of it is made with,
+ * the workspace and the run's state kept out of reach. */
+function seat_site(config: ResolvedConfig): {
+  run_dir: string;
+  root: string;
+  copy: Pick<VerifierDeps, 'build_root' | 'linked_modules' | 'keep_out'>;
+} {
+  const run_dir = run_state_dir(config);
+  const root = build_root(config.workspace, config.worktree);
+  return {
+    run_dir,
+    root,
+    copy: {
+      build_root: resolve(root),
+      linked_modules: linked_modules(config.workspace, config.worktree),
+      keep_out: run_keep_out(config, [config.workspace, run_dir]),
+    },
+  };
+}
+
+/** Where a lean run keeps its guards' commands: in the run's state
+ * directory, which no seat that builds can read, beside the contract that
+ * holds their words. */
+const GUARDS_FILE = 'guards.json';
+
+/** A lean run's guards as the record holds a standing pass: each under its
+ * item's id, with the command the harness saw exit 0 on the seed. None when
+ * the run pinned nothing. */
+function read_guards(run_dir: string): RecordedCommand[] {
+  const path = join(run_dir, GUARDS_FILE);
+  if (!existsSync(path)) return [];
+  const stored = JSON.parse(readFileSync(path, 'utf8')) as { guards?: RecordedCommand[] };
+  return stored.guards ?? [];
+}
+
+/** Whether a lean run pins anything before its first build: `--pin`, or a
+ * caller's constraint for the pinner to write a check for. */
+export function pin_due(config: ResolvedConfig): boolean {
+  return config.lean && (config.pin || (config.caller_items ?? []).some((item) => item.kind === 'C'));
+}
+
+/**
+ * `pin`: before a lean run's first build, one session of the verifier's seat
+ * over a copy of the code as it is writes a check for each behaviour the
+ * build must leave alone (`run_pinner`): each of the caller's constraints
+ * (`--items`), and under `--pin` what it finds beside the change. The
+ * harness then runs each check itself in a clean copy of the same code and
+ * keeps those that exit 0: a check that fails on the code as it is describes
+ * nothing. The kept ones are the run's contract, every item a constraint,
+ * and their commands go to the run's state directory, where no builder
+ * reads them. Each later verified round re-runs them, and one that stops
+ * passing sends the build back in words (`ConfirmedFailure.guard`).
+ */
+export async function pin_phase(deps: PhaseDeps, seat: VerifierRoundSeat, s: LoopState, ctx: RunContext): Promise<LoopState> {
+  const { config, renderer } = deps;
+  const n = s.iteration;
+  const { run_dir, copy } = seat_site(config);
+  const constraints = (config.caller_items ?? []).filter((item) => item.kind === 'C').map((item) => item.text);
+  renderer.phase_start(n, 'contract');
+  const outcome = await seat_value(n, () =>
+    run_pinner(
+      { ...copy, ...seat, config, on_chunk: renderer.critic_chunk },
+      { goal: config.prompt, constraints, own: config.pin },
+      ctx,
+    ),
+  );
+  outcome.notes.forEach((note) => renderer.warn(`pin: ${note.subject} ${note.reason}`));
+  const offered = outcome.pins.map(
+    (pin, index): RecordedCommand => ({
+      kind: 'item',
+      subject: `C${String(index + 1)}`,
+      text: pin.text,
+      status: 'pass',
+      command: pin.command,
+      saw: pin.saw,
+      round: 0,
+    }),
+  );
+  // On the seed, which the workspace still is: no builder has run.
+  const on_seed = await rerun_recorded(offered, { ...copy_run_options(deps, ctx), ...held_reruns(deps, ctx.abort) });
+  const holds = new Set(on_seed.results.filter((result) => result.status === 'pass').map((result) => result.item));
+  const kept = offered.filter((entry) => holds.has(entry.subject));
+  offered
+    .filter((entry) => !holds.has(entry.subject))
+    .forEach((entry) => renderer.warn(`pin: dropped "${entry.text}": its check does not exit 0 on the code as it is`));
+  // Renumbered, so the items a builder reads run C1, C2 with no gap.
+  const guards = kept.map((entry, index): RecordedCommand => ({ ...entry, subject: `C${String(index + 1)}` }));
+  const slugs = new Map(outcome.pins.map((pin) => [pin.command, pin.slug]));
+  const contract: Contract = {
+    items: guards.map((guard) => ({
+      id: guard.subject,
+      kind: 'C' as const,
+      slug: slugs.get(guard.command) ?? 'pinned',
+      text: guard.text,
+      source: 'contract' as const,
+    })),
+    amendments: [],
+  };
+  archive_contract(config, contract);
+  write_atomic(join(run_dir, GUARDS_FILE), `${JSON.stringify({ guards }, null, 2)}\n`);
+  const record = phase_record(outcome.result, verifier_model(config));
+  renderer.phase_end(n, 'contract', true, `${String(guards.length)} guard(s) of ${String(offered.length)} pinned`);
+  renderer.cost_line(n, 'contract', record.cost_usd, s.total_cost_usd + (record.cost_usd ?? 0));
+  return { ...with_seat_spend(s, outcome.result.usage, record), contract };
+}
+
+/** The tail of what a recorded command printed in the re-run's last run of
+ * it, for the ruling call to read. */
+function rerun_output(check: RegressionRun['findings'][number]['check']): string {
+  if (!('attempts' in check)) return '';
+  const last = check.attempts.at(-1);
+  return last?.kind === 'exited' ? last.output : '';
+}
+
+/** The ruling call of a round after a fix (`--probe`): each prober finding
+ * whose recorded command the re-run found still failing, and which has not
+ * been ruled on before, is put to one fresh session of the prober's seat in
+ * a copy of the fixed build (`run_ruling`), and the harness acts on each
+ * ruling with no further model call (`apply_rulings`). Null when nothing is
+ * disputed or the run has no prober. Its spend joins the run's, the round's
+ * and the verifier's totals. */
+async function rule_round(
+  deps: PhaseDeps,
+  seat: VerifierRoundSeat,
+  copy: Pick<VerifierDeps, 'build_root' | 'linked_modules' | 'keep_out'>,
+  root: string,
+  regression: RegressionRun,
+  s: LoopState,
+  ctx: RunContext,
+): Promise<{ folded: LoopState; record: PhaseRecord; records: RulingRecord[]; regression: RegressionRun } | null> {
+  const { config, renderer } = deps;
+  if (!config.probe) return null;
+  const open = new Set(
+    s.recorded.filter((entry) => entry.probe === true && entry.ruled !== true).map((entry) => entry.subject),
+  );
+  const disputed = regression.findings.filter((finding) => finding.check.outcome === 'confirmed' && open.has(finding.slug));
+  if (disputed.length === 0) return null;
+  const n = s.iteration;
+  renderer.info(`ruling: ${disputed.map((finding) => finding.slug).join(', ')} still fail(s) after the fix, so the prober rules on each, once`);
+  const outcome = await seat_value(n, () =>
+    run_ruling(
+      { ...copy, ...seat, config, on_chunk: renderer.critic_chunk },
+      {
+        goal: config.prompt,
+        disputed: disputed.map((finding) => ({
+          slug: finding.slug,
+          text: finding.text,
+          command: finding.command,
+          saw: finding.saw,
+          output: rerun_output(finding.check),
+        })),
+        diff: fix_diff(deps, root, s.verified_hashes).diff,
+      },
+      ctx,
+    ),
+  );
+  outcome.notes.forEach((note) => renderer.warn(`ruling: ${note.subject} ${note.reason}`));
+  const applied = await apply_rulings(regression, outcome.rulings, (recorded) =>
+    rerun_recorded(recorded, { ...copy_run_options(deps, ctx), ...held_reruns(deps, ctx.abort) }),
+  );
+  applied.records.forEach((record) => renderer.info(`ruling: ${record.slug} ${record.ruling}, ${record.outcome}: ${record.reason}`));
+  const record = phase_record(outcome.result, verifier_model(config));
+  const cost = record.cost_usd ?? 0;
+  renderer.cost_line(n, 'verifier', record.cost_usd, s.total_cost_usd + cost);
+  return {
+    folded: with_seat_spend(s, outcome.result.usage, record),
+    record,
+    records: applied.records,
+    regression: applied.regression,
+  };
+}
+
+/** The prober's session of the wide round (`--probe`): one fresh session of
+ * the verifier's seat in a copy of its own, told to break the build against
+ * the goal's words (`run_prober`). Its spend joins the run's, the round's
+ * and the verifier's totals, and the verifier's own record stays the
+ * verifier's. What comes back is the state with that spend, the session's
+ * record, and its findings, which nothing has re-run yet. */
+async function probe_round(
+  deps: PhaseDeps,
+  seat: VerifierRoundSeat,
+  copy: Pick<VerifierDeps, 'build_root' | 'linked_modules' | 'keep_out'>,
+  s: LoopState,
+  tester_paths: readonly string[],
+  ctx: RunContext,
+): Promise<{ folded: LoopState; record: PhaseRecord; outcome: ProbeOutcome }> {
+  const { config, renderer } = deps;
+  const n = s.iteration;
+  const outcome = await seat_value(n, () =>
+    run_prober(
+      { ...copy, ...seat, config, on_chunk: renderer.critic_chunk },
+      { goal: config.prompt, ...(tester_paths.length > 0 ? { tester_paths } : {}) },
+      ctx,
+    ),
+  );
+  outcome.notes.forEach((note) => renderer.warn(`probe: ${note.subject} ${note.reason}`));
+  const record = phase_record(outcome.result, verifier_model(config));
+  const cost = record.cost_usd ?? 0;
+  renderer.info(`probe: ${String(outcome.findings.length)} finding(s) for the harness to re-run`);
+  renderer.cost_line(n, 'verifier', record.cost_usd, s.total_cost_usd + cost);
+  return {
+    folded: with_seat_spend(s, outcome.result.usage, record),
+    record,
+    outcome,
+  };
+}
+
 /** The verifier seat of a run: the engine its session goes through, the
  * environment its guard and commands read, and how a `claude_cli` seat's
  * sandboxed engine is derived, as `run_verifier` takes them. */
@@ -1054,24 +1306,37 @@ export async function verifier_round_phase(
   const n = s.iteration;
   const contract = s.contract;
   if (contract === null) throw phase_error('verifier', n, new Error('there is no contract to verify against'));
-  const run_dir = run_state_dir(config);
-  const root = build_root(config.workspace, config.worktree);
-  const copy = {
-    build_root: resolve(root),
-    linked_modules: linked_modules(config.workspace, config.worktree),
-    keep_out: run_keep_out(config, [config.workspace, run_dir]),
-  };
+  const { run_dir, root, copy } = seat_site(config);
   const leads = s.review?.leads ?? [];
   const regression = s.regression;
   const items = regression === null ? contract.items : open_items(contract, regression);
   let folded = s;
   let fresh: CheckedReport | null = null;
+  let probe: Awaited<ReturnType<typeof probe_round>> | null = null;
   // A wide pass always calls the seat, which refuses a contract with no
   // item; a narrow one only when an item or a finding is open.
-  if (regression === null || narrow_open(contract, regression)) {
-    renderer.phase_start(n, 'verifier');
-    const narrow = regression === null ? null : narrow_input(deps, root, regression, items, s);
-    const tester_paths = Object.keys(s.tester_hashes).toSorted();
+  // The ruling call (`--probe`): a prober's finding whose recorded command
+  // still fails after a fix is put to the prober's seat once, before
+  // anything else reads the re-run, so the round is tallied on what the
+  // ruling left standing.
+  const ruled = regression === null ? null : await rule_round(deps, seat, copy, root, regression, s, ctx);
+  const rerun = ruled?.regression ?? regression;
+  if (ruled !== null) folded = ruled.folded;
+  // The lean run (`--lean`) has no contract item and no verifier pass: its
+  // round is the prober's, once, and after that the regression re-run alone.
+  const verifier_due = !config.lean && (rerun === null || narrow_open(contract, rerun));
+  // The prober's pass (`--probe`) is due once, on the wide round: its
+  // findings set the bar, and later rounds re-run that bar and add nothing to
+  // it. Probing again after each fix was tried by hand on 2026-12-03: all ten
+  // probes over four builds reported four to eight defects, a build at 35 of
+  // 36 hidden cases included, so the bar never stopped moving, and six later
+  // fix rounds moved the hidden score by -2, -1, +1, +1, -2 and -2.
+  const probe_due = config.probe && regression === null;
+  const tester_paths = Object.keys(s.tester_hashes).toSorted();
+  let reported: VerifierReport | null = null;
+  if (verifier_due || probe_due) renderer.phase_start(n, 'verifier');
+  if (verifier_due) {
+    const narrow = rerun === null ? null : narrow_input(deps, root, rerun, items, s);
     let ran: Awaited<ReturnType<typeof run_verifier>>;
     try {
       ran = await run_verifier(
@@ -1090,8 +1355,28 @@ export async function verifier_round_phase(
     }
     if (!ran.ok) throw phase_error('verifier', n, new Error(ran.reason));
     ran.value.notes.forEach((note) => renderer.warn(`verifier: ${note.subject} ${note.reason}`));
-    folded = accumulate(s, 'verifier', ran.value.result, verifier_model(config));
-    const report_in = ran.value.report;
+    folded = accumulate(folded, 'verifier', ran.value.result, verifier_model(config));
+    reported = ran.value.report;
+  } else {
+    renderer.info(
+      config.lean
+        ? regression === null
+          ? 'lean: no verifier pass; the prober sets the bar this round'
+          : "lean: the regression re-run of the prober's findings alone tallies the round, with no model call"
+        : 'verifier: nothing is open after the regression re-run, so the re-run alone tallies the round, with no verifier call',
+    );
+  }
+  if (probe_due) {
+    probe = await probe_round(deps, seat, copy, folded, tester_paths, ctx);
+    folded = probe.folded;
+  }
+  // The prober's findings join the verifier's before the harness re-runs any
+  // of them, so a finding of either seat stands or falls by the same re-run.
+  const own = reported?.findings ?? [];
+  const joined = join_findings(own, probe?.outcome.findings ?? []);
+  const probed_now = joined.slice(own.length).map((finding) => finding.slug);
+  if (reported !== null || joined.length > 0) {
+    const report_in: VerifierReport = { results: reported?.results ?? [], findings: joined };
     fresh = await with_seed(deps, root, (seed) =>
       reproduce_report(report_in, {
         ...copy,
@@ -1107,15 +1392,29 @@ export async function verifier_round_phase(
           : {}),
       }),
     );
-  } else {
-    renderer.info('verifier: nothing is open after the regression re-run, so the re-run alone tallies the round, with no model call');
   }
+  // A lean run's guards join the record on its first verified round: each is
+  // run on the build as a recorded pass is, with no model call, so one the
+  // build broke stands as a confirmed failure, and every later round re-runs
+  // them with the rest of the record.
+  const guards = regression === null && config.lean ? read_guards(run_dir) : [];
+  const guarded =
+    guards.length === 0
+      ? null
+      : await rerun_recorded(guards, { ...copy_run_options(deps, ctx), ...held_reruns(deps, ctx.abort) });
   const report =
-    regression === null
+    guarded !== null
+      ? merge_narrow(
+          contract.items.map((item) => item.id),
+          guarded,
+          fresh,
+          s.refuted,
+        )
+      : regression === null
       ? (fresh ?? merge_narrow([], { results: [], findings: [] }, null, s.refuted))
       : merge_narrow(
           contract.items.map((item) => item.id),
-          regression,
+          rerun ?? regression,
           fresh,
           s.refuted,
         );
@@ -1143,18 +1442,34 @@ export async function verifier_round_phase(
       renderer.info(`ledger: ${entry.slug} at ${entry.file}:${String(entry.line)}, a lead the verifier did not reproduce`),
     );
   }
-  if (fresh !== null) {
+  if (verifier_due || probe_due) {
     renderer.phase_end(n, 'verifier', verdict.status !== 'failed', verdict.status);
     renderer.cost_line(n, 'verifier', folded.verifier?.cost_usd ?? null, folded.total_cost_usd);
   }
   renderer.info(`verdict: ${verdict.status}${verdict.reasons.length > 0 ? ` (${verdict.reasons.join('; ')})` : ''}`);
   return {
     ...folded,
-    verification: { report, verdict, files, ...(settled !== null ? { leads: settled } : {}) },
+    verification: {
+      report,
+      verdict,
+      files,
+      ...(settled !== null ? { leads: settled } : {}),
+      ...(probe !== null ? { probe: { record: probe.record, findings: probed_now } } : {}),
+      ...(ruled !== null ? { rulings: { record: ruled.record, rulings: ruled.records } } : {}),
+    },
     refuted: report.refuted,
     failures: verdict.failures,
     repeats: repeated_failures(s.failures, verdict.failures, n),
-    recorded: record_commands(report, n, slugs),
+    recorded: record_commands(
+      report,
+      n,
+      slugs,
+      new Set([...probed_now, ...s.recorded.filter((entry) => entry.probe === true).map((entry) => entry.subject)]),
+      new Set([
+        ...(ruled?.records.map((record) => record.slug) ?? []),
+        ...s.recorded.filter((entry) => entry.ruled === true).map((entry) => entry.subject),
+      ]),
+    ),
     verified_hashes: Object.fromEntries(snapshot_changes(change_options(deps, root))),
   };
 }

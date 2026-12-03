@@ -24,7 +24,7 @@ import { run_volley } from '../../src/orchestrator.js';
 import { tester_model } from '../../src/tester/run.js';
 import type { TestsOutput } from '../../src/tester/run.js';
 import type { ReportOutput } from '../../src/verifier/run.js';
-import { verifier_model } from '../../src/verifier/run.js';
+import { join_findings, verifier_model } from '../../src/verifier/run.js';
 import type { RedFirstRecord, ResolvedConfig, RunResult, VolleyConfig } from '../../src/types.js';
 import { run_state_dir } from '../../src/workspace.js';
 import { silent_renderer, temp_git_workspace, test_config } from '../helpers/harness.js';
@@ -48,7 +48,7 @@ const NAMES = { S1: 'alpha', S2: 'beta', S3: 'gamma' } as const;
 type ItemId = keyof typeof NAMES;
 const IDS = Object.keys(NAMES) as ItemId[];
 
-type Seat = 'contract' | 'tester' | 'builder' | 'review' | 'verifier' | 'critic';
+type Seat = 'contract' | 'tester' | 'builder' | 'review' | 'verifier' | 'prober' | 'ruling' | 'pinner' | 'critic';
 
 /** Which seat a call is, by its system prompt: each new seat's opens on its
  * own name, and the builder's names none of them. */
@@ -57,6 +57,9 @@ function seat_of(call: MockCall): Seat {
   if (system.startsWith('You are the contract writer')) return 'contract';
   if (system.startsWith('You are the tester')) return 'tester';
   if (system.startsWith('You are the verifier')) return 'verifier';
+  if (system.startsWith('You are the prober')) return 'prober';
+  if (system.startsWith('You are ruling on a dispute')) return 'ruling';
+  if (system.startsWith('You are the pinner')) return 'pinner';
   if (system.startsWith('You are the reviewer')) return 'review';
   return call.role === 'critic' ? 'critic' : 'builder';
 }
@@ -467,6 +470,553 @@ describe('the full run under --verify always', () => {
     } finally {
       f.cleanup();
     }
+  });
+});
+
+describe('the full run with --probe', () => {
+  /** A prober that shows one defect the contract has no item for: the goal's
+   * files are there and nothing says the tool ran. */
+  function probe_reply(f: Fixture): MockReply {
+    return {
+      content: {
+        results: [],
+        findings: [
+          {
+            slug: 'no-run-marker',
+            text: 'The goal says to write the three files, and nothing records that the tool ran.',
+            command: 'test -f src/ran.marker || { echo "no run marker"; exit 1; }',
+            saw: 'no src/ran.marker',
+          },
+        ],
+      },
+      cost_usd: 0.04,
+      effect: () => appendFileSync(f.log, 'prober\n'),
+    };
+  }
+
+  function probed(f: Fixture, probe: () => MockReply = () => probe_reply(f)) {
+    let builds = 0;
+    return mock_engine((call) => {
+      const seat = seat_of(call);
+      if (seat === 'contract') return contract_reply(f);
+      if (seat === 'tester') return tester_reply(f);
+      if (seat === 'review') return review_reply(f);
+      if (seat === 'verifier') return verifier_reply(f, all_pass());
+      if (seat === 'prober') return probe();
+      builds += 1;
+      return builder_reply(f, () => {
+        write_features(f);
+        if (builds > 1) write(f.workspace, 'src/ran.marker', 'ran\n');
+      });
+    });
+  }
+
+  it("sends a build back on a prober's finding the harness re-ran, though every contract item passed", async () => {
+    const f = fixture({ probe: true });
+    try {
+      const engine = probed(f);
+      const result = await run(f, engine);
+
+      expect(result.status).toBe('satisfied');
+      expect(result.iterations_completed).toBe(2);
+      const second = engine.calls.filter((call) => seat_of(call) === 'builder').map(prompt_text)[1] ?? '';
+      // The defect goes back in words, and its check stays the harness's:
+      // not the command, and not what the command printed.
+      expect(second).toContain('DEFECTS A PROBER SHOWED');
+      expect(second).toContain('no-run-marker: The goal says to write the three files, and nothing records that the tool ran.');
+      expect(second).toContain('seen: no src/ran.marker');
+      expect(second).not.toContain('test -f src/ran.marker');
+      expect(second).not.toContain('no run marker');
+      expect(second).not.toContain('CONFIRMED FAILURES');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('probes once, after the verifier on the wide round, from the goal and never the contract', async () => {
+    const f = fixture({ probe: true });
+    try {
+      const engine = probed(f);
+      await run(f, engine);
+
+      const seats = engine.calls.map(seat_of);
+      // Once: the round after the fix re-runs the bar the probe set and
+      // probes nothing new.
+      expect(seats.filter((seat) => seat === 'prober')).toHaveLength(1);
+      expect(seats.indexOf('prober')).toBe(seats.indexOf('verifier') + 1);
+      const probe = engine.calls.find((call) => seat_of(call) === 'prober');
+      const prompt = prompt_text(probe);
+      expect(prompt).toContain('GOAL\n----\nwrite the three files');
+      expect(prompt).toContain('BUILD FILE INVENTORY');
+      expect(prompt).not.toContain('CONTRACT');
+      for (const id of IDS) expect(prompt).not.toContain(`(${NAMES[id]})`);
+      // The tester's visible files are named as the run's own.
+      expect(prompt).toContain("THE RUN'S OWN TESTS");
+      expect(prompt).not.toContain(f.workspace);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it("counts the prober's spend with the verifier's and records its findings on the round", async () => {
+    const f = fixture({ probe: true });
+    try {
+      const result = await run(f, probed(f));
+      // Two verifier sessions (a wide pass, then a narrow one) and one probe.
+      expect(result.verifier_cost_usd).toBeCloseTo(0.03 + 0.04 + 0.03);
+      const first = JSON.parse(
+        readFileSync(join(run_state_dir(f.config), 'iterations', '001', 'summary.json'), 'utf8'),
+      ) as { verification: { probe?: { findings: string[]; record: { cost_usd: number | null } } } };
+      expect(first.verification.probe?.findings).toEqual(['no-run-marker']);
+      expect(first.verification.probe?.record.cost_usd).toBeCloseTo(0.04);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it("holds the build to the probe's bar until it passes: a fix that leaves the defect goes back again, with nothing new asked", async () => {
+    const f = fixture({ probe: true });
+    try {
+      let builds = 0;
+      const engine = mock_engine((call) => {
+        const seat = seat_of(call);
+        if (seat === 'contract') return contract_reply(f);
+        if (seat === 'tester') return tester_reply(f);
+        if (seat === 'review') return review_reply(f);
+        if (seat === 'verifier') return verifier_reply(f, all_pass());
+        if (seat === 'prober') return probe_reply(f);
+        if (seat === 'ruling') {
+          return {
+            content: { rulings: [{ slug: 'no-run-marker', ruling: 'stands', reason: 'Nothing records that the tool ran.', command: null }] },
+            cost_usd: 0.03,
+          };
+        }
+        builds += 1;
+        return builder_reply(f, () => {
+          write_features(f);
+          // The second build misses the defect; the third fixes it.
+          if (builds === 3) write(f.workspace, 'src/ran.marker', 'ran\n');
+        });
+      });
+      const result = await run(f, engine);
+
+      expect(result.iterations_completed).toBe(3);
+      expect(result.status).toBe('satisfied');
+      expect(engine.calls.map(seat_of).filter((seat) => seat === 'prober')).toHaveLength(1);
+      const third = engine.calls.filter((call) => seat_of(call) === 'builder').map(prompt_text)[2] ?? '';
+      expect(third).toContain('no-run-marker: The goal says to write the three files, and nothing records that the tool ran.');
+      // What the prober said of the fix that missed is what the builder reads.
+      expect(third).toContain('seen: Nothing records that the tool ran.');
+      expect(third).not.toContain('test -f src/ran.marker');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('ends satisfied in one round when the prober shows nothing, and drops a finding with no command', async () => {
+    const f = fixture({ probe: true });
+    try {
+      const engine = probed(f, () => ({
+        content: {
+          results: [],
+          findings: [{ slug: 'looks-thin', text: 'The files hold one word each.', command: null, saw: 'Read them.' }],
+        },
+        cost_usd: 0.04,
+      }));
+      const result = await run(f, engine);
+      expect(result.status).toBe('satisfied');
+      expect(result.iterations_completed).toBe(1);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('makes no prober call without the flag', async () => {
+    const f = fixture();
+    try {
+      const engine = probed(f);
+      const result = await run(f, engine);
+      expect(result.iterations_completed).toBe(1);
+      expect(engine.calls.map(seat_of)).not.toContain('prober');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('is refused where no verifier is seated, before any spend', () => {
+    const f = fixture();
+    try {
+      const base: VolleyConfig = { prompt: 'p', criteria: 'c', workspace: f.workspace, check: 'none' };
+      expect(() => resolve_config({ ...base, probe: true }, { env: {} })).toThrow(/--probe \(probe\) adds a pass to the verifier/);
+      expect(resolve_config(base, { env: {} }).probe).toBe(false);
+    } finally {
+      f.cleanup();
+    }
+  });
+});
+
+describe('the lean run (--lean)', () => {
+  function lean_probe(f: Fixture): MockReply {
+    return {
+      content: {
+        results: [],
+        findings: [
+          {
+            slug: 'gamma-missing',
+            text: 'The goal says to write the three files, and src/gamma.txt is not written.',
+            command: 'test -f src/gamma.txt || { echo "no gamma"; exit 1; }',
+            saw: 'no src/gamma.txt',
+          },
+        ],
+      },
+      cost_usd: 0.04,
+      effect: () => appendFileSync(f.log, 'prober\n'),
+    };
+  }
+
+  /** The lean fixture: no tester writes the visible tests, so the check is a
+   * plain one the first build already passes. */
+  function lean_fixture(overrides: Partial<ResolvedConfig> = {}): Fixture {
+    const f = fixture({ lean: true, probe: true, ...overrides });
+    return { ...f, config: { ...f.config, check: `echo check >> ${f.log}; test -f src/alpha.txt` } };
+  }
+
+  function lean_engine(f: Fixture, fixed_on: number) {
+    let builds = 0;
+    return mock_engine((call) => {
+      const seat = seat_of(call);
+      if (seat === 'prober') return lean_probe(f);
+      if (seat === 'ruling') return rules('stands', 'There is still no src/gamma.txt.');
+      if (seat !== 'builder') throw new Error(`the lean run called the ${seat} seat`);
+      builds += 1;
+      return builder_reply(f, () => {
+        write(f.workspace, feature('S1'), 'alpha\n');
+        write(f.workspace, feature('S2'), 'beta\n');
+        if (builds >= fixed_on) write(f.workspace, feature('S3'), 'gamma\n');
+      });
+    });
+  }
+
+  it('is the builder, the gate and one probe: no contract, tester, review or verifier is called', async () => {
+    const f = lean_fixture();
+    try {
+      const engine = lean_engine(f, 2);
+      const result = await run(f, engine);
+
+      expect(result.status).toBe('satisfied');
+      expect(result.iterations_completed).toBe(2);
+      expect(engine.calls.map(seat_of)).toEqual(['builder', 'prober', 'builder']);
+      expect(result.contract_cost_usd).toBe(0);
+      expect(result.tester_cost_usd).toBe(0);
+      const first = prompt_text(engine.calls[0]);
+      expect(first).not.toContain('CONTRACT');
+      // No tester wrote a test, so the builder is told of no conflict file.
+      expect(String(engine.calls[0]?.opts.system)).not.toContain('VOLLEY_TEST_CONFLICT.md');
+      const second = prompt_text(engine.calls[2]);
+      expect(second).toContain('DEFECTS A PROBER SHOWED');
+      expect(second).toContain('gamma-missing: The goal says to write the three files, and src/gamma.txt is not written.');
+      expect(second).not.toContain('test -f src/gamma.txt');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it("volleys against the probe's bar until it passes, with one ruling and no other call but the builder's after the probe", async () => {
+    const f = lean_fixture();
+    try {
+      const engine = lean_engine(f, 3);
+      const result = await run(f, engine);
+
+      expect(result.status).toBe('satisfied');
+      expect(result.iterations_completed).toBe(3);
+      expect(engine.calls.map(seat_of)).toEqual(['builder', 'prober', 'builder', 'ruling', 'builder']);
+      const third = prompt_text(engine.calls[4]);
+      expect(third).toContain('gamma-missing');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('ends not satisfied, naming the finding, when the rounds run out with the bar unmet', async () => {
+    const f = lean_fixture();
+    try {
+      const result = await run(f, lean_engine(f, 99));
+      expect(result.status).not.toBe('satisfied');
+      expect(result.iterations_completed).toBe(3);
+      expect(JSON.stringify(result.verify)).toContain('gamma-missing');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('ends satisfied after one round when the probe shows nothing', async () => {
+    const f = lean_fixture();
+    try {
+      const engine = mock_engine((call) => {
+        if (seat_of(call) === 'prober') return { content: { results: [], findings: [] }, cost_usd: 0.04 };
+        return builder_reply(f, () => write_features(f));
+      });
+      const result = await run(f, engine);
+      expect(result.status).toBe('satisfied');
+      expect(result.iterations_completed).toBe(1);
+      expect(engine.calls.map(seat_of)).toEqual(['builder', 'prober']);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  /** A lean run whose builder mends the defect another way than the probe's
+   * command allows: the command wants src/gamma.txt, the fix writes
+   * src/gamma.md, and `ruling` is what the prober says of that. */
+  function disputed_engine(f: Fixture, ruling: () => MockReply, third_build: () => void = () => {}) {
+    let builds = 0;
+    return mock_engine((call) => {
+      const seat = seat_of(call);
+      if (seat === 'prober') return lean_probe(f);
+      if (seat === 'ruling') return ruling();
+      if (seat !== 'builder') throw new Error(`the lean run called the ${seat} seat`);
+      builds += 1;
+      return builder_reply(f, () => {
+        write(f.workspace, feature('S1'), 'alpha\n');
+        write(f.workspace, feature('S2'), 'beta\n');
+        if (builds >= 2) write(f.workspace, 'src/gamma.md', 'gamma\n');
+        if (builds >= 3) third_build();
+      });
+    });
+  }
+
+  function rules(ruling: 'stands' | 'rewrite' | 'withdraw', reason: string, command: string | null = null): MockReply {
+    return { content: { rulings: [{ slug: 'gamma-missing', ruling, reason, command }] }, cost_usd: 0.03 };
+  }
+
+  it("closes a finding the builder mended another way, when the prober rewrites its command and the harness sees it pass", async () => {
+    const f = lean_fixture();
+    try {
+      const engine = disputed_engine(f, () => rules('rewrite', 'The build writes gamma as src/gamma.md, which the goal allows.', 'test -f src/gamma.txt || test -f src/gamma.md'));
+      const result = await run(f, engine);
+
+      expect(result.status).toBe('satisfied');
+      expect(result.iterations_completed).toBe(2);
+      expect(engine.calls.map(seat_of)).toEqual(['builder', 'prober', 'builder', 'ruling']);
+      const ruling = engine.calls[3];
+      const prompt = prompt_text(ruling);
+      expect(prompt).toContain('DISPUTED FINDINGS');
+      expect(prompt).toContain('recorded command: test -f src/gamma.txt');
+      expect(prompt).toContain('no gamma');
+      const second = JSON.parse(
+        readFileSync(join(run_state_dir(f.config), 'iterations', '002', 'summary.json'), 'utf8'),
+      ) as { verification: { rulings?: { rulings: Array<{ slug: string; ruling: string; outcome: string }> } } };
+      expect(second.verification.rulings?.rulings).toEqual([
+        expect.objectContaining({ slug: 'gamma-missing', ruling: 'rewrite', outcome: 'closed' }),
+      ]);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('drops a finding the prober withdraws', async () => {
+    const f = lean_fixture();
+    try {
+      const engine = disputed_engine(f, () => rules('withdraw', 'The goal names no file type for gamma.'));
+      const result = await run(f, engine);
+      expect(result.status).toBe('satisfied');
+      expect(result.iterations_completed).toBe(2);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it("sends the prober's reason to the builder when the finding stands, and rules on it only once", async () => {
+    const f = lean_fixture();
+    try {
+      const engine = disputed_engine(
+        f,
+        () => rules('stands', 'The build writes src/gamma.md, and the goal names src/gamma.txt.'),
+        () => write(f.workspace, feature('S3'), 'gamma\n'),
+      );
+      const result = await run(f, engine);
+
+      expect(result.status).toBe('satisfied');
+      expect(result.iterations_completed).toBe(3);
+      expect(engine.calls.map(seat_of)).toEqual(['builder', 'prober', 'builder', 'ruling', 'builder']);
+      const third = prompt_text(engine.calls[4]);
+      expect(third).toContain('seen: The build writes src/gamma.md, and the goal names src/gamma.txt.');
+      expect(third).not.toContain('test -f src/gamma.txt');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('keeps the recorded command when a rewritten one still fails, under the new command and reason', async () => {
+    const f = lean_fixture({ max_iterations: 2 });
+    try {
+      const engine = disputed_engine(f, () => rules('rewrite', 'Neither form holds the word gamma twice.', 'grep -c gamma src/gamma.md | grep -qx 2'));
+      const result = await run(f, engine);
+      expect(result.status).not.toBe('satisfied');
+      expect(engine.calls.map(seat_of).filter((seat) => seat === 'ruling')).toHaveLength(1);
+      expect(JSON.stringify(result.verify)).toContain('gamma-missing');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('counts its rounds from the probe, so rounds spent reaching a green gate leave the fix its budget', async () => {
+    const f = lean_fixture({ max_iterations: 3 });
+    try {
+      let builds = 0;
+      const engine = mock_engine((call) => {
+        const seat = seat_of(call);
+        if (seat === 'prober') return lean_probe(f);
+        if (seat === 'ruling') return rules('stands', 'There is still no src/gamma.txt.');
+        builds += 1;
+        return builder_reply(f, () => {
+          // Two builds before the gate is green, then a fix that misses, then one that lands.
+          if (builds >= 2) write(f.workspace, feature('S1'), 'alpha\n');
+          if (builds >= 4) write(f.workspace, feature('S3'), 'gamma\n');
+        });
+      });
+      const result = await run(f, engine);
+      // Three rounds from the seed would have ended on the fix that missed.
+      expect(engine.calls.map(seat_of)).toEqual(['builder', 'builder', 'prober', 'builder', 'ruling', 'builder']);
+      expect(result.status).toBe('satisfied');
+      expect(result.iterations_completed).toBe(4);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  const PINS: MockReply = {
+    content: {
+      guards: [
+        { slug: 'readme-line', text: 'README.md still reads "the seed".', command: 'grep -qx "the seed" README.md', saw: 'It reads `the seed`.' },
+        { slug: 'no-such-file', text: 'nothing.txt is there.', command: 'test -f nothing.txt', saw: 'It is there.' },
+      ],
+    },
+    cost_usd: 0.05,
+  };
+
+  /** A lean run with a pinner, whose first build rewrites README.md and whose
+   * second puts it back. The prober shows nothing. */
+  function pinned_engine(f: Fixture) {
+    let builds = 0;
+    return mock_engine((call) => {
+      const seat = seat_of(call);
+      if (seat === 'pinner') return PINS;
+      if (seat === 'prober') return { content: { results: [], findings: [] }, cost_usd: 0.04 };
+      if (seat !== 'builder') throw new Error(`the lean run called the ${seat} seat`);
+      builds += 1;
+      return builder_reply(f, () => {
+        write_features(f);
+        write(f.workspace, 'README.md', builds === 1 ? 'rewritten\n' : 'the seed\n');
+      });
+    });
+  }
+
+  it('pins what holds before the build, keeps only the checks that pass on the seed, and sends back a build that breaks one', async () => {
+    const f = lean_fixture({ pin: true });
+    try {
+      const engine = pinned_engine(f);
+      const result = await run(f, engine);
+
+      expect(result.status).toBe('satisfied');
+      expect(result.iterations_completed).toBe(2);
+      expect(engine.calls.map(seat_of)).toEqual(['pinner', 'builder', 'prober', 'builder']);
+      // The pinner reads the goal over the code as it is, and no contract.
+      const pin_prompt = prompt_text(engine.calls[0]);
+      expect(pin_prompt).toContain('GOAL\n----\nwrite the three files');
+      expect(pin_prompt).toContain('README.md');
+      // The builder is told what must still hold, in words, from the start.
+      const first = prompt_text(engine.calls[1]);
+      expect(first).toContain('WHAT MUST STILL HOLD');
+      expect(first).toContain('C1 (readme-line): README.md still reads "the seed".');
+      expect(first).not.toContain('grep -qx');
+      // The pin that fails on the seed describes nothing, and is not kept.
+      expect(first).not.toContain('nothing.txt');
+      // The broken guard goes back in words, with what held before.
+      const second = prompt_text(engine.calls[3]);
+      expect(second).toContain('BEHAVIOUR YOUR WORK CHANGED');
+      expect(second).toContain('C1: README.md still reads "the seed".');
+      expect(second).toContain('on the code as it was: It reads `the seed`.');
+      expect(second).not.toContain('grep -qx');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it("keeps the guards' commands in the run's state and out of the workspace", async () => {
+    const f = lean_fixture({ pin: true });
+    try {
+      await run(f, pinned_engine(f));
+      const stored = JSON.parse(readFileSync(join(run_state_dir(f.config), 'guards.json'), 'utf8')) as {
+        guards: Array<{ subject: string; command: string }>;
+      };
+      expect(stored.guards).toEqual([expect.objectContaining({ subject: 'C1', command: 'grep -qx "the seed" README.md' })]);
+      expect(existsSync(join(f.workspace, 'guards.json'))).toBe(false);
+      expect(readFileSync(join(f.workspace, 'README.md'), 'utf8')).toBe('the seed\n');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it("pins a caller's constraints without --pin, and only those", async () => {
+    const f = lean_fixture({
+      caller_items: [
+        { id: 'C1', kind: 'C', slug: 'readme-stays', text: 'README.md is left as it is.', source: 'caller' },
+        { id: 'S1', kind: 'S', slug: 'alpha', text: 'running the tool writes src/alpha.txt.', source: 'caller' },
+      ],
+    });
+    try {
+      const engine = pinned_engine(f);
+      await run(f, engine);
+      const pin_prompt = prompt_text(engine.calls[0]);
+      expect(seat_of(engine.calls[0] as MockCall)).toBe('pinner');
+      expect(pin_prompt).toContain("THE CALLER'S CONSTRAINTS");
+      expect(pin_prompt).toContain('- README.md is left as it is.');
+      expect(pin_prompt).not.toContain('writes src/alpha.txt');
+      expect(pin_prompt).toContain('pin nothing else');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('seats no pinner without --pin or a constraint, and refuses --pin outside a lean run', () => {
+    const f = fixture();
+    try {
+      const full: VolleyConfig = { prompt: 'p', criteria: 'c', workspace: f.workspace, check: 'true', verify: 'always', critic: 'none' };
+      expect(() => resolve_config({ ...full, pin: true }, { env: {} })).toThrow(/--pin \(pin\) pins what a lean run must not change/);
+      expect(resolve_config({ ...full, lean: true, pin: true }, { env: {} }).pin).toBe(true);
+      expect(resolve_config({ ...full, lean: true }, { env: {} }).pin).toBe(false);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('is on only under the full run, and turns the prober on', () => {
+    const f = fixture();
+    try {
+      const base: VolleyConfig = { prompt: 'p', criteria: 'c', workspace: f.workspace, check: 'true' };
+      expect(() => resolve_config({ ...base, lean: true }, { env: {} })).toThrow(/--lean \(lean\) thins the full run/);
+      const full: VolleyConfig = { ...base, verify: 'always', critic: 'none' };
+      const resolved = resolve_config({ ...full, lean: true }, { env: {} });
+      expect(resolved.lean).toBe(true);
+      expect(resolved.probe).toBe(true);
+      expect(resolve_config(full, { env: {} }).lean).toBe(false);
+    } finally {
+      f.cleanup();
+    }
+  });
+});
+
+describe('joining a prober\'s findings to the verifier\'s', () => {
+  const finding = (slug: string, command: string) => ({ slug, command });
+
+  it("keeps the verifier's first, leaves out a command already offered, and gives a taken slug a name of its own", () => {
+    expect(
+      join_findings(
+        [finding('crash', 'a'), finding('leak', 'b')],
+        [finding('leak', 'c'), finding('other', 'a'), finding('new', 'd')],
+      ),
+    ).toEqual([finding('crash', 'a'), finding('leak', 'b'), finding('leak-probe', 'c'), finding('new', 'd')]);
   });
 });
 

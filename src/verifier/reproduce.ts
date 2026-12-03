@@ -481,6 +481,12 @@ export type RecordedCommand = {
   /** The round whose verification left it on the record. */
   round: number;
   lead?: true;
+  /** Set on a finding the prober raised (`--probe`), so a failure it shows
+   * again is still sent back without its command. */
+  probe?: true;
+  /** Set once the prober has ruled on the finding after a fix that left its
+   * command failing: a finding is ruled on once. */
+  ruled?: true;
 };
 
 /** What the regression re-run made of the record: each item's result and
@@ -628,7 +634,8 @@ export function merge_narrow(
 /**
  * The record a verified round leaves: each item's `pass` or `fail` that
  * stands with a command, then each confirmed finding, as `round`'s. A
- * finding whose slug is in `lead_slugs` is marked as a lead's. A `fixed`
+ * finding whose slug is in `lead_slugs` is marked as a lead's, and one in
+ * `probe_slugs` as the prober's. A `fixed`
  * failure stands as a `pass` of its command, so the next round re-runs it as
  * the regression check it now is.
  */
@@ -636,6 +643,8 @@ export function record_commands(
   report: CheckedReport,
   round: number,
   lead_slugs: ReadonlySet<string> = new Set(),
+  probe_slugs: ReadonlySet<string> = new Set(),
+  ruled_slugs: ReadonlySet<string> = new Set(),
 ): RecordedCommand[] {
   const recorded: RecordedCommand[] = [];
   for (const result of report.results) {
@@ -663,7 +672,85 @@ export function record_commands(
       saw: finding.saw,
       round: finding.regression?.recorded_in ?? round,
       ...(lead_slugs.has(finding.slug) ? { lead: true as const } : {}),
+      ...(probe_slugs.has(finding.slug) ? { probe: true as const } : {}),
+      ...(ruled_slugs.has(finding.slug) ? { ruled: true as const } : {}),
     });
   }
   return recorded;
+}
+
+/** One ruling on a disputed finding, as `apply_rulings` takes it. */
+export type AppliedRuling =
+  | { slug: string; ruling: 'stands' | 'withdraw'; reason: string }
+  | { slug: string; ruling: 'rewrite'; reason: string; command: string };
+
+/** What a ruling came to once the harness had acted on it. */
+export type RulingRecord = {
+  slug: string;
+  ruling: 'stands' | 'rewrite' | 'withdraw';
+  reason: string;
+  /** What became of the finding: it still stands, it is closed (a rewritten
+   * command exited 0), it was dropped, or a rewritten command could not be
+   * judged and the recorded one stands. */
+  outcome: 'stands' | 'closed' | 'dropped' | 'rewrite_unjudged';
+};
+
+/**
+ * The regression re-run after the prober's rulings on its disputed findings
+ * (`run_ruling`), with no model call of its own:
+ *
+ * - `stands`: the finding stays as the re-run left it, and what the builder
+ *   reads of it is the ruling's reason.
+ * - `withdraw`: the finding is dropped from the round.
+ * - `rewrite`: the new command is run as a recorded failure is (`rerun`).
+ *   Exit 0 closes the finding; failing twice leaves it standing under the
+ *   new command, with the ruling's reason; anything else proves nothing of
+ *   the new command, and the recorded one stands.
+ *
+ * A finding with no ruling is left as it was.
+ */
+export async function apply_rulings(
+  regression: RegressionRun,
+  rulings: readonly AppliedRuling[],
+  rerun: (recorded: readonly RecordedCommand[]) => Promise<RegressionRun>,
+): Promise<{ regression: RegressionRun; records: RulingRecord[] }> {
+  const by_slug = new Map(rulings.map((ruling) => [ruling.slug, ruling]));
+  const findings: CheckedFinding[] = [];
+  const records: RulingRecord[] = [];
+  for (const finding of regression.findings) {
+    const ruling = by_slug.get(finding.slug);
+    if (ruling === undefined) {
+      findings.push(finding);
+      continue;
+    }
+    const base = { slug: ruling.slug, ruling: ruling.ruling, reason: ruling.reason };
+    if (ruling.ruling !== 'rewrite') {
+      if (ruling.ruling === 'stands') findings.push({ ...finding, saw: ruling.reason });
+      records.push({ ...base, outcome: ruling.ruling === 'stands' ? 'stands' : 'dropped' });
+      continue;
+    }
+    const again = await rerun([
+      {
+        kind: 'finding',
+        subject: finding.slug,
+        text: finding.text,
+        status: 'fail',
+        command: ruling.command,
+        saw: ruling.reason,
+        round: finding.regression?.recorded_in ?? 0,
+      },
+    ]);
+    const rewritten = again.findings[0];
+    if (rewritten?.check.outcome === 'fixed') {
+      findings.push(rewritten);
+      records.push({ ...base, outcome: 'closed' });
+    } else if (rewritten?.check.outcome === 'confirmed') {
+      findings.push(rewritten);
+      records.push({ ...base, outcome: 'stands' });
+    } else {
+      findings.push(finding);
+      records.push({ ...base, outcome: 'rewrite_unjudged' });
+    }
+  }
+  return { regression: { results: regression.results, findings }, records };
 }

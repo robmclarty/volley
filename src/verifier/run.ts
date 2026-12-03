@@ -41,7 +41,7 @@ import { z } from 'zod';
 import { model_call } from 'fascicle';
 import type { Engine, GenerateOptions, GenerateResult, RunContext, Step, StreamChunk, ToolApprovalHandler } from 'fascicle';
 import { with_build_copy } from '../build_copy.js';
-import type { CommandLaunch, CopyOptions } from '../build_copy.js';
+import type { CommandLaunch, CopyOptions, LeftOut } from '../build_copy.js';
 import { SANDBOX_CONFIG_ENV, VERIFIER_ALLOWED_TOOLS, VERIFIER_DISALLOWED_TOOLS } from '../claude_cli_permissions.js';
 import { refuse_uncontained_verifier, unguarded_builder } from '../config.js';
 import { named_item_id } from '../contract/index.js';
@@ -53,7 +53,17 @@ import type { ContractItem, ResolvedConfig } from '../types.js';
 import { workspace_inventory } from '../workspace_tools.js';
 import { run_mark_env } from '../strays.js';
 import { copied_install_env } from '../worktree.js';
-import { compose_verifier_prompt, resolve_verifier_prompt } from './prompt.js';
+import {
+  compose_pin_prompt,
+  compose_probe_prompt,
+  compose_ruling_prompt,
+  compose_verifier_prompt,
+  resolve_pinner_prompt,
+  resolve_prober_prompt,
+  resolve_ruling_prompt,
+  resolve_verifier_prompt,
+} from './prompt.js';
+import type { Disputed } from './prompt.js';
 import type { NarrowInput } from './prompt.js';
 import { parse_report } from './schema.js';
 import type { Finding, ItemResult, VerifierReport, VerifierResult } from './schema.js';
@@ -166,6 +176,9 @@ type VerifierStepDeps = {
    * check's unless a test says. */
   bash_timeout_ms?: number;
   shell?: VerifierShell;
+  /** Set for the prober's session (`run_prober`): the same seat with the
+   * prober's system prompt and a step id of its own. */
+  probe?: true;
 };
 
 /** The seat's tool wiring for its provider: the CLI's own tools under the
@@ -289,11 +302,11 @@ function make_verifier_step(deps: VerifierStepDeps): VerifierStep {
   const { config } = deps;
   return model_call({
     engine: deps.engine,
-    id: 'verifier',
+    id: deps.probe === true ? 'prober' : 'verifier',
     description: 'model call: one session with a shell in a throwaway copy of the build',
     provider: config.critic_provider,
     model: verifier_model(config),
-    system: resolve_verifier_prompt(config.critic_provider),
+    system: deps.probe === true ? resolve_prober_prompt(config.critic_provider) : resolve_verifier_prompt(config.critic_provider),
     schema: report_schema,
     on_chunk: deps.on_chunk,
     ...(config.critic_effort !== null ? { effort: config.critic_effort } : {}),
@@ -486,6 +499,81 @@ export type VerifierInput = {
  * its usage, cost and timing. */
 export type VerifierOutcome = Settled & { result: GenerateResult<ReportOutput> };
 
+/** What a session's prompt is composed from once its copy exists: the
+ * copy's inventory and the links it leaves out. */
+type CopyFacts = { inventory: string; left_out: readonly LeftOut[] };
+
+/**
+ * One session of the seat over a throwaway copy of `deps.build_root`: the
+ * copy, a `claude_cli` seat's sandboxed engine derived for it and disposed
+ * after, the step, and the call with the prompt `compose` makes from the
+ * copy. The verifier's pass and the prober's share it, so both are held the
+ * same way (keyframes C1 (only-the-builder-changes-the-build), C2
+ * (contained-builder)).
+ */
+async function seat_session(
+  deps: VerifierDeps,
+  env: Record<string, string | undefined>,
+  ctx: RunContext,
+  probe: boolean,
+  compose: (copy: CopyFacts) => string,
+): Promise<Awaited<ReturnType<typeof with_build_copy<GenerateResult<ReportOutput>>>>> {
+  return seat_session_of(deps, env, ctx, (step_deps) => make_verifier_step({ ...step_deps, ...(probe ? { probe: true as const } : {}) }), compose);
+}
+
+/** `seat_session` for any call of the seat: `make` builds the step from the
+ * session's wiring, so the ruling call, whose answer has another shape,
+ * runs in the same copy under the same shell. */
+async function seat_session_of<T>(
+  deps: VerifierDeps,
+  env: Record<string, string | undefined>,
+  ctx: RunContext,
+  make: (step_deps: VerifierStepDeps) => Step<string, GenerateResult<T>>,
+  compose: (copy: CopyFacts) => string,
+) {
+  const { config } = deps;
+  const provider = config.critic_provider;
+  return with_build_copy(
+    {
+      build_root: deps.build_root,
+      linked_modules: deps.linked_modules,
+      keep_out: deps.keep_out,
+      prefix: COPY_PREFIX,
+      ...(deps.temp_root !== undefined ? { temp_root: deps.temp_root } : {}),
+    },
+    async (copy) => {
+      const derive = deps.sandbox_engine ?? verifier_sandbox_engine;
+      const sandboxed =
+        provider === 'claude_cli'
+          ? derive(deps.engine, {
+              copy_root: copy.root,
+              linked_modules: deps.linked_modules,
+              network_allowlist: verifier_network_allowlist(verifier_network(config), env),
+              env,
+              // The corepack cache it may read is never the state root (D70 (verifier-runs-pnpm)).
+              state_root: config.state_dir,
+              ...(config.sealed_roots !== undefined ? { sealed_roots: config.sealed_roots } : {}),
+            })
+          : null;
+      try {
+        const seat = make({
+          engine: sandboxed ?? deps.engine,
+          config,
+          copy_root: copy.root,
+          linked_modules: deps.linked_modules,
+          command_env: command_env(env, verifier_copy_env(copy.root, deps.linked_modules)),
+          on_chunk: deps.on_chunk,
+          ...(deps.bash_timeout_ms !== undefined ? { bash_timeout_ms: deps.bash_timeout_ms } : {}),
+          ...(deps.shell !== undefined ? { shell: deps.shell } : {}),
+        });
+        return await ctx.call(seat, compose({ inventory: workspace_inventory(copy.root), left_out: copy.left_out }));
+      } finally {
+        await sandboxed?.dispose();
+      }
+    },
+  );
+}
+
 /**
  * Run the verifier's session over a throwaway copy of `deps.build_root` and
  * settle its report against the contract. Refused, with no model call, when
@@ -516,56 +604,287 @@ export async function run_verifier(
   if (provider === 'ollama') {
     await prewarm_ollama_model(seat_base_url('ollama', config.critic_url, env), verifier_model(config), ctx.abort);
   }
-  const ran = await with_build_copy(
-    {
-      build_root: deps.build_root,
-      linked_modules: deps.linked_modules,
-      keep_out: deps.keep_out,
-      prefix: COPY_PREFIX,
-      ...(deps.temp_root !== undefined ? { temp_root: deps.temp_root } : {}),
-    },
-    async (copy) => {
-      const derive = deps.sandbox_engine ?? verifier_sandbox_engine;
-      const sandboxed =
-        provider === 'claude_cli'
-          ? derive(deps.engine, {
-              copy_root: copy.root,
-              linked_modules: deps.linked_modules,
-              network_allowlist: verifier_network_allowlist(verifier_network(config), env),
-              env,
-              // The corepack cache it may read is never the state root (D70 (verifier-runs-pnpm)).
-              state_root: config.state_dir,
-              ...(config.sealed_roots !== undefined ? { sealed_roots: config.sealed_roots } : {}),
-            })
-          : null;
-      try {
-        const seat = make_verifier_step({
-          engine: sandboxed ?? deps.engine,
-          config,
-          copy_root: copy.root,
-          linked_modules: deps.linked_modules,
-          command_env: command_env(env, verifier_copy_env(copy.root, deps.linked_modules)),
-          on_chunk: deps.on_chunk,
-          ...(deps.bash_timeout_ms !== undefined ? { bash_timeout_ms: deps.bash_timeout_ms } : {}),
-          ...(deps.shell !== undefined ? { shell: deps.shell } : {}),
-        });
-        const prompt = compose_verifier_prompt({
-          goal: input.goal,
-          items: input.items,
-          inventory: workspace_inventory(copy.root),
-          left_out: copy.left_out,
-          ...(input.leads !== undefined ? { leads: input.leads } : {}),
-          ...(input.tester_paths !== undefined ? { tester_paths: input.tester_paths } : {}),
-          ...(input.narrow !== undefined ? { narrow: input.narrow } : {}),
-        });
-        return await ctx.call(seat, prompt);
-      } finally {
-        await sandboxed?.dispose();
-      }
-    },
+  const ran = await seat_session(deps, env, ctx, false, (copy) =>
+    compose_verifier_prompt({
+      goal: input.goal,
+      items: input.items,
+      ...copy,
+      ...(input.leads !== undefined ? { leads: input.leads } : {}),
+      ...(input.tester_paths !== undefined ? { tester_paths: input.tester_paths } : {}),
+      ...(input.narrow !== undefined ? { narrow: input.narrow } : {}),
+    }),
   );
   if (!ran.ok) return { ok: false, reason: `the verifier's copy was refused: ${ran.reason}` };
   const settled = settle_report(input.items, ran.value.content);
   if (!settled.ok) return settled;
   return { ok: true, value: { ...settled.value, result: ran.value } };
+}
+
+/** The verifier's findings and the prober's as one list, the verifier's
+ * first. A probed finding whose command the list already holds is left out,
+ * and one whose slug is taken gets `-probe` after it, so every finding the
+ * harness re-runs has a slug and a command of its own. */
+export function join_findings<T extends { slug: string; command: string }>(own: readonly T[], probed: readonly T[]): T[] {
+  const joined = [...own];
+  for (const finding of probed) {
+    if (joined.some((kept) => kept.command === finding.command)) continue;
+    const taken = (slug: string): boolean => joined.some((kept) => kept.slug === slug);
+    const slug = taken(finding.slug) ? `${finding.slug}-probe` : finding.slug;
+    joined.push(taken(slug) ? { ...finding, slug: `${slug}-${String(joined.length + 1)}` } : { ...finding, slug });
+  }
+  return joined;
+}
+
+/** What every call of the seat does before its copy is made: the guard that
+ * refuses a seat it can't contain, before any spend, and the cold-load guard
+ * every Ollama seat takes, on the critic's server. */
+async function seat_ready(deps: VerifierDeps, env: Record<string, string | undefined>, ctx: RunContext): Promise<void> {
+  const { config } = deps;
+  refuse_uncontained_verifier(
+    config.critic_provider,
+    deps.shell !== undefined ||
+      !unguarded_builder({ allow_unsandboxed_builder: config.allow_unsandboxed_builder }, env),
+  );
+  if (config.critic_provider === 'ollama') {
+    await prewarm_ollama_model(seat_base_url('ollama', config.critic_url, env), verifier_model(config), ctx.abort);
+  }
+}
+
+export type ProbeInput = Pick<VerifierInput, 'goal' | 'tester_paths'>;
+
+/** What the prober's session came to: the findings that carry a command,
+ * what the harness left out of them, and the call's result. */
+export type ProbeOutcome = { findings: Finding[]; notes: SettleNote[]; result: GenerateResult<ReportOutput> };
+
+/**
+ * Run the prober's session (`--probe`): the verifier's seat, in a throwaway
+ * copy of its own, told to break the build against the goal's own words and
+ * never shown the contract. Only its findings are kept, each with a command
+ * (`settle_findings`); a result it reports for an item is another seat's
+ * business and is dropped with a note. Whether a finding's command
+ * reproduces is the harness's to say (`./reproduce.ts`), as for any finding.
+ * Held as `run_verifier` is, and a failure of the call propagates the same
+ * way.
+ */
+export async function run_prober(
+  deps: VerifierDeps,
+  input: ProbeInput,
+  ctx: RunContext,
+): Promise<VerifierResult<ProbeOutcome>> {
+  const env = deps.env ?? process.env;
+  await seat_ready(deps, env, ctx);
+  const ran = await seat_session(deps, env, ctx, true, (copy) =>
+    compose_probe_prompt({
+      goal: input.goal,
+      ...copy,
+      ...(input.tester_paths !== undefined ? { tester_paths: input.tester_paths } : {}),
+    }),
+  );
+  if (!ran.ok) return { ok: false, reason: `the prober's copy was refused: ${ran.reason}` };
+  const notes: SettleNote[] = [];
+  if (ran.value.content.results.length > 0) {
+    notes.push({
+      subject: 'results',
+      reason: `the prober reported ${String(ran.value.content.results.length)} result(s) for contract items, which are the verifier's, so they were left out`,
+    });
+  }
+  return { ok: true, value: { findings: settle_findings(ran.value.content.findings, notes), notes, result: ran.value } };
+}
+
+/**
+ * One call of the seat that is neither the verifier's pass nor the prober's:
+ * the same seat, model, effort, tools and copy, held the same way, with a
+ * system prompt and an answer of its own.
+ */
+async function seat_call<S extends z.ZodType>(
+  deps: VerifierDeps,
+  ctx: RunContext,
+  call: { id: string; description: string; system: string; schema: S },
+  compose: (copy: CopyFacts) => string,
+) {
+  const { config } = deps;
+  const env = deps.env ?? process.env;
+  await seat_ready(deps, env, ctx);
+  return seat_session_of<z.infer<S>>(
+    deps,
+    env,
+    ctx,
+    (step_deps) =>
+      model_call({
+        engine: step_deps.engine,
+        id: call.id,
+        description: call.description,
+        provider: config.critic_provider,
+        model: verifier_model(config),
+        system: call.system,
+        schema: call.schema,
+        on_chunk: step_deps.on_chunk,
+        ...(config.critic_effort !== null ? { effort: config.critic_effort } : {}),
+        ...(verifier_tool_options(step_deps) as Pick<GenerateOptions<z.infer<S>>, 'tools' | 'provider_options' | 'max_steps' | 'tool_error_policy'>),
+      }) as Step<string, GenerateResult<z.infer<S>>>,
+    compose,
+  );
+}
+
+/** What the ruling call answers with, loose as the seat's report is. */
+const ruling_schema = z.object({
+  rulings: z
+    .array(
+      z.object({
+        slug: z.string().describe("The finding's slug, exactly as it is listed."),
+        ruling: z
+          .enum(['stands', 'rewrite', 'withdraw'])
+          .describe(
+            'stands when the goal is still broken; rewrite when the recorded command is wrong for this build and you ' +
+              'give a new one; withdraw when the goal does not call for what the finding asked.',
+          ),
+        reason: z
+          .string()
+          .describe('What the build does now and what the goal calls for, in words the builder can act on without the command.'),
+        command: z
+          .string()
+          .nullable()
+          .describe('For rewrite, the new command, which exits 0 exactly when the goal\'s sentence holds; otherwise null.'),
+      }),
+    )
+    .nullable()
+    .transform((rulings) => rulings ?? [])
+    .describe('Exactly one ruling for each disputed finding.'),
+});
+
+export type RulingOutput = z.infer<typeof ruling_schema>;
+
+/** One ruling as the harness holds it: `rewrite` always carries a command. */
+export type Ruling =
+  | { slug: string; ruling: 'stands' | 'withdraw'; reason: string }
+  | { slug: string; ruling: 'rewrite'; reason: string; command: string };
+
+/** What the seat said when it gave no reason. */
+const NO_REASON = 'The prober gave no reason.';
+
+/**
+ * The seat's rulings, held to the disputed findings: one for each, in their
+ * order. A ruling for a slug that isn't disputed and a second ruling for one
+ * are left out; a `rewrite` that names no command, and a finding the seat
+ * gave no ruling for, stand as `stands`, since the recorded command is then
+ * the only check there is. Each is noted.
+ */
+function settle_rulings(disputed: readonly string[], reported: RulingOutput): { rulings: Ruling[]; notes: SettleNote[] } {
+  const notes: SettleNote[] = [];
+  const known = new Set(disputed);
+  const given = new Map<string, Ruling>();
+  for (const entry of reported.rulings) {
+    const slug = entry.slug.trim();
+    const reason = present(entry.reason) ?? NO_REASON;
+    const command = present(entry.command);
+    if (!known.has(slug)) {
+      notes.push({ subject: slug === '' ? 'rulings' : slug, reason: 'is no disputed finding, so its ruling was left out' });
+    } else if (given.has(slug)) {
+      notes.push({ subject: slug, reason: 'a second ruling for the finding was left out: a finding gets one, the first' });
+    } else if (entry.ruling === 'rewrite' && command === null) {
+      notes.push({ subject: slug, reason: 'was ruled rewrite with no new command, so the recorded command stands' });
+      given.set(slug, { slug, ruling: 'stands', reason });
+    } else if (entry.ruling === 'rewrite' && command !== null) {
+      given.set(slug, { slug, ruling: 'rewrite', reason, command });
+    } else {
+      given.set(slug, { slug, ruling: entry.ruling === 'withdraw' ? 'withdraw' : 'stands', reason });
+    }
+  }
+  const rulings = disputed.map((slug): Ruling => {
+    const ruling = given.get(slug);
+    if (ruling !== undefined) return ruling;
+    notes.push({ subject: slug, reason: 'got no ruling, so the recorded command stands' });
+    return { slug, ruling: 'stands', reason: 'The prober gave no ruling on this finding.' };
+  });
+  return { rulings, notes };
+}
+
+export type RulingInput = { goal: string; disputed: readonly Disputed[]; diff: string };
+
+/** What the ruling call came to: one ruling per disputed finding, what the
+ * harness changed in them, and the call's result. */
+export type RulingOutcome = { rulings: Ruling[]; notes: SettleNote[]; result: GenerateResult<RulingOutput> };
+
+/**
+ * The ruling call (`--probe`): one fresh session of the verifier's seat in a
+ * throwaway copy of the fixed build, handed each prober finding whose
+ * recorded command still fails after a fix, and asked whether the defect
+ * stands, the command was wrong for this build, or the finding was. It adds
+ * no finding. Held as `run_verifier` is, and a failure of the call
+ * propagates the same way.
+ */
+export async function run_ruling(
+  deps: VerifierDeps,
+  input: RulingInput,
+  ctx: RunContext,
+): Promise<VerifierResult<RulingOutcome>> {
+  const ran = await seat_call(
+    deps,
+    ctx,
+    {
+      id: 'ruling',
+      description: 'model call: one session with a shell in a throwaway copy of the fixed build, ruling on the disputed findings',
+      system: resolve_ruling_prompt(deps.config.critic_provider),
+      schema: ruling_schema,
+    },
+    (copy) => compose_ruling_prompt({ goal: input.goal, disputed: input.disputed, diff: input.diff, left_out: copy.left_out }),
+  );
+  if (!ran.ok) return { ok: false, reason: `the ruling call's copy was refused: ${ran.reason}` };
+  const settled = settle_rulings(input.disputed.map((finding) => finding.slug), ran.value.content);
+  return { ok: true, value: { ...settled, result: ran.value } };
+}
+
+/** What the pinner answers with, loose as the seat's report is. */
+const pins_schema = z.object({
+  guards: z
+    .array(
+      z.object({
+        slug: z.string().describe('Two to four lower-case words joined by hyphens, naming what is pinned.'),
+        text: z.string().describe('One line: what must still hold after the build, in words a builder can act on without the command.'),
+        command: z
+          .string()
+          .nullable()
+          .describe('One shell command, run with `sh -c` from the root of a clean copy, that exits 0 exactly when the behaviour is as it is today.'),
+        saw: z.string().describe('What the command showed on the code as it is now.'),
+      }),
+    )
+    .nullable()
+    .transform((guards) => guards ?? [])
+    .describe('The pins, each with a command that exits 0 on the code as it is now.'),
+});
+
+type PinsOutput = z.infer<typeof pins_schema>;
+
+/** One pin as the seat gave it and the harness kept it: a finding's shape,
+ * since it is a slug, a line, a command and what the command showed. */
+export type Pin = Finding;
+
+export type PinInput = { goal: string; constraints: readonly string[]; own: boolean };
+
+/** What the pinner's session came to: the pins that carry a command, what
+ * the harness left out, and the call's result. Whether a pin's command
+ * exits 0 on the seed is the harness's to say. */
+export type PinOutcome = { pins: Pin[]; notes: SettleNote[]; result: GenerateResult<PinsOutput> };
+
+/**
+ * Run the pinner's session (`--lean` with `--pin` or `--items`): the
+ * verifier's seat, in a throwaway copy of the code before any build, writing
+ * a check for each behaviour the build must leave as it is. Held as
+ * `run_verifier` is, and a failure of the call propagates the same way.
+ */
+export async function run_pinner(deps: VerifierDeps, input: PinInput, ctx: RunContext): Promise<VerifierResult<PinOutcome>> {
+  const ran = await seat_call(
+    deps,
+    ctx,
+    {
+      id: 'pinner',
+      description: 'model call: one session with a shell in a throwaway copy of the code before any build, pinning what must not change',
+      system: resolve_pinner_prompt(deps.config.critic_provider),
+      schema: pins_schema,
+    },
+    (copy) => compose_pin_prompt({ goal: input.goal, constraints: input.constraints, own: input.own, ...copy }),
+  );
+  if (!ran.ok) return { ok: false, reason: `the pinner's copy was refused: ${ran.reason}` };
+  const notes: SettleNote[] = [];
+  return { ok: true, value: { pins: settle_findings(ran.value.content.guards, notes), notes, result: ran.value } };
 }

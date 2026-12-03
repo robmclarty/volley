@@ -11,7 +11,7 @@ import type { DroppedLead } from './review/schema.js';
 import type { ArchivedFiles, CheckedReport, VerdictRecord } from './verdict.js';
 import type { AttentionReason } from './attention.js';
 import type { StandingTests } from './standing_tests.js';
-import type { RecordedCommand, RegressionRun } from './verifier/index.js';
+import type { RecordedCommand, RegressionRun, RulingRecord } from './verifier/index.js';
 
 export type Verdict = 'approved' | 'changes_requested';
 
@@ -333,6 +333,14 @@ export type VolleyConfig = {
   /** `--critic-prefilter`, retired: refused unless `off`. */
   critic_prefilter?: string;
   lean_seats?: boolean;
+  /** `--probe`: with `--verify always` or `volley verify`, a prober's pass
+   * beside the verifier's. */
+  probe?: boolean;
+  /** `--lean`: with `--verify always`, the lean run: no contract, tester,
+   * review or verifier pass, and the prober alone sets the bar. */
+  lean?: boolean;
+  /** `--pin`: with `--lean`, a pinner before the first build. */
+  pin?: boolean;
   /** `--holdout`: a command no seat ever sees. */
   holdout?: string;
   builder_permission_mode?: BuilderPermissionMode;
@@ -468,6 +476,27 @@ export type ResolvedConfig = {
    * session the cache measurement supports. Off by default, so each seat's
    * call is today's. */
   lean_seats: boolean;
+  /** `--probe`: on the wide verifier round, a second fresh session of the
+   * verifier's seat tries to break the build against the goal's own words,
+   * never shown the contract. Its findings are re-run and tallied as any
+   * finding beyond the contract, go back to the builder without their
+   * commands, and are the bar later rounds re-run. Off by default, so every run without the
+   * flag makes the calls it made before. */
+  probe: boolean;
+  /** `--lean`: the lean run. Under `--verify always`, no contract is
+   * drafted, no tester writes tests, and neither the review seat nor the
+   * verifier's pass over items runs. A round is the builder, the gate and,
+   * once, the prober; the findings the harness confirms are the bar, and
+   * each later round re-runs them and adds none, until they pass or the
+   * rounds run out. It is on only with `probe`. Off by default. */
+  lean: boolean;
+  /** `--pin`: before a lean run's first build, a session of the verifier's
+   * seat over the code as it is writes checks of the behaviour beside the
+   * change that the goal does not ask to change. The harness keeps those
+   * that exit 0 there and re-runs them on every verified build; one that
+   * stops passing sends the build back in words. A caller's constraints
+   * (`--items`) are pinned in a lean run with or without it. Off by default. */
+  pin: boolean;
   /** The hidden holdout check (`--holdout`), or null: a command the harness
    * runs in the build root after every iteration that built, whose command,
    * files, output and result reach no seat and never change the run's status
@@ -866,6 +895,13 @@ export type Verification = {
    * stands for, and those that went to the run's ledger. Absent when no
    * review preceded the verifier. */
   leads?: LeadOutcome;
+  /** The round's prober session (`--probe`): its record, and the slugs of
+   * the findings it handed the harness to re-run, which the report then
+   * holds as any finding. Absent on a round with no prober. */
+  probe?: { record: PhaseRecord; findings: string[] };
+  /** The round's ruling call (`--probe`): its record, and what each ruling
+   * on a disputed prober finding came to. Absent on a round with none. */
+  rulings?: { record: PhaseRecord; rulings: RulingRecord[] };
 };
 
 /** One round's review, as the full run holds it: the seat's session, the

@@ -986,6 +986,10 @@ export function load_resume_state(
     ...recorded_prefilter(recorded['critic_prefilter']),
     // Off when the run left it off or predates it: a resume never turns lean.
     ...(recorded['lean_seats'] === true ? { lean_seats: true } : {}),
+    // Off when the run left it off or predates it, as lean seats are.
+    ...(recorded['probe'] === true ? { probe: true } : {}),
+    ...(recorded['lean'] === true ? { lean: true } : {}),
+    ...(recorded['pin'] === true ? { pin: true } : {}),
     // A resumed run keeps scoring with the holdout it recorded, and resolving
     // it checks the command and the state directory again.
     ...(typeof recorded['holdout'] === 'string' ? { holdout: recorded['holdout'] } : {}),

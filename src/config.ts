@@ -895,6 +895,53 @@ function refuse_unready_tester(
   }
 }
 
+/** `--lean`: the lean run, on only under the full run, whose rounds it
+ * thins: refused anywhere else, before any spend (P1 (fail-before-spend)).
+ * Beside `--items` it drafts no contract, and the caller's constraints go to
+ * the pinner, which writes a check for each. */
+function resolve_lean(value: unknown, full_run: boolean): boolean {
+  if (value === undefined || value === false) return false;
+  if (value !== true) {
+    throw config_error(`--lean (lean) must be true or false; got: ${JSON.stringify(value)}`);
+  }
+  if (!full_run) {
+    throw config_error('--lean (lean) thins the full run, and this is not one: add --verify always, or drop --lean');
+  }
+  return true;
+}
+
+/** `--pin`: a lean run's pinner, on only there, since the full run's
+ * contract and tests take its place: refused anywhere else, before any
+ * spend (P1 (fail-before-spend)). */
+function resolve_pin(value: unknown, lean: boolean): boolean {
+  if (value === undefined || value === false) return false;
+  if (value !== true) {
+    throw config_error(`--pin (pin) must be true or false; got: ${JSON.stringify(value)}`);
+  }
+  if (!lean) {
+    throw config_error('--pin (pin) pins what a lean run must not change, and this is not one: add --lean, or drop --pin');
+  }
+  return true;
+}
+
+/** `--probe`: on only where a verifier is seated, since the prober is the
+ * verifier's seat with another job. Anywhere else the flag would change
+ * nothing, and a run recorded as probed would be one that wasn't: refused
+ * before any spend (P1 (fail-before-spend)). */
+function resolve_probe(value: unknown, verifies: boolean): boolean {
+  if (value === undefined || value === false) return false;
+  if (value !== true) {
+    throw config_error(`--probe (probe) must be true or false; got: ${JSON.stringify(value)}`);
+  }
+  if (!verifies) {
+    throw config_error(
+      '--probe (probe) adds a pass to the verifier, and this run seats none: ' +
+        'add --verify always, or drop --probe',
+    );
+  }
+  return true;
+}
+
 /** `--lean-seats`: on only where it changes a call. The read-mostly seat,
  * the critic, runs on the critic's provider, and only a
  * `claude_cli` seat has the smaller session, so on any other provider the flag
@@ -1326,6 +1373,10 @@ export function resolve_config(
     );
   }
   const lean_seats = resolve_lean_seats(raw.lean_seats, critic_provider);
+  const lean = resolve_lean(raw.lean, full_run);
+  const pin = resolve_pin(raw.pin, lean);
+  // The lean run's one judging seat is the prober, so it is always on there.
+  const probe = lean || resolve_probe(raw.probe, verify || full_run);
   const critic_model = (full_run ? raw.verify_model : undefined) ?? raw.critic_model ?? DEFAULT_CRITIC_MODEL;
   const tester_model = resolve_tester_model(full_run, raw.tester_model, builder_env, critic_model);
   // `volley verify` and the full run seat a contract writer and a verifier.
@@ -1413,6 +1464,9 @@ export function resolve_config(
     ...(verifier_allow_hosts !== undefined ? { verifier_allow_hosts } : {}),
     ...(caller_items !== undefined ? { caller_items } : {}),
     lean_seats,
+    probe,
+    lean,
+    pin,
     holdout,
     builder_permission_mode,
     critic_preset,

@@ -15,7 +15,7 @@ import { command_env, HOST_RUN_VARS, verifier_claude_cli_config, verifier_networ
 import type { VerifierSandboxOptions } from '../../src/engine.js';
 import { verifier_reach_line, verifier_sandbox_refusal } from '../../src/preflight.js';
 import { reproduce_report } from '../../src/verifier/reproduce.js';
-import { report_schema, run_verifier, verifier_model, verifier_network, verifier_seat_env } from '../../src/verifier/run.js';
+import { report_schema, run_prober, run_verifier, verifier_model, verifier_network, verifier_seat_env } from '../../src/verifier/run.js';
 import type { ReportOutput, VerifierDeps, VerifierOutcome } from '../../src/verifier/run.js';
 import type { VerifierResult } from '../../src/verifier/schema.js';
 import { verifier_tools } from '../../src/verifier/tools.js';
@@ -490,6 +490,69 @@ describe('the verifier seat', () => {
       await verify(deps_for(engine, site, config));
       const opts = engine.calls[0]?.opts;
       expect([opts?.provider, opts?.model, opts?.effort]).toEqual(['lmstudio', 'gemma', 'high']);
+    } finally {
+      site.cleanup();
+    }
+  });
+});
+
+describe('the prober', () => {
+  const FOUND: ReportOutput = {
+    results: [{ item: 'S1', status: 'pass', command: 'node cli.js balance | grep -qx 42', saw: 'It printed `42`.' }],
+    findings: [
+      { slug: 'usage-exits-zero', text: 'An unknown command prints usage and exits 0.', command: '! node cli.js nope', saw: 'exit 0' },
+      { slug: 'hard-to-read', text: 'cli.js packs everything onto one line.', command: null, saw: 'Read it.' },
+    ],
+  };
+
+  function probe(deps: VerifierDeps) {
+    const flow = step('probe', (goal: string, ctx) => run_prober(deps, { goal, tester_paths: ['test/own.test.js'] }, ctx));
+    return run(flow, GOAL, { install_signal_handlers: false });
+  }
+
+  it("is the verifier's seat with its own prompt: the goal and the inventory, and no contract", async () => {
+    const site = built();
+    try {
+      const engine = mock_engine(() => reports(FOUND));
+      await probe(deps_for(engine, site, local(site.build)));
+      expect(engine.calls).toHaveLength(1);
+      const call = engine.calls[0];
+      const prompt = prompt_text(call);
+      expect(prompt).toContain(`GOAL\n----\n${GOAL}`);
+      expect(prompt).toContain('src/ledger.js (33 bytes)');
+      expect(prompt).toContain('  test/own.test.js');
+      expect(prompt).not.toContain('CONTRACT');
+      expect(prompt).not.toContain(site.build);
+      const system = String(call?.opts.system);
+      expect(system).toContain('You are the prober inside the volley harness');
+      expect(system).not.toContain('hand_over');
+      expect(tools_of(call?.opts ?? {}).names).toBe('bash,edit_file,list_files,read_file,search_files,write_file');
+    } finally {
+      site.cleanup();
+    }
+  });
+
+  it('keeps only its findings that carry a command, and leaves any result for an item out, saying so', async () => {
+    const site = built();
+    try {
+      const outcome = await probe(deps_for(mock_engine(() => reports(FOUND)), site, local(site.build)));
+      if (!outcome.ok) throw new Error(outcome.reason);
+      expect(outcome.value.findings.map((finding) => finding.slug)).toEqual(['usage-exits-zero']);
+      expect(outcome.value.notes.map((note) => note.subject)).toEqual(['results', 'hard-to-read']);
+      expect(outcome.value.result.cost?.total_usd).toBe(0.2);
+      // Its copy is gone with the session.
+      expect(readdirSync(site.temp_root)).toEqual([]);
+    } finally {
+      site.cleanup();
+    }
+  });
+
+  it('is refused outside the sandbox off claude_cli, before any call, as the verifier is', async () => {
+    const site = built();
+    try {
+      const engine = mock_engine(() => reports(FOUND));
+      await expect(probe(deps_for(engine, site, local(site.build), { env: {} }))).rejects.toThrow();
+      expect(engine.calls).toHaveLength(0);
     } finally {
       site.cleanup();
     }

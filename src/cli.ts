@@ -119,6 +119,9 @@ export type CliFlags = {
   verifierAllowHost?: string | string[];
   criticPrefilter?: string;
   leanSeats?: boolean;
+  probe?: boolean;
+  lean?: boolean;
+  pin?: boolean;
   holdout?: string;
   builderPermissionMode?: string;
   critic?: string;
@@ -525,6 +528,9 @@ export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
       ? { verifier_allow_hosts: [flags.verifierAllowHost].flat().flatMap((value) => parse_glob_list(String(value))) }
       : {}),
     ...(flags.leanSeats === true ? { lean_seats: true } : {}),
+    ...(flags.probe === true ? { probe: true } : {}),
+    ...(flags.lean === true ? { lean: true } : {}),
+    ...(flags.pin === true ? { pin: true } : {}),
     ...(flags.holdout !== undefined ? { holdout: String(flags.holdout) } : {}),
     ...(flags.builderPermissionMode !== undefined
       ? { builder_permission_mode: flags.builderPermissionMode as BuilderPermissionMode }
@@ -774,6 +780,9 @@ async function main(argv: string[]): Promise<number> {
     .option('--seed-gate <mode>', 'With --verify always, what a gate that is red on the seed does, before any seat is called: stop ends the run there by name; red-ok goes on, for a goal that is to make the gate green (default: stop)')
     .option('--critic-prefilter <model[@effort]>', 'Retired: refused. --verify always has a verifier run the build and the harness re-run its claims instead')
     .option('--lean-seats', 'Run the read-mostly seats (the critic, and the contract, tester and review seats of --verify always) in a smaller Claude Code session, claude_cli only (default: off)')
+    .option('--probe', 'With --verify always, a prober beside the verifier: a second fresh session with a shell in a copy of the build, told to break it against the goal\'s own words and never shown the contract; each finding it shows by a command is re-run by the harness and, confirmed, sends the build back without that command; it probes once and later rounds re-run its findings (default: off)')
+    .option('--lean', 'With --verify always, the lean run: no contract, tester, review or verifier pass; a round is the builder, the gate and, once, the prober, whose confirmed findings are the bar every later round re-runs until they pass (default: off)')
+    .option('--pin', 'With --lean, a pinner before the first build: one session writes checks of how the code beside the change behaves today, the harness keeps those that pass on the untouched code and re-runs them on every build, and one that stops passing sends the build back (default: off; a caller\'s --items constraints are pinned either way)')
     .option('--max-iterations <n>', 'Iteration cap (default: 10). With --verify always, the rounds from the seed (default: 3); under --worktree a run that uses them all, or sees the same failure twice running, restarts once from the seed with a fresh builder for as many again')
     .option('--max-cost-usd <usd>', 'Hard USD ceiling, enforced in the loop guard')
     .option('--git', 'Auto-commit after each phase (workspace must be a git repo)')
@@ -1017,6 +1026,7 @@ async function main(argv: string[]): Promise<number> {
     .option('--verifier-model <model>', "The verifier's model, on the critic's provider (default: the critic's)")
     .option('--verifier-allow-host <host>', "A LAN host (a private or link-local IP, or a .local name) a claude_cli verifier's shell may reach, beside the run's seat URLs; repeat it or separate with commas (default: none)")
     .option('--lean-seats', 'Run the contract seat in a smaller Claude Code session, claude_cli only (default: off)')
+    .option('--probe', 'A prober beside the verifier: a second fresh session, told to break the build against the goal\'s own words and never shown the contract; each finding it shows by a command is re-run by the harness (default: off)')
     .option('--allow-unsandboxed-builder', "Permit a verifier other than claude_cli to run the build's code without a sandbox (real host bash)")
     .option('--gate-paths <globs>', 'Comma-separated globs naming the gate (tests, fixtures, check config); replaces the defaults')
     .option('--state-dir <path>', STATE_DIR_HELP)

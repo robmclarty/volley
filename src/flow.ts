@@ -173,6 +173,8 @@ import {
   skip_verify_phase,
   regress_phase,
   restart_phase,
+  pin_due,
+  pin_phase,
   review_round_phase,
   verifier_round_phase,
 } from './phases.js';
@@ -443,7 +445,10 @@ export function build_flow(
     finish: (s, { converged }) => ({ value: s, converged: converged && !ran_out(config, s, verifies) }),
     // The full run's guard counts its rounds from the seed it last started
     // from, a resumed run's included, so the loop's own bound is the cap.
-    max_rounds: verifier !== undefined ? config.max_iterations : remaining_iterations(config, resume_from),
+    // A lean run's cap is counted from its probed round (`half_spent`), so
+    // its loop may run the rounds before the probe and as many after it.
+    max_rounds:
+      verifier !== undefined ? config.max_iterations * (config.lean ? 2 : 1) : remaining_iterations(config, resume_from),
   });
 }
 
@@ -503,9 +508,19 @@ const MAX_HALVES = 2;
  * off its state alone, so a resumed run lands in the half it stopped in.
  */
 export function build_full_flow(deps: FullFlowDeps, resume_from: LoopState | null): Step<RunInput, LoopOutcome> {
+  const lean = deps.config.lean;
   const contract: Step<LoopState, LoopState> =
     (resume_from?.contract ?? null) !== null
       ? step('kept_contract', (s: LoopState) => s, { description: 'the resumed run kept its contract: no contract seat' })
+      : pin_due(deps.config)
+        ? step('pin', (s: LoopState, ctx) => pin_phase(deps, deps.seats.verifier, s, ctx), {
+            description:
+              'model call pinning, in a throwaway copy of the code before any build, what must not change; the harness keeps each check that exits 0 there',
+          })
+      : lean
+        ? step('no_contract', (s: LoopState) => ({ ...s, contract: { items: [], amendments: [] } }), {
+            description: 'the lean run drafts no contract: the goal is the bar until the prober sets one (no model call)',
+          })
       : step('contract', (s: LoopState, ctx) => contract_run_phase(deps, deps.seed_engine, s, ctx), {
           description: 'model call drafting the contract over a throwaway copy of the seed',
         });
@@ -520,6 +535,8 @@ export function build_full_flow(deps: FullFlowDeps, resume_from: LoopState | nul
   const tests: Step<LoopState, LoopState> =
     (resume_from?.red_first ?? null) !== null
       ? step('kept_tests', (s: LoopState) => s, { description: 'the resumed run kept its tests: no tester' })
+      : lean
+        ? step('no_tests', (s: LoopState) => s, { description: 'the lean run seats no tester (no model call)' })
       : step(
           'tests',
           (s: LoopState, ctx) => {
@@ -553,7 +570,8 @@ export function build_full_flow(deps: FullFlowDeps, resume_from: LoopState | nul
       }),
       // The review seat reads its own copy of the build, through an engine
       // made on that copy as the contract seat's and the tester's are.
-      build_flow({ ...deps, seats: { ...deps.seats, review: { engine_for: deps.seed_engine } } }, resume_from),
+      // The lean run seats no review.
+      build_flow(lean ? deps : { ...deps, seats: { ...deps.seats, review: { engine_for: deps.seed_engine } } }, resume_from),
     ],
     { name: 'half' },
   );

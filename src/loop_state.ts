@@ -206,7 +206,24 @@ export function repeated_failures(
  * nothing, and the half runs to its cap. */
 export function half_spent(config: ResolvedConfig, s: LoopState): RestartReason | null {
   if (restart_open(config, s) && s.repeats.length > 0) return 'repeat_failure';
-  return s.iteration - half_start(s) >= config.max_iterations ? 'round_cap' : null;
+  return s.iteration - rounds_from(config, s) >= config.max_iterations ? 'round_cap' : null;
+}
+
+/** The round the current half's cap is counted from. The lean run (`--lean`)
+ * counts from the round that was probed, once there is one: the rounds
+ * before it went on reaching a green gate, and a lean run of three rounds
+ * whose first build was red had one round left to fix what the probe found,
+ * spent it on a lint error, and ended with nothing fixed. The probed round
+ * is the earliest a prober's finding on the record came from, and it is the
+ * first round of the budget. Every other
+ * run, and a lean one not yet probed, counts from the half's start. */
+function rounds_from(config: ResolvedConfig, s: LoopState): number {
+  const start = half_start(s);
+  if (!config.lean) return start;
+  const probed = s.recorded.filter((entry) => entry.probe === true).map((entry) => entry.round);
+  // The probed round is the first of the budget, so a lean run whose first
+  // build was green has the rounds it always had.
+  return probed.length === 0 ? start : Math.max(start, Math.min(...probed) - 1);
 }
 
 /** Did this iteration's builder edit the gate that judges it, with the operator
@@ -274,7 +291,7 @@ export function restart_due(config: ResolvedConfig, s: LoopState): boolean {
  * and for the full run a round left in its half, or a restart due. */
 export function rounds_remain(config: ResolvedConfig, s: LoopState): boolean {
   if (!full_run(config)) return s.iteration < config.max_iterations;
-  return s.iteration - half_start(s) < config.max_iterations || restart_due(config, s);
+  return s.iteration - rounds_from(config, s) < config.max_iterations || restart_due(config, s);
 }
 
 /** All stopping conditions live here: acceptance (`accepted`), cost cap, the gate

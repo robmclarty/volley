@@ -581,6 +581,15 @@ export async function preflight(
   }
   report_tester(config, renderer, env);
   report_lean_seats(config, renderer);
+  if (config.lean) {
+    renderer.info('lean: on (no contract, tester, review or verifier pass; the builder, the gate and one probe, whose confirmed findings are the bar)');
+  }
+  if (config.lean && (config.pin || (config.caller_items ?? []).some((item) => item.kind === 'C'))) {
+    renderer.info(config.pin ? 'pin: on (a pinner before the first build; its checks that pass on the code as it is are re-run on every build)' : "pin: the caller's constraints only (--items); add --pin to pin behaviour beside the change as well");
+  }
+  if (config.probe) {
+    renderer.info("probe: on (a prober's pass beside the verifier's on the wide round, on the verifier's model)");
+  }
   // What a successful run does with its effects, predicted here for any
   // builder provider — the worktree's fate is not a containment concern, and
   // `--worktree` without `--git` must not quietly end in a discarded build.

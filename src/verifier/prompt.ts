@@ -86,6 +86,39 @@ export function resolve_verifier_prompt(provider: CriticProvider): string {
   return `${base.trimEnd()}\n\n${EXERCISE_PARAGRAPH}\n\n${tools_paragraph(provider)}`;
 }
 
+/** What the prober's commands must do, in place of the verifier's seed
+ * paragraph: a finding has no pass for the seed to be run against. */
+const PROBE_EXERCISE_PARAGRAPH = [
+  'Every command you report must exercise the build: import, call or run the code in the copy',
+  'and check what it does. A command that re-implements the behaviour inline, or checks',
+  'anything the build does not decide, proves nothing about the build.',
+].join('\n');
+
+/** The prober's tools paragraph: the verifier's, less its last sentence on a
+ * `claude_cli` seat, which names a status the prober does not report. */
+function prober_tools_paragraph(provider: CriticProvider): string {
+  const paragraph = tools_paragraph(provider);
+  return provider === 'claude_cli'
+    ? paragraph.replace(' Do not run one here; write it, and report `hand_over`.', ' Do not run one here.')
+    : paragraph;
+}
+
+/**
+ * The prober's system prompt for a seat on `provider`: the `prober.md`
+ * preset, then what its commands must do, then the tools it holds. The seat
+ * is the verifier's, in the same copy under the same shell, with another
+ * job: it attacks the goal's own words and is never shown the contract
+ * (`compose_probe_prompt`). On 2026-12-02 a full run's contract covered what
+ * a hidden check prints and not the files it writes, the verifier passed
+ * that item with real evidence, and the build kept the defect; a fresh
+ * session told to break the same build from the goal alone showed it, on
+ * both builds it was tried on.
+ */
+export function resolve_prober_prompt(provider: CriticProvider): string {
+  const base = readFileSync(join(verifier_presets_dir(), 'prober.md'), 'utf8');
+  return `${base.trimEnd()}\n\n${PROBE_EXERCISE_PARAGRAPH}\n\n${prober_tools_paragraph(provider)}`;
+}
+
 export type VerifierPromptInput = {
   /** What the build is for, in the caller's words. */
   goal: string;
@@ -275,5 +308,153 @@ export function compose_verifier_prompt(input: VerifierPromptInput): string {
     ...leads_section(input.leads ?? []),
     '',
     `Try ${count} now, and report one result for each.`,
+  ].join('\n');
+}
+
+export type ProbePromptInput = Pick<VerifierPromptInput, 'goal' | 'inventory' | 'left_out' | 'tester_paths'>;
+
+/** What the prober is told of the run's own tests: that they are not the
+ * builder's, and no more. The verifier's section speaks of contract items,
+ * which this seat never sees. */
+function probe_tester_section(paths: readonly string[]): string[] {
+  if (paths.length === 0) return [];
+  return [
+    '',
+    "THE RUN'S OWN TESTS",
+    '-------------------',
+    'Before the first build, a tester inside the harness wrote these files. They are the',
+    "run's own and not the build's: the builder did not add them and is not allowed to",
+    'change or delete them, so their being there is never a finding.',
+    ...paths.map((path) => `  ${path}`),
+  ];
+}
+
+/**
+ * The prober's one prompt: the goal, the copy's inventory, the run's own
+ * tests by path and the links the copy leaves out. The contract is not in
+ * it: the seat exists to read the goal without the contract's reading of it.
+ */
+export function compose_probe_prompt(input: ProbePromptInput): string {
+  return [
+    'GOAL',
+    '----',
+    input.goal,
+    '',
+    'BUILD FILE INVENTORY',
+    '--------------------',
+    input.inventory,
+    ...probe_tester_section(input.tester_paths ?? []),
+    ...left_out_section(input.left_out),
+    '',
+    'Probe the build against the goal now, and report each defect you made happen as a finding.',
+  ].join('\n');
+}
+
+/**
+ * The ruling call's system prompt: the `ruling.md` preset, then what its
+ * commands must do, then the tools the seat holds. The call exists because a
+ * prober's command is kept from the builder (`ConfirmedFailure.held`), so a
+ * command that insists on one remedy can't be met by another: in a lean run
+ * on 2026-12-03 a builder closed a run-id collision by refusing the two arm
+ * names, the frozen command passed only when both arms ran, and the run
+ * stopped for a person after three fixes of a defect that was gone.
+ */
+export function resolve_ruling_prompt(provider: CriticProvider): string {
+  const base = readFileSync(join(verifier_presets_dir(), 'ruling.md'), 'utf8');
+  return `${base.trimEnd()}\n\n${PROBE_EXERCISE_PARAGRAPH}\n\n${prober_tools_paragraph(provider)}`;
+}
+
+/** One disputed finding, as the ruling call is handed it: the finding, its
+ * recorded command, and what that command printed on the fixed build. */
+export type Disputed = { slug: string; text: string; command: string; saw: string; output: string };
+
+export type RulingPromptInput = Pick<VerifierPromptInput, 'goal' | 'left_out'> & {
+  disputed: readonly Disputed[];
+  /** The diff of each file the fix changed since the round that was probed. */
+  diff: string;
+};
+
+/** How much of a disputed command's output the ruling call's prompt carries. */
+const DISPUTED_OUTPUT_MAX_CHARS = 3000;
+
+/** The ruling call's one prompt: the goal, each disputed finding with its
+ * recorded command and what it printed on the fixed build, and the fix. */
+export function compose_ruling_prompt(input: RulingPromptInput): string {
+  const diff = input.diff.trim() === '' ? ['(no diff: the build has no git, or the fix changed no file)'] : [input.diff.trimEnd()];
+  return [
+    'GOAL',
+    '----',
+    input.goal,
+    '',
+    'DISPUTED FINDINGS',
+    '-----------------',
+    'Each was shown on the first build and still fails on the fixed one.',
+    ...input.disputed.flatMap((finding) => [
+      '',
+      `${finding.slug}: ${finding.text}`,
+      `  seen on the first build: ${finding.saw}`,
+      `  recorded command: ${finding.command}`,
+      '  what it printed on the fixed build:',
+      finding.output.trim() === '' ? '  (nothing)' : finding.output.trimEnd().slice(-DISPUTED_OUTPUT_MAX_CHARS),
+    ]),
+    '',
+    'THE FIX',
+    '-------',
+    ...diff,
+    ...left_out_section(input.left_out),
+    '',
+    `Rule on ${input.disputed.length === 1 ? 'the 1 finding' : `each of the ${String(input.disputed.length)} findings`} now.`,
+  ].join('\n');
+}
+
+/**
+ * The pinner's system prompt: the `pinner.md` preset, then what its commands
+ * must do, then the tools the seat holds. The seat exists because a goal
+ * seldom says what must not change. In two lean runs on 2026-12-03 a prober
+ * found that run ids could collide, the fix changed how every run id is
+ * made, and a sweep that used none of the new feature no longer made the ids
+ * it had: the gate stayed green, every finding passed, and the run ended
+ * `satisfied` two hidden cases down.
+ */
+export function resolve_pinner_prompt(provider: CriticProvider): string {
+  const base = readFileSync(join(verifier_presets_dir(), 'pinner.md'), 'utf8');
+  return `${base.trimEnd()}\n\n${PROBE_EXERCISE_PARAGRAPH}\n\n${prober_tools_paragraph(provider)}`;
+}
+
+export type PinPromptInput = Pick<VerifierPromptInput, 'goal' | 'inventory' | 'left_out'> & {
+  /** The caller's own constraints, each in its words; none when it gave none. */
+  constraints: readonly string[];
+  /** Whether the seat also pins behaviour of its own choosing (`--pin`), or
+   * only writes a check for each of the caller's constraints. */
+  own: boolean;
+};
+
+/** The pinner's one prompt: the goal, the caller's constraints, and the
+ * copy's inventory. */
+export function compose_pin_prompt(input: PinPromptInput): string {
+  const constraints =
+    input.constraints.length === 0
+      ? []
+      : [
+          '',
+          "THE CALLER'S CONSTRAINTS",
+          '------------------------',
+          'The caller says each of these must keep holding. Write a check for each one that can be checked, under its own words.',
+          ...input.constraints.map((text) => `- ${text}`),
+        ];
+  return [
+    'GOAL',
+    '----',
+    input.goal,
+    ...constraints,
+    '',
+    'FILE INVENTORY',
+    '--------------',
+    input.inventory,
+    ...left_out_section(input.left_out),
+    '',
+    input.own
+      ? 'Pin how the code behaves today beside the change the goal asks for, and report each pin.'
+      : "Write a check for each of the caller's constraints, and pin nothing else.",
   ].join('\n');
 }
