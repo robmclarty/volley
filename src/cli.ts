@@ -79,6 +79,16 @@ import type {
   VolleyConfig,
 } from './types.js';
 import { default_state_root, state_path } from './workspace.js';
+import { allow_slow_first_token, seat_base_url } from './engine.js';
+import {
+  calibrate,
+  calibration_path,
+  read_calibration,
+  render_report,
+  render_turn,
+  suggest,
+  write_calibration,
+} from './builder/calibrate.js';
 
 /** One help string for every command that takes a state root. */
 const STATE_DIR_HELP =
@@ -1085,6 +1095,54 @@ async function main(argv: string[]): Promise<number> {
     });
     exit_code = emit_result(config, result, renderer);
   });
+
+  cli
+    .command('calibrate', "Measure a local builder's model server (ollama only): how fast it reads and writes and how long a session it resumes, then suggest the settings a run should take")
+    .option('--model <id>', 'The model to calibrate')
+    .option('--url <url>', "The Ollama server's base URL (default: VOLLEY_OLLAMA_URL, else http://localhost:11434)")
+    .option('--workspace <path>', 'Where the text the session is filled with comes from', { default: '.' })
+    .option('--step <tokens>', 'Tokens each turn adds to the session (default: 8000)')
+    .option('--max-tokens <tokens>', 'The session depth to stop at (default: 80000)')
+    .option('--budget <minutes>', 'Minutes after which no further turn starts (default: 45)')
+    .option('--state-dir <path>', 'State root the calibration is kept under, and the last one read from (default: $XDG_STATE_HOME/volley, else ~/.local/state/volley)')
+    .option('--json', 'Machine mode: the calibration and its suggestions as JSON on stdout')
+    .action(async (flags: CliFlags & { model?: string; step?: string; maxTokens?: string; budget?: string; url?: string }) => {
+      if (flags.model === undefined) {
+        throw config_error('volley calibrate requires --model <id>, the model on the Ollama server to measure');
+      }
+      const whole = (name: string, value: string | undefined, fallback: number): number => {
+        if (value === undefined) return fallback;
+        const parsed = Number(value);
+        if (!Number.isInteger(parsed) || parsed <= 0) {
+          throw config_error(`volley calibrate: ${name} takes a whole number above 0, got '${value}'`);
+        }
+        return parsed;
+      };
+      const base_url = seat_base_url('ollama', flags.url ?? null, process.env);
+      const state_root = flags.stateDir === undefined ? default_state_root(process.env) : resolve(flags.stateDir);
+      const path = calibration_path(state_root, base_url, String(flags.model));
+      const previous = read_calibration(path);
+      // A deep turn reads for minutes before its first token.
+      allow_slow_first_token();
+      if (flags.json !== true) {
+        process.stderr.write(`calibrating ${String(flags.model)} at ${base_url}: each line is one turn of a growing session\n`);
+      }
+      const calibration = await calibrate({
+        base_url,
+        model: String(flags.model),
+        workspace: resolve(String(flags.workspace ?? '.')),
+        step_tokens: whole('--step', flags.step, 8000),
+        max_tokens: whole('--max-tokens', flags.maxTokens, 80_000),
+        budget_minutes: whole('--budget', flags.budget, 45),
+        ...(flags.json === true ? {} : { on_turn: (turn) => process.stderr.write(`${render_turn(turn)}\n`) }),
+      });
+      write_calibration(path, calibration);
+      if (flags.json === true) {
+        process.stdout.write(`${JSON.stringify({ calibration, suggestions: suggest(calibration), previous, path }, null, 2)}\n`);
+      } else {
+        process.stderr.write(`\n${render_report(calibration, previous)}\nkept at ${path}\n`);
+      }
+    });
 
   cli
     .command('matrix', 'Sweep builder×critic model combos, or named arms, serially over one config')

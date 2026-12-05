@@ -1705,6 +1705,49 @@ weak local model to drive a tool loop reliably has three sharp edges:
 Local providers are free, so a local builder's cost is reported as `$0.000` and
 never trips `--max-cost-usd`.
 
+### Calibrate a model server
+
+A local turn costs what its server makes it cost, and that differs by model
+and machine. `volley calibrate` measures it and suggests settings:
+
+```sh
+volley calibrate --model qwen3.8:27b-mlx --url http://192.168.1.20:11434
+```
+
+It runs one conversation that grows by a block of the workspace's own files
+each turn, the way a builder's session grows by a tool result, and records:
+
+- how fast the server reads a request, at the start and at depth;
+- how fast it writes;
+- how many characters this text runs to a token;
+- the deepest session a later turn resumed from. A turn whose first token
+  takes much longer than its new block alone was read again from further
+  back, and two in a row end the session.
+
+From those it suggests, in the order to try them:
+
+1. freeing memory on the server, or a smaller model, when it found a limit on
+   what the server resumes;
+2. a `--builder-trim-history` value that holds a session to 70% of that depth,
+   given in the trim's own count of four characters a token;
+3. a `--builder-max-output-tokens` value of about three minutes' writing;
+4. whether reading a whole session again fits the 1,800 s volley waits for a
+   local model's first token.
+
+Change one thing, then calibrate again: each calibration is kept under
+`<state root>/calibration/` and the next one prints what moved since. `--step`
+(default 8,000 tokens) sets what each turn adds, `--max-tokens` (default
+80,000) how deep to go, and `--budget` (default 45) the minutes after which no
+further turn starts. A calibration to 80,000 tokens reads at least that many,
+so on a machine that reads 100 a second it takes a quarter of an hour or more.
+`--json` prints the calibration, its suggestions and the last one on stdout.
+
+It measures and suggests; it changes no setting, and a run doesn't read the
+kept calibration. It works on Ollama only, whose API reports token counts and
+durations, and it takes the server as it finds it: calibrate while a build is
+using the same server and both are slowed. It doesn't measure how much a model
+reasons before it acts, and volley has no setting for that.
+
 ### Seats on different machines
 
 Each seat can reach its own model server, so the builder and the critic can run
