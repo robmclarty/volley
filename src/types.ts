@@ -79,8 +79,12 @@ export type Contract = {
    * below the caller's own goal, never in place of it. */
   brief?: string;
   /** Under `--steps`, the build as the spec seat laid it out: each step one
-   * builder session's work, in order. */
+   * builder session's work, in order. Steps a fix was laid out in after a
+   * failed verified round follow them. */
   steps?: string[];
+  /** How many of `steps` the first build's were, set once a fix's steps
+   * are added. */
+  build_steps?: number;
 };
 
 /** One step of a stepped build as the harness recorded it (`--steps`): what

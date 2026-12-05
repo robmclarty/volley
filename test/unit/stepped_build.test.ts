@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { kept_steps, STEPS_MAX } from '../../src/contract/run.js';
 import { gate, hidden_due, initial_state, steps_left, verify_due } from '../../src/loop_state.js';
-import { ledger_phase } from '../../src/phases.js';
+import { fix_steps_due, ledger_phase } from '../../src/phases.js';
 import type { LoopState } from '../../src/types.js';
 import { test_config } from '../helpers/harness.js';
 
@@ -94,5 +94,39 @@ describe('ledger_phase', () => {
     expect(ledger_phase(done)).toBe(done);
     const plain = initial_state();
     expect(ledger_phase(plain)).toBe(plain);
+  });
+});
+
+describe('fix_steps_due', () => {
+  const config = { ...test_config({ workspace: '/ws' }), verify: 'always' as const, lean: true, probe: true, spec: true, steps: true, critic_preset: 'none' as const };
+  const failed = (round: number, status = 'failed') => ({ verdict: { status, round }, report: null }) as unknown as LoopState['verification'];
+
+  it('is due after a verified round the tally failed, with every step done', () => {
+    expect(fix_steps_due(config, { ...stepped(3, green), verification: failed(3) })).toBe(true);
+  });
+
+  it('is not due on a run with no steps, with a step left, on a round not verified, or on a tally that did not fail', () => {
+    expect(fix_steps_due({ ...config, steps: false }, { ...stepped(3, green), verification: failed(3) })).toBe(false);
+    expect(fix_steps_due(config, { ...initial_state(), iteration: 1, verification: failed(1) })).toBe(false);
+    expect(fix_steps_due(config, { ...stepped(2, green), verification: failed(2) })).toBe(false);
+    // The verification is an earlier round's: this round's gate was red.
+    expect(fix_steps_due(config, { ...stepped(3, red), iteration: 4, verification: failed(3) })).toBe(false);
+    expect(fix_steps_due(config, { ...stepped(3, green), verification: failed(3, 'satisfied') })).toBe(false);
+  });
+
+  it('stops once a run has had six fix steps, and its rounds go on as ordinary ones', () => {
+    const base = stepped(3, green);
+    const laid_out = (fixes: number): LoopState => {
+      const steps = [...(base.contract?.steps ?? []), ...Array.from({ length: fixes }, (_, i) => `fix ${String(i)}`)];
+      return {
+        ...base,
+        iteration: steps.length,
+        contract: { items: [], amendments: [], steps, build_steps: 3 },
+        step_ledger: steps.map((text, i) => ({ step: i + 1, text, summary: '', files: [], check: 'green' as const, round: i + 1 })),
+        verification: failed(steps.length),
+      };
+    };
+    expect(fix_steps_due(config, laid_out(5))).toBe(true);
+    expect(fix_steps_due(config, laid_out(6))).toBe(false);
   });
 });

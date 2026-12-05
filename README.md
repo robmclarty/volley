@@ -595,8 +595,14 @@ opt-in: `--verify never`, the default, is the run described above, and
   is not handed on. The hidden tests and the prober wait for the last step,
   and `--max-iterations` counts from the round after it. This puts part of
   the planning in the harness, where volley otherwise leaves it to the
-  builder; whether it helps a small builder is not measured yet. Refused
-  without `--spec` (exit 5).
+  builder. When a verified round's tally then fails, the verifier's seat
+  lays the fix out the same way: handed each confirmed failure in words,
+  never a recorded command, it returns one to three steps that the next
+  rounds do one a session, and the harness re-runs its recorded commands
+  after the last. A run gets at most six fix steps. On one task a qwen3.8
+  27B builder reached a green gate in 13 minutes stepped, against 117 with
+  the brief alone; one run each, so the size of the gain is not settled.
+  Refused without `--spec` (exit 5).
 - **Resume.** A resumed full run keeps its contract, its tests and its
   refuted commands, so neither the contract seat nor the tester runs again.
 - **Where it runs.** On the host with a `claude_cli` builder; in volley's

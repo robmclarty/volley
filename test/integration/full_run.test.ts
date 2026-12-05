@@ -48,7 +48,7 @@ const NAMES = { S1: 'alpha', S2: 'beta', S3: 'gamma' } as const;
 type ItemId = keyof typeof NAMES;
 const IDS = Object.keys(NAMES) as ItemId[];
 
-type Seat = 'contract' | 'tester' | 'builder' | 'review' | 'verifier' | 'prober' | 'ruling' | 'pinner' | 'critic';
+type Seat = 'contract' | 'tester' | 'builder' | 'review' | 'verifier' | 'prober' | 'ruling' | 'pinner' | 'fix_steps' | 'critic';
 
 /** Which seat a call is, by its system prompt: each new seat's opens on its
  * own name, and the builder's names none of them. */
@@ -60,6 +60,7 @@ function seat_of(call: MockCall): Seat {
   if (system.startsWith('You are the prober')) return 'prober';
   if (system.startsWith('You are ruling on a dispute')) return 'ruling';
   if (system.startsWith('You are the pinner')) return 'pinner';
+  if (system.startsWith('You are laying out a fix')) return 'fix_steps';
   if (system.startsWith('You are the reviewer')) return 'review';
   return call.role === 'critic' ? 'critic' : 'builder';
 }
@@ -1147,6 +1148,62 @@ describe('the stepped build (--steps)', () => {
       expect(prompts[2]).toContain("THIS SESSION'S STEP (3 of 3)");
       expect(prompts[2]).toContain('Step 2: Write src/beta.txt.');
       expect(prompts[2]).toContain('This is the last step');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it("lays a confirmed defect's fix out as steps too, and re-runs the prober's command after the last", async () => {
+    const f = fixture({ lean: true, probe: true, spec: true, steps: true, max_iterations: 2 });
+    try {
+      let sessions = 0;
+      const engine = mock_engine((call) => {
+        const seat = seat_of(call);
+        if (seat === 'contract') {
+          const reply = contract_reply(f);
+          return { ...reply, content: { ...(reply.content as object), brief: '## Steps\n1. all three', steps: ['Write the three files.'] } };
+        }
+        if (seat === 'tester') return tester_reply(f);
+        if (seat === 'prober') {
+          return {
+            content: {
+              results: [],
+              findings: [{ slug: 'alpha-not-done', text: 'Nothing marks alpha as done.', command: 'test -f src/alpha.done', saw: 'no src/alpha.done' }],
+            },
+            cost_usd: 0.04,
+          };
+        }
+        if (seat === 'fix_steps') {
+          return { content: { steps: ['Add src/alpha.done beside src/alpha.txt, then run the whole check.'], left_out: [] }, cost_usd: 0.03 };
+        }
+        if (seat !== 'builder') throw new Error(`the stepped fix called the ${seat} seat`);
+        sessions += 1;
+        const session = sessions;
+        return builder_reply(f, () => {
+          if (session === 1) write_features(f);
+          else write(f.workspace, 'src/alpha.done', 'done\n');
+        });
+      });
+      const result = await run(f, engine);
+
+      expect(result.status).toBe('satisfied');
+      expect(engine.calls.map(seat_of)).toEqual(['contract', 'tester', 'builder', 'prober', 'fix_steps', 'builder']);
+
+      // The seat that lays the fix out is told what is wrong and what was
+      // seen, and never the command that shows it.
+      const asked = prompt_text(engine.calls[4]);
+      expect(asked).toContain('alpha-not-done: Nothing marks alpha as done.');
+      expect(asked).toContain('what was seen: no src/alpha.done');
+      expect(asked).not.toContain('test -f src/alpha.done');
+      expect(asked).toContain('1. Write the three files. (check after it: green)');
+
+      // The fix is a stepped round like the build's: its step, the ledger,
+      // and no command.
+      const fix = prompt_text(engine.calls[5]);
+      expect(fix).toContain("THIS SESSION'S STEP (2 of 2)");
+      expect(fix).toContain('Add src/alpha.done beside src/alpha.txt');
+      expect(fix).toContain('Step 1: Write the three files.');
+      expect(fix).not.toContain('test -f src/alpha.done');
     } finally {
       f.cleanup();
     }

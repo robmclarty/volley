@@ -144,6 +144,12 @@ const SPEC_PARAGRAPH = [
 /** The most steps a stepped build takes, and the longest a step runs to: a
  * step is one session's work in a few sentences, and each one costs a round. */
 export const STEPS_MAX = 8;
+
+/** The most steps the fix-steps call adds at once, and to a run in all:
+ * a run whose fixes keep failing stops being laid out and goes on in
+ * ordinary rounds, which the round budget ends. */
+export const FIX_STEPS_MAX = 3;
+export const FIX_STEPS_TOTAL = 6;
 const STEP_MAX_CHARS = 1200;
 
 /**

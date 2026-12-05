@@ -89,7 +89,8 @@
  *      │     │  │  ├─ then  verify_round  sequence
  *      │     │  │  │  ├─ regress          from the second verified round, re-run every command on the record in clean copies of the build root, before any model call
  *      │     │  │  │  ├─ review           model call reading the change read-only in a throwaway copy, for leads on the lines it adds
- *      │     │  │  │  └─ verifier         model call with a shell in a throwaway copy of the build root, handed the review's leads (a later round: only the open items and the fix's diff), then the harness's re-runs, its tally and the ledger
+ *      │     │  │  │  ├─ verifier         model call with a shell in a throwaway copy of the build root, handed the review's leads (a later round: only the open items and the fix's diff), then the harness's re-runs, its tally and the ledger
+ *      │     │  │  │  └─ fix_steps        under --steps, when the tally failed: model call in a throwaway copy of the build laying the fix out as steps, which the next rounds do one a session; every other round passes through
  *      │     │  │  └─ else  no_verifier   nothing to verify this iteration
  *      │     │  ├─ score                  branch: did this iteration build, with --holdout set?
  *      │     │  │  ├─ then  holdout       run the hidden holdout in a copy of the build root and archive its output; no seat sees either
@@ -178,9 +179,10 @@ import {
   pin_phase,
   review_round_phase,
   verifier_round_phase,
+  fix_steps_phase,
   ledger_phase,
 } from './phases.js';
-import { STEPS_MAX } from './contract/run.js';
+import { FIX_STEPS_TOTAL, STEPS_MAX } from './contract/run.js';
 import type { PhaseDeps, ReviewRoundSeat, SeatEngineFor, VerifierRoundSeat } from './phases.js';
 import { phase_error } from './types.js';
 import type {
@@ -358,6 +360,10 @@ function prove_step(deps: PhaseDeps, seat: VerifierRoundSeat, review: ReviewRoun
               }),
             ]),
         verifier,
+        step('fix_steps', (s: LoopState, ctx) => fix_steps_phase(deps, seat, s, ctx), {
+          description:
+            "under --steps, when the tally failed: model call in a throwaway copy of the build laying the fix out as steps, which the next rounds do one a session; every other round passes through",
+        }),
       ],
       { name: 'verify_round' },
     ),
@@ -457,7 +463,7 @@ export function build_flow(
     // A stepped build's steps are rounds before any of those.
     max_rounds:
       verifier !== undefined
-        ? config.max_iterations * (config.lean ? 2 : 1) + (config.steps ? STEPS_MAX : 0)
+        ? config.max_iterations * (config.lean ? 2 : 1) + (config.steps ? STEPS_MAX + FIX_STEPS_TOTAL : 0)
         : remaining_iterations(config, resume_from),
   });
 }

@@ -54,7 +54,15 @@ import {
   lock_tests,
   run_result_from_state,
 } from './iteration.js';
-import { contract_model, make_contract_step, run_contract, with_seed_checkout } from './contract/run.js';
+import {
+  contract_model,
+  FIX_STEPS_MAX,
+  FIX_STEPS_TOTAL,
+  kept_steps,
+  make_contract_step,
+  run_contract,
+  with_seed_checkout,
+} from './contract/run.js';
 import type { ContractDeps } from './contract/run.js';
 import { archive_ledger, lead_slugs, merge_ledger, open_leads, read_ledger, settle_leads } from './ledger.js';
 import {
@@ -96,7 +104,7 @@ import type { CheckedReport } from './verdict.js';
 import { apply_rulings, merge_narrow, record_commands, reproduce_report, rerun_recorded, standing_items } from './verifier/index.js';
 import type { RecordedCommand, RegressionRun, ReproduceOptions, RulingRecord, SeedOption, VerifierReport } from './verifier/index.js';
 import type { NarrowInput, NarrowOpen } from './verifier/prompt.js';
-import { join_findings, run_pinner, run_prober, run_ruling, run_verifier, verifier_model } from './verifier/run.js';
+import { join_findings, run_fix_steps, run_pinner, run_prober, run_ruling, run_verifier, verifier_model } from './verifier/run.js';
 import type { ProbeOutcome } from './verifier/run.js';
 import type { VerifierDeps } from './verifier/run.js';
 import type {
@@ -509,18 +517,24 @@ function next_iteration(s: LoopState): LoopState {
  * restart, whose builder hears nothing of the rounds before it. A resumed
  * run's state carries the first two, read back from the last archived
  * iteration. */
+/** The failures the harness confirmed in the last verification, as a seat
+ * hears of them: a prober's finding held, a lean run's guard told as one. */
+function round_failures(config: ResolvedConfig, s: LoopState): ConfirmedFailure[] {
+  return confirmed_failures(
+    s.contract,
+    s.verification?.report ?? null,
+    new Set(s.recorded.filter((entry) => entry.probe === true).map((entry) => entry.subject)),
+    config.lean && !config.spec,
+  );
+}
+
 function previous_round(config: ResolvedConfig, s: LoopState): PreviousRound | null {
   if (s.iteration === half_start(s)) return null;
   // A stepped build's session with a step still to do reads the ledger, not
   // the last check: that check ran on work not yet finished.
   if (steps_left(s) > 0) return null;
   const hidden_failed = failed_hidden_items(s.red_first?.hidden, s.hidden);
-  const confirmed = confirmed_failures(
-    s.contract,
-    s.verification?.report ?? null,
-    new Set(s.recorded.filter((entry) => entry.probe === true).map((entry) => entry.subject)),
-    config.lean && !config.spec,
-  );
+  const confirmed = round_failures(config, s);
   return {
     check: s.check,
     step_limit_hit: s.builder?.finish_reason === 'max_steps' ? config.builder_max_steps : null,
@@ -1772,6 +1786,71 @@ export function restart_phase(deps: PhaseDeps, s: LoopState): LoopState {
  * tester's untouched test aside, puts back any locked red-first test the
  * build edited or deleted, and, under `--git`, checkpoints it. It opens the
  * iteration. */
+/** The steps a run's first build was laid out in: those the spec seat
+ * wrote, which is every step up to the first the fix-steps call added. A
+ * run's fix steps are its steps past the cap on the first. */
+function fix_steps_added(s: LoopState): number {
+  const steps = s.contract?.steps?.length ?? 0;
+  return Math.max(0, steps - (s.contract?.build_steps ?? steps));
+}
+
+/** Whether this round ends with the fix laid out as steps (`--steps`): the
+ * round was verified, the harness confirmed a failure in it, no step is
+ * left to do, and the run has not had its share of fix steps. */
+export function fix_steps_due(config: ResolvedConfig, s: LoopState): boolean {
+  if (!config.steps || (s.contract?.steps?.length ?? 0) === 0 || steps_left(s) > 0) return false;
+  if (s.verification === null || s.verification.verdict.round !== s.iteration) return false;
+  if (s.verification.verdict.status !== 'failed') return false;
+  return fix_steps_added(s) < FIX_STEPS_TOTAL;
+}
+
+/**
+ * `fix_steps` (`--steps`): after a verified round the harness's tally
+ * failed, one session of the verifier's seat in a copy of the build lays the
+ * fix out as steps, and they go on the end of the contract's. The rounds
+ * that follow are then stepped rounds, as the first build's were: a fresh
+ * builder session a step with the ledger, the hidden tests and the harness's
+ * re-runs waiting for the last. The seat is told what is wrong and what was
+ * seen, never a recorded command, as a builder is. A call that returns no
+ * step leaves the run to its ordinary rounds.
+ */
+export async function fix_steps_phase(deps: PhaseDeps, seat: VerifierRoundSeat, s: LoopState, ctx: RunContext): Promise<LoopState> {
+  const { config, renderer } = deps;
+  if (!fix_steps_due(config, s) || s.contract === null) return s;
+  const defects = round_failures(config, s).map((failure) => ({ subject: failure.subject, text: failure.text, saw: failure.saw }));
+  if (defects.length === 0) return s;
+  const n = s.iteration;
+  const { copy } = seat_site(config);
+  renderer.info(`fix steps: ${defects.map((defect) => defect.subject).join(', ')} confirmed, so the verifier's seat lays the fix out as steps`);
+  const outcome = await seat_value(n, () =>
+    run_fix_steps(
+      { ...copy, ...seat, config, on_chunk: renderer.critic_chunk },
+      {
+        goal: config.prompt,
+        brief: s.contract?.brief ?? null,
+        done: (s.step_ledger ?? []).map((entry) => `${entry.text} (check after it: ${entry.check === 'not_run' ? 'not run' : entry.check})`),
+        defects,
+      },
+      ctx,
+    ),
+  );
+  outcome.left_out.forEach((note) => renderer.warn(`fix steps: no step for ${note.subject}: ${note.reason}`));
+  const room = FIX_STEPS_TOTAL - fix_steps_added(s);
+  const added = kept_steps(outcome.steps).slice(0, Math.min(FIX_STEPS_MAX, room));
+  const record = phase_record(outcome.result, verifier_model(config));
+  renderer.cost_line(n, 'verifier', record.cost_usd, s.total_cost_usd + (record.cost_usd ?? 0));
+  const spent = with_seat_spend(s, outcome.result.usage, record);
+  if (added.length === 0) {
+    renderer.warn('fix steps: the seat returned no step, so the next round is an ordinary one');
+    return spent;
+  }
+  const steps = s.contract.steps ?? [];
+  const contract: Contract = { ...s.contract, steps: [...steps, ...added], build_steps: s.contract.build_steps ?? steps.length };
+  archive_contract(config, contract);
+  renderer.info(`fix steps: ${String(added.length)} step(s) added; the next ${String(added.length)} round(s) each do one`);
+  return { ...spent, contract };
+}
+
 /** The ledger's entry for the step this round's session did (`--steps`),
  * taken after the check so it says how the check stood: what the step asked,
  * the session's closing words, and the files the build has changed. A round

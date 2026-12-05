@@ -364,6 +364,47 @@ export function resolve_ruling_prompt(provider: CriticProvider): string {
   return `${base.trimEnd()}\n\n${PROBE_EXERCISE_PARAGRAPH}\n\n${prober_tools_paragraph(provider)}`;
 }
 
+/**
+ * The fix-steps call's system prompt for a seat on `provider`: the
+ * `fix_steps.md` preset, then the tools it holds. The seat is the verifier's,
+ * in a copy of the build as it stands.
+ */
+export function resolve_fix_steps_prompt(provider: CriticProvider): string {
+  const base = readFileSync(join(verifier_presets_dir(), 'fix_steps.md'), 'utf8');
+  return `${base.trimEnd()}\n\n${prober_tools_paragraph(provider)}`;
+}
+
+/** One confirmed defect as the fix-steps call is handed it: what is wrong
+ * and what was seen, in the words a builder would be given. */
+export type FixDefect = { subject: string; text: string; saw: string };
+
+export type FixStepsPromptInput = Pick<VerifierPromptInput, 'goal' | 'left_out'> & {
+  brief: string | null;
+  /** The steps done so far, one line each. */
+  done: readonly string[];
+  defects: readonly FixDefect[];
+};
+
+/** The fix-steps call's prompt: the goal, the brief the build was made
+ * from, the steps done, and the defects to lay a fix out for. */
+export function compose_fix_steps_prompt(input: FixStepsPromptInput): string {
+  return [
+    'GOAL',
+    '----',
+    input.goal,
+    ...(input.brief === null ? [] : ['', "THE BRIEF THE BUILD WAS MADE FROM", '---------------------------------', input.brief.trimEnd()]),
+    '',
+    'THE STEPS DONE SO FAR',
+    '---------------------',
+    ...(input.done.length === 0 ? ['(none)'] : input.done.map((line, index) => `${String(index + 1)}. ${line}`)),
+    '',
+    'THE DEFECTS TO FIX',
+    '------------------',
+    ...input.defects.flatMap((defect) => ['', `${defect.subject}: ${defect.text}`, `  what was seen: ${defect.saw}`]),
+    ...left_out_section(input.left_out),
+  ].join('\n');
+}
+
 /** One disputed finding, as the ruling call is handed it: the finding, its
  * recorded command, and what that command printed on the fixed build. */
 export type Disputed = { slug: string; text: string; command: string; saw: string; output: string };

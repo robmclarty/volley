@@ -56,14 +56,16 @@ import { copied_install_env } from '../worktree.js';
 import {
   compose_pin_prompt,
   compose_probe_prompt,
+  compose_fix_steps_prompt,
   compose_ruling_prompt,
   compose_verifier_prompt,
+  resolve_fix_steps_prompt,
   resolve_pinner_prompt,
   resolve_prober_prompt,
   resolve_ruling_prompt,
   resolve_verifier_prompt,
 } from './prompt.js';
-import type { Disputed } from './prompt.js';
+import type { Disputed, FixDefect } from './prompt.js';
 import type { NarrowInput } from './prompt.js';
 import { parse_report } from './schema.js';
 import type { Finding, ItemResult, VerifierReport, VerifierResult } from './schema.js';
@@ -832,6 +834,60 @@ export async function run_ruling(
   if (!ran.ok) return { ok: false, reason: `the ruling call's copy was refused: ${ran.reason}` };
   const settled = settle_rulings(input.disputed.map((finding) => finding.slug), ran.value.content);
   return { ok: true, value: { ...settled, result: ran.value } };
+}
+
+/** What the fix-steps call answers with. */
+const fix_steps_schema = z.object({
+  steps: z
+    .array(z.string())
+    .nullable()
+    .transform((steps) => steps ?? [])
+    .describe('The steps of the fix, in order: each one session\'s work, written to stand alone.'),
+  left_out: z
+    .array(z.object({ subject: z.string(), reason: z.string() }))
+    .nullable()
+    .transform((left_out) => left_out ?? [])
+    .describe('Each defect listed that is not one, with why. Empty otherwise.'),
+});
+
+export type FixStepsInput = { goal: string; brief: string | null; done: readonly string[]; defects: readonly FixDefect[] };
+
+/** What the fix-steps call came to: the steps as the seat wrote them, the
+ * defects it said were not defects, and the call's result. */
+export type FixStepsOutcome = {
+  steps: string[];
+  left_out: Array<{ subject: string; reason: string }>;
+  result: GenerateResult<z.infer<typeof fix_steps_schema>>;
+};
+
+/**
+ * The fix-steps call (`--steps`): one session of the verifier's seat in a
+ * throwaway copy of the build as it stands, handed the defects the harness
+ * confirmed and asked to lay the fix out as steps for the builder. The seat
+ * is the larger model and the builder the smaller: left with a defect in
+ * words, a qwen3.8 builder read the code for four hours and edited nothing,
+ * where the same builder handed steps reached a green gate in 13 minutes.
+ * Held as `run_verifier` is, and a failure of the call propagates the same
+ * way.
+ */
+export async function run_fix_steps(
+  deps: VerifierDeps,
+  input: FixStepsInput,
+  ctx: RunContext,
+): Promise<VerifierResult<FixStepsOutcome>> {
+  const ran = await seat_call(
+    deps,
+    ctx,
+    {
+      id: 'fix_steps',
+      description: 'model call: one session with a shell in a throwaway copy of the build, laying the fix for the confirmed defects out as steps',
+      system: resolve_fix_steps_prompt(deps.config.critic_provider),
+      schema: fix_steps_schema,
+    },
+    (copy) => compose_fix_steps_prompt({ ...input, left_out: copy.left_out }),
+  );
+  if (!ran.ok) return { ok: false, reason: `the fix-steps call's copy was refused: ${ran.reason}` };
+  return { ok: true, value: { steps: ran.value.content.steps, left_out: ran.value.content.left_out, result: ran.value } };
 }
 
 /** What the pinner answers with, loose as the seat's report is. */
