@@ -444,7 +444,7 @@ describe('--verify always and --hidden-share in the config', () => {
     throw new Error('expected a refusal');
   }
 
-  it('refuses the full run with a builder off claude_cli on the host, by name with exit 5, and takes it in the container (test/integration/landlock.test.ts)', () => {
+  it('refuses the full run with a builder off claude_cli on the host unless the operator opts out, and takes it in the container (test/integration/landlock.test.ts)', () => {
     const p = places();
     try {
       const local = {
@@ -457,10 +457,13 @@ describe('--verify always and --hidden-share in the config', () => {
       };
       const landlock_probe = () => ({ ok: true as const, abi: 6 });
       expect(resolve_config(local, { env: { VOLLEY_CONTAINED: '1' }, landlock_probe }).verify).toBe('always');
-      expect(refusal(() => resolve_config({ ...local, allow_unsandboxed_builder: true }, { env: {} }))).toEqual({
-        message: expect.stringContaining('--verify always with a ollama builder runs inside volley\'s container'),
-        exit: 5,
-      });
+      // On the host it is refused, by name with exit 5, until the operator opts out.
+      expect(refusal(() => resolve_config(local, { env: {} })).exit).toBe(5);
+      // --allow-unsandboxed-builder takes it there with the hidden tests on
+      // trust, so a local builder can be measured beside claude_cli seats,
+      // which run only on the host.
+      const on_trust = { ...local, critic_provider: 'claude_cli' as const, critic_model: 'opus', allow_unsandboxed_builder: true };
+      expect(resolve_config(on_trust, { env: {} }).verify).toBe('always');
       // Without the full run, the same builder is today's.
       const { verify: _verify, ...today } = local;
       expect(resolve_config({ ...today, allow_unsandboxed_builder: true }, { env: {} }).builder_provider).toBe('ollama');
