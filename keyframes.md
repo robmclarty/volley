@@ -18,7 +18,9 @@ lists any reason a person might want to look, and the caller decides whether to 
 It's a personal harness, not yet meant for broad use, and whether the full run beats a plain
 retry is still being measured; the builder/critic loop stays available meanwhile. It stands on
 fascicle for the loop and checkride for the check. It's opinionated about role separation and
-evidence, and nothing else: planning stays inside the builder's own autonomy.
+evidence. Planning stays inside the builder's own autonomy, with one exception a run opts into:
+for a small builder, a larger model's seat may lay the work out before the builder starts
+(D16 (larger-model-lays-out-the-work)).
 
 The aim is to be as autonomous as is reasonable. A person's attention goes to goals, designs
 and the few changes that matter most, and volley fills in the rest. Each task sets how closely
@@ -230,6 +232,15 @@ a person follows it: run on for volume, or stop where accuracy matters.
   and never listed.
   - because: removing it would remove the tests the build was made to pass, and a caller that
     commits the workspace has to tell the tester's files from the build's.
+
+- **D16 (larger-model-lays-out-the-work)**: A run may seat a larger model in front of a
+  smaller builder (`--spec`, `--steps`), to turn what the caller asked into a brief and into
+  steps done one fresh session at a time, with a ledger the harness keeps. The caller's own
+  words still reach the builder whole, and where the brief differs the goal wins. Off by
+  default.
+  - because: on a shinbun task a qwen3.8 27B builder alone built the wrong fix in 232 minutes
+    (3 of 7 held-out tests), with a brief the right one in 117, and with steps in 13, while a
+    frontier builder passed the same task bare.
 
 ## Taste
 
