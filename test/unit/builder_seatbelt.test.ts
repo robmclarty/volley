@@ -23,13 +23,14 @@ describe('the builder profile', () => {
 
   it("refuses writes to the build root's git config and hooks, which volley's own git would run", () => {
     expect(profile[4]).toBe(
-      '(deny file-write* (subpath "/ws/.git/hooks") (literal "/ws/.git/config") (literal "/ws/.git/info/attributes"))',
+      '(deny file-write* (subpath "/ws/.git/hooks") (literal "/ws/.git") (literal "/ws/.git/config") (literal "/ws/.git/info/attributes"))',
     );
   });
 
   it('sends no Apple event and starts no program that hands work to a process outside', () => {
     expect(profile).toContain('(deny appleevent-send)');
-    expect(profile.at(-1)).toBe('(deny process-exec* (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript"))');
+    expect(profile.at(-2)).toBe('(deny process-exec* (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript"))');
+    expect(profile.at(-1)).toContain('(deny mach-lookup (global-name "com.apple.coreservices.launchservicesd")');
   });
 
   it('denies the state root after the allowances, so no allowance reaches it, and where credentials are kept', () => {
@@ -127,6 +128,9 @@ describe.runIf(on_mac)("the builder's bash under the profile on this Mac", () =>
     expect((await bash("printf '[core]\\n\\tfsmonitor = touch planted\\n' >> .git/config")).exit_code).not.toBe(0);
     expect((await bash('echo "#!/bin/sh" > .git/hooks/post-commit')).exit_code).not.toBe(0);
     expect((await bash('git status --porcelain')).stdout).toContain('a.txt');
+    // Nor move it aside to put another in its place.
+    expect((await bash('mv .git .git-aside')).exit_code).not.toBe(0);
+    expect(existsSync(join(workspace, '.git', 'config'))).toBe(true);
   });
 
   it('cannot start osascript or open', async () => {

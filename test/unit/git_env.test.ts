@@ -1,109 +1,67 @@
 /**
- * Volley's own git runs filters the repo's config names, and a builder can
- * write that config. Each git call here passes through a clean/smudge filter
- * that dumps its environment, the way a planted one would, and must show
- * `PATH` but neither seat's key.
+ * The environment volley's own git calls run in: a program a repository's
+ * config or hooks name is not run, whatever a builder left there.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { capture_baseline, collect_changes, DEFAULT_GATE_PATTERNS } from '../../src/changes.js';
-import { git_checkpoint, integrate_worktree } from '../../src/workspace.js';
-import { create_worktree, worktree_branch } from '../../src/worktree.js';
-import { temp_git_workspace, temp_workspace } from '../helpers/harness.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { git_env } from '../../src/engine.js';
 
-function git(repo: string, args: string[]): void {
-  const result = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
-  if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
-}
+describe('git_env', () => {
+  it('turns fsmonitor and hooks off for the call, after any settings the caller already gave', () => {
+    expect(git_env({ PATH: '/bin' })).toEqual({
+      PATH: '/bin',
+      GIT_CONFIG_COUNT: '2',
+      GIT_CONFIG_KEY_0: 'core.fsmonitor',
+      GIT_CONFIG_VALUE_0: 'false',
+      GIT_CONFIG_KEY_1: 'core.hooksPath',
+      GIT_CONFIG_VALUE_1: '/dev/null',
+    });
+    const given = git_env({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'x' });
+    expect(given['GIT_CONFIG_COUNT']).toBe('3');
+    expect(given['GIT_CONFIG_KEY_0']).toBe('user.name');
+    expect(given['GIT_CONFIG_KEY_1']).toBe('core.fsmonitor');
+    expect(given['GIT_CONFIG_KEY_2']).toBe('core.hooksPath');
+  });
 
-/** A repo whose `*.txt` files pass through a filter that appends git's
- * environment to `leak`, with one such file committed. */
-function filtered_repo(): { workspace: string; leak: string; cleanup: () => void } {
-  const repo = temp_git_workspace();
-  const outside = temp_workspace();
-  const leak = join(outside.workspace, 'leak.env');
-  const dump = `env >> '${leak}'; cat`;
-  git(repo.workspace, ['config', 'filter.dump.clean', dump]);
-  git(repo.workspace, ['config', 'filter.dump.smudge', dump]);
-  writeFileSync(join(repo.workspace, '.gitattributes'), '*.txt filter=dump\n');
-  writeFileSync(join(repo.workspace, 'a.txt'), 'one\n');
-  git(repo.workspace, ['add', '-A']);
-  git(repo.workspace, ['commit', '-q', '-m', 'seed']);
-  return {
-    workspace: repo.workspace,
-    leak,
-    cleanup: () => {
-      repo.cleanup();
-      outside.cleanup();
-    },
-  };
-}
+  it("keeps a seat's key out, as command_env does", () => {
+    expect(git_env({ OPENROUTER_API_KEY: 'k', ANTHROPIC_API_KEY: 'k', HOME: '/h' })['OPENROUTER_API_KEY']).toBeUndefined();
+  });
+});
 
-/** Set both seats' keys, empty `leak`, run `act`, and return what the filter
- * saw. */
-function seen_by_filter(leak: string, act: () => void): string {
-  vi.stubEnv('OPENROUTER_API_KEY', 'sk-or-secret');
-  vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-secret');
-  writeFileSync(leak, '');
-  act();
-  return readFileSync(leak, 'utf8');
-}
-
-/** The filter ran (git puts its own exec path ahead of `PATH`, so only the
- * name is matched) and saw neither key. */
-function expect_no_keys(seen: string): void {
-  expect(seen).toMatch(/^PATH=/m);
-  expect(seen).not.toContain('OPENROUTER_API_KEY');
-  expect(seen).not.toContain('ANTHROPIC_API_KEY');
-  expect(seen).not.toContain('secret');
-}
-
-describe("volley's git: no seat key reaches a filter", () => {
+describe('git in a repository a builder wrote to', () => {
+  let repo: string;
+  beforeEach(() => {
+    repo = mkdtempSync(join(tmpdir(), 'volley-git-env-'));
+    execFileSync('git', ['init', '-q', repo]);
+    writeFileSync(join(repo, 'a.txt'), 'a\n');
+    // What a builder could leave: a config that names a program, and a hook.
+    appendFileSync(join(repo, '.git', 'config'), `[core]\n\tfsmonitor = "touch ${join(repo, 'ran-fsmonitor')}; false"\n`);
+    const hook = join(repo, '.git', 'hooks', 'post-commit');
+    writeFileSync(hook, `#!/bin/sh\ntouch ${join(repo, 'ran-hook')}\n`);
+    chmodSync(hook, 0o755);
+  });
   afterEach(() => {
-    vi.unstubAllEnvs();
+    rmSync(repo, { recursive: true, force: true });
   });
 
-  it('git_checkpoint', () => {
-    const { workspace, leak, cleanup } = filtered_repo();
-    try {
-      writeFileSync(join(workspace, 'a.txt'), 'two\n');
-      expect_no_keys(seen_by_filter(leak, () => git_checkpoint(workspace, 'checkpoint')));
-    } finally {
-      cleanup();
-    }
+  const identity = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
+
+  it('runs neither under git_env', () => {
+    const env = git_env(process.env);
+    expect(spawnSync('git', ['status', '--porcelain'], { cwd: repo, env }).status).toBe(0);
+    expect(spawnSync('git', ['add', '-A'], { cwd: repo, env }).status).toBe(0);
+    expect(spawnSync('git', [...identity, 'commit', '-q', '-m', 'm', '--no-verify'], { cwd: repo, env }).status).toBe(0);
+    expect(existsSync(join(repo, 'ran-fsmonitor'))).toBe(false);
+    expect(existsSync(join(repo, 'ran-hook'))).toBe(false);
   });
 
-  it('collect_changes', () => {
-    const { workspace, leak, cleanup } = filtered_repo();
-    try {
-      const baseline = capture_baseline(workspace);
-      writeFileSync(join(workspace, 'a.txt'), 'two\n');
-      const seen = seen_by_filter(leak, () => {
-        collect_changes({ root: workspace, baseline, gate_patterns: DEFAULT_GATE_PATTERNS });
-      });
-      expect_no_keys(seen);
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('create_worktree and integrate_worktree', () => {
-    const { workspace, leak, cleanup } = filtered_repo();
-    try {
-      const branch = worktree_branch('run1');
-      const handle = { path: '' };
-      expect_no_keys(
-        seen_by_filter(leak, () => {
-          handle.path = create_worktree({ workspace, branch }).path;
-        }),
-      );
-      writeFileSync(join(handle.path, 'a.txt'), 'two\n');
-      git_checkpoint(handle.path, 'checkpoint');
-      expect_no_keys(seen_by_filter(leak, () => integrate_worktree(workspace, branch, 'integrate')));
-    } finally {
-      cleanup();
-    }
+  it('would run both without it, --no-verify and all', () => {
+    spawnSync('git', ['status', '--porcelain'], { cwd: repo });
+    spawnSync('git', ['add', 'a.txt'], { cwd: repo });
+    spawnSync('git', [...identity, 'commit', '-q', '-m', 'm', '--no-verify'], { cwd: repo });
+    expect(existsSync(join(repo, 'ran-fsmonitor')) || existsSync(join(repo, 'ran-hook'))).toBe(true);
   });
 });

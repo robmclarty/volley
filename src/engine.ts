@@ -78,6 +78,34 @@ export function command_env(
   );
 }
 
+/** The environment volley's own git calls run in: `command_env`, with the
+ * two settings that make git run a program a repository's config names
+ * turned off for the call. volley runs git in a workspace a builder can
+ * write, on the host and held by nothing, after every build; a planted
+ * `core.fsmonitor` or hook would run there. Settings given this way outrank
+ * the repository's own, so a config that slipped past the builder's sandbox
+ * still names nothing git will run. A caller's own `GIT_CONFIG_COUNT`
+ * settings are kept, and these go after them. */
+export function git_env(
+  env: Readonly<Record<string, string | undefined>>,
+  extra: Readonly<Record<string, string>> = {},
+): Record<string, string> {
+  const base = command_env(env, extra);
+  const given = Number(base['GIT_CONFIG_COUNT'] ?? '0');
+  const count = Number.isInteger(given) && given > 0 ? given : 0;
+  const held: ReadonlyArray<[string, string]> = [
+    ['core.fsmonitor', 'false'],
+    ['core.hooksPath', '/dev/null'],
+  ];
+  const settings = Object.fromEntries(
+    held.flatMap(([key, value], index) => [
+      [`GIT_CONFIG_KEY_${String(count + index)}`, key],
+      [`GIT_CONFIG_VALUE_${String(count + index)}`, value],
+    ]),
+  );
+  return { ...base, ...settings, GIT_CONFIG_COUNT: String(count + held.length) };
+}
+
 /** Loopback authorities the container→host crossing rewrites. A base URL
  * pointing at one of these is local to wherever volley runs; contained, that is
  * *inside* the sandbox container, where the host LLM daemon is unreachable

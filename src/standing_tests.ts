@@ -30,7 +30,7 @@ import { dirname } from 'node:path';
 import { with_build_copy } from './build_copy.js';
 import type { CopyOptions } from './build_copy.js';
 import { clear_way, matches_any } from './changes.js';
-import { command_env } from './engine.js';
+import { git_env } from './engine.js';
 import type { CheckResult } from './types.js';
 import { contain } from './workspace_tools.js';
 
@@ -78,7 +78,7 @@ type GitOutput = { status: number; stdout: Buffer };
  * caller names, never a throw. */
 function git(root: string, args: string[]): GitOutput {
   try {
-    const result = spawnSync('git', args, { cwd: root, env: command_env(process.env), maxBuffer: 64 * 1024 * 1024 });
+    const result = spawnSync('git', args, { cwd: root, env: git_env(process.env), maxBuffer: 64 * 1024 * 1024 });
     return { status: result.status ?? -1, stdout: result.stdout ?? Buffer.alloc(0) };
   } catch {
     return { status: -1, stdout: Buffer.alloc(0) };

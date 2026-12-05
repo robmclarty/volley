@@ -41,7 +41,7 @@ import {
   lean_seat_call,
   settings_args,
 } from '../claude_cli_permissions.js';
-import { command_env, seat_base_url } from '../engine.js';
+import { git_env, seat_base_url } from '../engine.js';
 import { prewarm_ollama_model } from '../prewarm.js';
 import type { Contract, ContractItem, ContractItemKind, ResolvedConfig } from '../types.js';
 import { read_only_tools, workspace_inventory } from '../workspace_tools.js';
@@ -446,7 +446,7 @@ export type SeedCheckoutOptions = {
 function git(workspace: string, args: string[], extra: Record<string, string>): { ok: boolean; detail: string } {
   const result = spawnSync('git', args, {
     cwd: workspace,
-    env: command_env(process.env, extra),
+    env: git_env(process.env, extra),
     encoding: 'utf8',
   });
   if (result.error !== undefined) return { ok: false, detail: result.error.message };

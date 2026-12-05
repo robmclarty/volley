@@ -63,7 +63,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawn_capture } from './check/checkride.js';
 import type { CheckLaunch } from './check/checkride.js';
-import { command_env } from './engine.js';
+import { git_env } from './engine.js';
 import { denied_roots } from './types.js';
 import type { ResolvedConfig } from './types.js';
 import { link_install_entries, path_inside } from './workspace.js';
@@ -243,7 +243,7 @@ function gitdir_of(root: string): string | null {
  * there, or no git at all, changes nothing. */
 function git_config(args: string[]): void {
   try {
-    spawnSync('git', ['config', ...args], { env: command_env(process.env), encoding: 'utf8' });
+    spawnSync('git', ['config', ...args], { env: git_env(process.env), encoding: 'utf8' });
   } catch {
     // Left as copied.
   }

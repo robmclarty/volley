@@ -85,12 +85,25 @@ function builder_write_roots(): string[] {
  * names, so a builder that could write them would be run outside the
  * sandbox on volley's next `git add`. */
 function git_exec_paths(root: string): { subpaths: string[]; literals: string[] } {
-  return { subpaths: [join(root, '.git', 'hooks')], literals: [join(root, '.git', 'config'), join(root, '.git', 'info', 'attributes')] };
+  return {
+    subpaths: [join(root, '.git', 'hooks')],
+    // `.git` itself, so it can't be renamed aside and another put in its place.
+    literals: [join(root, '.git'), join(root, '.git', 'config'), join(root, '.git', 'info', 'attributes')],
+  };
 }
 
 /** The programs that ask another process, outside the sandbox, to run
  * something: a launch agent, an app, a script in another app. */
 const HANDOFF_PROGRAMS = ['/bin/launchctl', '/usr/bin/open', '/usr/bin/osascript'];
+
+/** The services those programs speak to, so a copy of one made in the build
+ * root gets no further: Launch Services, which starts apps and opens files. */
+const HANDOFF_SERVICES = [
+  'com.apple.coreservices.launchservicesd',
+  'com.apple.lsd.mapdb',
+  'com.apple.lsd.open',
+  'com.apple.coreservices.quarantine-resolver',
+];
 
 /** What under the home directory a builder's shell never reads: where
  * credentials and other sessions' transcripts are kept. */
@@ -137,6 +150,7 @@ export function builder_seatbelt_profile(input: { deny: readonly string[]; write
     `(deny file-write* ${literals(above)})`,
     '(deny appleevent-send)',
     `(deny process-exec* ${literals(HANDOFF_PROGRAMS)})`,
+    `(deny mach-lookup ${HANDOFF_SERVICES.map((name) => `(global-name ${sbpl_string(name)})`).join(' ')})`,
   ].join('\n');
 }
 

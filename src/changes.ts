@@ -40,7 +40,7 @@ import {
 } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import { command_env } from './engine.js';
+import { git_env } from './engine.js';
 import { config_error } from './types.js';
 import type { ChangeSet, ChangeStatus, ChangedFile, LockedFile, RestoredTest } from './types.js';
 import { install_paths } from './workspace.js';
@@ -105,7 +105,7 @@ function git(root: string, args: string[]): GitResult {
   try {
     const result = spawnSync('git', args, {
       cwd: root,
-      env: command_env(process.env),
+      env: git_env(process.env),
       encoding: 'utf8',
       maxBuffer: 32 * 1024 * 1024,
     });
@@ -575,7 +575,7 @@ function git_bytes(root: string, args: string[], bound: number): DiffBytes {
   try {
     const result = spawnSync('git', args, {
       cwd: root,
-      env: command_env(process.env),
+      env: git_env(process.env),
       maxBuffer: bound,
     });
     const bytes = Buffer.isBuffer(result.stdout) ? result.stdout : Buffer.alloc(0);

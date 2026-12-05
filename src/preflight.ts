@@ -67,13 +67,7 @@ import { contract_model } from './contract/run.js';
 import { critic_canary } from './critic/run.js';
 import { tester_model } from './tester/run.js';
 import { verifier_model, verifier_network } from './verifier/run.js';
-import {
-  command_env,
-  create_volley_engine,
-  seat_base_url,
-  takes_seat_url,
-  verifier_network_allowlist,
-} from './engine.js';
+import { command_env, create_volley_engine, git_env, seat_base_url, takes_seat_url, verifier_network_allowlist } from './engine.js';
 import type { Engine } from './engine.js';
 import { EXIT_CONFIG_ERROR, EXIT_SUCCESS } from './exit_codes.js';
 import { escaped } from './render/format.js';
@@ -179,7 +173,7 @@ function toolchain_missing(tools: ReadonlyArray<string> = REQUIRED_TOOLCHAIN): s
  * run's job — worktree.ts). */
 function worktree_creatable(workspace: string): { ok: boolean; detail: string } {
   const repo = resolve(workspace);
-  const version = spawnSync('git', ['--version'], { env: command_env(process.env), stdio: 'ignore' });
+  const version = spawnSync('git', ['--version'], { env: git_env(process.env), stdio: 'ignore' });
   if (version.error !== undefined || version.status !== 0) {
     return { ok: false, detail: 'git is not available' };
   }
@@ -187,7 +181,7 @@ function worktree_creatable(workspace: string): { ok: boolean; detail: string } 
     return { ok: false, detail: `${repo} is not a git repository` };
   }
   const inside = spawnSync('git', ['-C', repo, 'rev-parse', '--is-inside-work-tree'], {
-    env: command_env(process.env),
+    env: git_env(process.env),
     encoding: 'utf8',
   });
   if (inside.status !== 0 || (inside.stdout ?? '').trim() !== 'true') {

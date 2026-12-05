@@ -19,7 +19,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { command_env } from './engine.js';
+import { git_env } from './engine.js';
 import { sign_config } from './trust.js';
 import { check_error, config_error } from './types.js';
 import type { ResolvedConfig } from './types.js';
@@ -308,7 +308,7 @@ function untracked_modules_dirs(root: string): string[] {
   try {
     const listed = spawnSync('git', ['ls-files', '-z', '--others', '--exclude-standard'], {
       cwd: root,
-      env: command_env(process.env),
+      env: git_env(process.env),
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
     });
@@ -346,7 +346,7 @@ function ignored_among(root: string, paths: string[]): string[] {
   try {
     const checked = spawnSync('git', ['check-ignore', '-z', '--stdin'], {
       cwd: root,
-      env: command_env(process.env),
+      env: git_env(process.env),
       encoding: 'utf8',
       input: paths.map((path) => `${path}\0`).join(''),
     });
@@ -373,7 +373,7 @@ function tracked_under(root: string, dirs: string[]): string[] {
   try {
     const listed = spawnSync('git', ['--literal-pathspecs', 'ls-files', '-z', '--', ...dirs], {
       cwd: root,
-      env: command_env(process.env),
+      env: git_env(process.env),
       encoding: 'utf8',
       maxBuffer: 32 * 1024 * 1024,
     });
@@ -396,7 +396,7 @@ export function package_dirs(root: string): string[] {
   try {
     listed = spawnSync('git', ['ls-files', '-z', '--', ':(glob)**/package.json'], {
       cwd: root,
-      env: command_env(process.env),
+      env: git_env(process.env),
       encoding: 'utf8',
     });
   } catch {
@@ -570,7 +570,7 @@ export function commit_identity(cwd: string): string[] {
   return FALLBACK_IDENTITY.flatMap(([key, value]) => {
     const set = spawnSync('git', ['config', '--get', key], {
       cwd,
-      env: command_env(process.env),
+      env: git_env(process.env),
       encoding: 'utf8',
     });
     return set.status === 0 && set.stdout.trim() !== '' ? [] : ['-c', `${key}=${value}`];
@@ -599,13 +599,13 @@ export function git_checkpoint(root: string, message: string, excluded_dir: stri
     ...linked_modules_pathspec(root),
   ];
   const pathspec = excluded.length === 0 ? [] : ['--', ':/', ...excluded];
-  const add = spawnSync('git', ['add', '-A', ...pathspec], { cwd: root, env: command_env(process.env) });
+  const add = spawnSync('git', ['add', '-A', ...pathspec], { cwd: root, env: git_env(process.env) });
   if (add.error !== undefined || add.status !== 0) {
     throw check_error(`git add failed: ${add.stderr?.toString() ?? String(add.error)}`);
   }
   const commit = spawnSync('git', [...commit_identity(root), 'commit', '-m', message, '--no-verify'], {
     cwd: root,
-    env: command_env(process.env),
+    env: git_env(process.env),
   });
   // Exit 1 with "nothing to commit" is a no-op iteration, not a failure. So is
   // "nothing added to commit", which git says instead when the only untracked
@@ -636,7 +636,7 @@ export function integrate_worktree(workspace: string, branch: string, message: s
   }
   const squash = spawnSync('git', ['merge', '--squash', branch], {
     cwd: workspace,
-    env: command_env(process.env),
+    env: git_env(process.env),
     encoding: 'utf8',
   });
   if (squash.error !== undefined) {
@@ -649,7 +649,7 @@ export function integrate_worktree(workspace: string, branch: string, message: s
   }
   const commit = spawnSync('git', [...commit_identity(workspace), 'commit', '-m', message, '--no-verify'], {
     cwd: workspace,
-    env: command_env(process.env),
+    env: git_env(process.env),
     encoding: 'utf8',
   });
   if (commit.error !== undefined) {
