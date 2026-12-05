@@ -100,6 +100,8 @@ export function test_config(overrides: Partial<ResolvedConfig> & { workspace: st
     probe: false,
     lean: false,
     pin: false,
+    spec: false,
+    steps: false,
     holdout: null,
     sandbox_image: 'volley-sandbox:latest',
     state_dir: null,

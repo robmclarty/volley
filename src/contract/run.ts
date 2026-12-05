@@ -81,6 +81,19 @@ export const draft_schema = z.object({
       'The items to add to the contract, most important first. Empty when the items ' +
         'already given cover the goal.',
     ),
+  brief: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      "Only when your instructions ask for a builder's brief: the brief, in markdown, under the " +
+        'headings they name. Otherwise null.',
+    ),
+  steps: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .describe('Only when your instructions ask for the build as steps: the steps, in order. Otherwise null.'),
 });
 
 export type DraftOutput = z.infer<typeof draft_schema>;
@@ -92,6 +105,86 @@ export type DraftedItem = DraftOutput['items'][number];
  * items. Its own constant, so a change to another seat's or fascicle's
  * default can't move it. */
 const CONTRACT_MAX_STEPS = 30;
+
+/**
+ * What the contract seat is told under `--spec`: this run has no verifier
+ * trying items, and it writes a brief as well. The seat is the larger model,
+ * the builder may be a smaller one, and the brief is where the first lays
+ * the work out for the second. The caller's own words still reach the
+ * builder whole, above the brief, and the prober reads only those: a brief
+ * that narrows the goal must not become the goal.
+ */
+const SPEC_PARAGRAPH = [
+  "THIS RUN: A SPEC AND A BUILDER'S BRIEF",
+  '',
+  'In this run no verifier tries your items one at a time. A tester turns each item into a test',
+  'that fails on the seed, some of them kept where the builder cannot see them, and the build is',
+  "accepted when they pass. Afterwards a prober attacks the build against the caller's own words,",
+  'not yours. So write each item as an outcome a test can check, and leave nothing the goal states',
+  'without an item.',
+  '',
+  'Also write `brief`: instructions for the builder, who may be a smaller model than you and',
+  "will follow them closely. The builder is shown the caller's goal in full above your brief, so",
+  'do not restate it and never contradict it; where the two differ, the goal wins, and say so.',
+  'Write the brief in markdown under exactly these headings, in this order:',
+  '',
+  '- `## What to build`: two or three sentences, in plain words.',
+  '- `## Where it goes`: the files to add or change, by path, and for each what goes in it. Name',
+  '  the existing functions, types and conventions in the seed to build on, by path.',
+  '- `## Steps`: a numbered list, each step small enough to do and check before the next, in an',
+  '  order that keeps the project compiling.',
+  '- `## Rules that are easy to miss`: each requirement of the goal a hurried reader would drop:',
+  '  exact formats, boundaries, what must never happen, what must not change. One line each.',
+  '- `## How to check your work`: the commands to run, and what each should show.',
+  '',
+  'Be concrete: paths, names and values from the seed and the goal, never advice. Leave out',
+  'anything the builder does not need in order to act.',
+].join('\n');
+
+/** The most steps a stepped build takes, and the longest a step runs to: a
+ * step is one session's work in a few sentences, and each one costs a round. */
+export const STEPS_MAX = 8;
+const STEP_MAX_CHARS = 1200;
+
+/**
+ * What the contract seat is told as well under `--steps`: the builder does
+ * the work a session a step and remembers nothing between them, so each step
+ * has to stand alone. The harness tells each session what the ones before it
+ * did, and runs the check after each, so a step need not leave the check
+ * green: the tester's tests fail until the last of them.
+ */
+const STEPS_PARAGRAPH = [
+  'THIS RUN: THE BUILD AS STEPS',
+  '',
+  'The builder is a small model that works best in short sessions. It will do this build one step',
+  'a session, and each session starts fresh: it is shown the goal, your brief, its one step, and a',
+  'short record the harness keeps of the steps before it. It remembers nothing else.',
+  '',
+  `Also return \`steps\`: between 2 and ${String(STEPS_MAX)} steps, in the order to do them. Write each step so`,
+  'that a session with no memory of the others can do it:',
+  '',
+  '- say what to change and where, by path, function and type name, and what the result must do;',
+  '- make it one coherent piece of work that can be checked when it is done: a function and its unit',
+  '  tests, not half of a function;',
+  '- order the steps so each builds on the ones before, and the project compiles after every one;',
+  "- do not ask for the whole check to pass before the last step: the tester's tests are written",
+  '  against the finished work and fail until then. Name the narrower command that should pass after',
+  '  the step;',
+  '- make the last step: run the whole check, and fix what it reports.',
+  '',
+  'Fewer, larger steps are better than many small ones: each step costs a whole session. A change',
+  'that is one piece of work is two steps: make it, then run the whole check and fix what it reports.',
+  'Keep `## Steps` in the brief as a one-line-a-step outline of the same steps.',
+].join('\n');
+
+/** The steps as the seat returned them, each trimmed and cut to length, the
+ * empty ones dropped and no more than the cap kept. */
+export function kept_steps(steps: readonly string[] | null | undefined): string[] {
+  return (steps ?? [])
+    .map((step) => step.trim().slice(0, STEP_MAX_CHARS))
+    .filter((step) => step !== '')
+    .slice(0, STEPS_MAX);
+}
 
 /** The model the contract seat runs: `--contract-model`, else the critic's. */
 export function contract_model(config: ResolvedConfig): string {
@@ -153,7 +246,7 @@ export function make_contract_step(deps: ContractDeps): ContractStep {
       description: 'model call drafting contract items from the goal and the seed',
       provider: config.critic_provider,
       model: contract_model(config),
-      system: resolve_contract_prompt(config.critic_provider, deps.tool_set),
+      system: `${resolve_contract_prompt(config.critic_provider, deps.tool_set)}${config.spec ? `\n\n${SPEC_PARAGRAPH}` : ''}${config.steps ? `\n\n${STEPS_PARAGRAPH}` : ''}`,
       schema: draft_schema,
       on_chunk: deps.on_chunk,
       ...(config.critic_effort !== null ? { effort: config.critic_effort } : {}),
@@ -305,7 +398,20 @@ export async function run_contract(
         (dropped > 0 ? ` (${String(dropped)} left out, the first: ${numbered.left_out[0]?.reason ?? ''})` : ''),
     };
   }
-  return { ok: true, value: { contract: composed.value.contract, left_out: numbered.left_out, result } };
+  const brief = result.content.brief?.trim() ?? '';
+  const steps = deps.config.steps ? kept_steps(result.content.steps) : [];
+  return {
+    ok: true,
+    value: {
+      contract: {
+        ...composed.value.contract,
+        ...(brief === '' ? {} : { brief }),
+        ...(steps.length === 0 ? {} : { steps }),
+      },
+      left_out: numbered.left_out,
+      result,
+    },
+  };
 }
 
 /** The prefix of a seed checkout's private directory. */

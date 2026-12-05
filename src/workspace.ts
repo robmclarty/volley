@@ -513,6 +513,8 @@ export function write_resolved_config(
     ...(config.probe ? { probe: true } : {}),
     ...(config.lean ? { lean: true } : {}),
     ...(config.pin ? { pin: true } : {}),
+    ...(config.spec ? { spec: true } : {}),
+    ...(config.steps ? { steps: true } : {}),
     // Kept so a resumed run keeps scoring. The state directory is outside the
     // workspace whenever a holdout is set, so no seat reads it here.
     ...(config.holdout !== null ? { holdout: config.holdout } : {}),

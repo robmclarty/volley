@@ -64,6 +64,7 @@ import {
   half_start,
   repeated_failures,
   rung_for_build,
+  steps_left,
 } from './loop_state.js';
 import type { Renderer } from './render/renderer.js';
 import { run_mark_env } from './strays.js';
@@ -107,6 +108,7 @@ import type {
   HiddenRun,
   HiddenShare,
   LoopState,
+  StepEntry,
   PhaseRecord,
   RejectedTest,
   ResolvedConfig,
@@ -509,12 +511,15 @@ function next_iteration(s: LoopState): LoopState {
  * iteration. */
 function previous_round(config: ResolvedConfig, s: LoopState): PreviousRound | null {
   if (s.iteration === half_start(s)) return null;
+  // A stepped build's session with a step still to do reads the ledger, not
+  // the last check: that check ran on work not yet finished.
+  if (steps_left(s) > 0) return null;
   const hidden_failed = failed_hidden_items(s.red_first?.hidden, s.hidden);
   const confirmed = confirmed_failures(
     s.contract,
     s.verification?.report ?? null,
     new Set(s.recorded.filter((entry) => entry.probe === true).map((entry) => entry.subject)),
-    config.lean,
+    config.lean && !config.spec,
   );
   return {
     check: s.check,
@@ -1424,7 +1429,11 @@ export async function verifier_round_phase(
   ]);
   const standing = await standing_tests_rerun(deps, root, ctx);
   const verdict = tally_verdict({
-    contract,
+    // A lean run with a spec (`--spec`) has items and no verifier pass over
+    // them: its tests judge them, visible in the gate and hidden after it,
+    // both passed before this round is reached. So the tally reads only what
+    // the prober and the record say, with no item to call unverified.
+    contract: config.lean && config.spec ? { items: [], amendments: [] } : contract,
     report,
     standing,
     gate_green: true,
@@ -1755,7 +1764,7 @@ export function restart_phase(deps: PhaseDeps, s: LoopState): LoopState {
       `builder gets up to ${String(config.max_iterations)} more round(s), told nothing of the first ${String(n)}`,
   );
   // The half from the restart is read by the red-seed rule afresh.
-  return { ...s, feedback: null, verified_hashes: {}, restart: { after_round: n, reason }, seed_unchanged: 0 };
+  return { ...s, feedback: null, verified_hashes: {}, restart: { after_round: n, reason }, seed_unchanged: 0, step_ledger: [], step_note: null };
 }
 
 /** `build`: one builder session at the build's rung edits the build root, then
@@ -1763,6 +1772,25 @@ export function restart_phase(deps: PhaseDeps, s: LoopState): LoopState {
  * tester's untouched test aside, puts back any locked red-first test the
  * build edited or deleted, and, under `--git`, checkpoints it. It opens the
  * iteration. */
+/** The ledger's entry for the step this round's session did (`--steps`),
+ * taken after the check so it says how the check stood: what the step asked,
+ * the session's closing words, and the files the build has changed. A round
+ * with no step left to do passes through. No model call. */
+export function ledger_phase(s: LoopState): LoopState {
+  const steps = s.contract?.steps ?? [];
+  const ledger = s.step_ledger ?? [];
+  if (ledger.length >= steps.length) return s;
+  const entry: StepEntry = {
+    step: ledger.length + 1,
+    text: steps[ledger.length] ?? '',
+    summary: s.step_note ?? '',
+    files: (s.changes?.files ?? []).map((file) => file.path),
+    check: s.check?.ran === true ? (s.check.ok ? 'green' : 'red') : 'not_run',
+    round: s.iteration,
+  };
+  return { ...s, step_ledger: [...ledger, entry], step_note: null };
+}
+
 export async function build_phase(
   deps: PhaseDeps,
   builders: BuilderLadder,
@@ -2002,7 +2030,13 @@ export async function check_phase(
       // Under --seed-gate red-ok, whether this round is one more from the
       // half's first that failed exactly as the seed did (D68
       // (red-seed-unchanged-stops)); the guard stops at two.
-      seed_unchanged: seed_unchanged_after(s.seed_red, s.seed_unchanged, s.iteration - half_start(s), result),
+      // A stepped build's round did one step of the work, so a check still
+      // red the seed's way after it says nothing about the workspace yet. The
+      // ledger takes the step after this check, so the step is still left.
+      seed_unchanged:
+        steps_left(s) > 0
+          ? s.seed_unchanged
+          : seed_unchanged_after(s.seed_red, s.seed_unchanged, s.iteration - half_start(s), result),
     };
   } catch (err) {
     close_check_card(ctx, { error: err });

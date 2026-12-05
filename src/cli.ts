@@ -122,6 +122,8 @@ export type CliFlags = {
   probe?: boolean;
   lean?: boolean;
   pin?: boolean;
+  spec?: boolean;
+  steps?: boolean;
   holdout?: string;
   builderPermissionMode?: string;
   critic?: string;
@@ -531,6 +533,8 @@ export function merge_flags(base: VolleyConfig, flags: CliFlags): VolleyConfig {
     ...(flags.probe === true ? { probe: true } : {}),
     ...(flags.lean === true ? { lean: true } : {}),
     ...(flags.pin === true ? { pin: true } : {}),
+    ...(flags.spec === true ? { spec: true } : {}),
+    ...(flags.steps === true ? { steps: true } : {}),
     ...(flags.holdout !== undefined ? { holdout: String(flags.holdout) } : {}),
     ...(flags.builderPermissionMode !== undefined
       ? { builder_permission_mode: flags.builderPermissionMode as BuilderPermissionMode }
@@ -783,6 +787,8 @@ async function main(argv: string[]): Promise<number> {
     .option('--probe', 'With --verify always, a prober beside the verifier: a second fresh session with a shell in a copy of the build, told to break it against the goal\'s own words and never shown the contract; each finding it shows by a command is re-run by the harness and, confirmed, sends the build back without that command; it probes once and later rounds re-run its findings (default: off)')
     .option('--lean', 'With --verify always, the lean run: no contract, tester, review or verifier pass; a round is the builder, the gate and, once, the prober, whose confirmed findings are the bar every later round re-runs until they pass (default: off)')
     .option('--pin', 'With --lean, a pinner before the first build: one session writes checks of how the code beside the change behaves today, the harness keeps those that pass on the untouched code and re-runs them on every build, and one that stops passing sends the build back (default: off; a caller\'s --items constraints are pinned either way)')
+    .option('--steps', 'With --spec, the spec seat also writes the build as steps, and the builder gets one fresh session a step, each shown the brief, its step and a ledger of the steps before it; the rounds that follow are the lean run\'s own (default: off)')
+    .option('--spec', 'With --lean, a spec seat before the first build: the seats\' larger model turns the goal into items and a brief for the builder, and a tester writes a failing test for each item; the builder gets the goal whole and then the brief (default: off)')
     .option('--max-iterations <n>', 'Iteration cap (default: 10). With --verify always, the rounds from the seed (default: 3); under --worktree a run that uses them all, or sees the same failure twice running, restarts once from the seed with a fresh builder for as many again')
     .option('--max-cost-usd <usd>', 'Hard USD ceiling, enforced in the loop guard')
     .option('--git', 'Auto-commit after each phase (workspace must be a git repo)')

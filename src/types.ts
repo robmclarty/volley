@@ -74,6 +74,29 @@ export type ContractAmendment = {
 export type Contract = {
   items: ContractItem[];
   amendments: ContractAmendment[];
+  /** Under `--spec`, the contract seat's brief for the builder: where the
+   * work goes, in what steps, and the rules that are easy to miss. Shown
+   * below the caller's own goal, never in place of it. */
+  brief?: string;
+  /** Under `--steps`, the build as the spec seat laid it out: each step one
+   * builder session's work, in order. */
+  steps?: string[];
+};
+
+/** One step of a stepped build as the harness recorded it (`--steps`): what
+ * the step asked, what the session said it did, the files the build had
+ * changed by its end, and how the check stood. The next session reads these
+ * in place of the sessions themselves. */
+export type StepEntry = {
+  /** The step's place in the contract's steps, from 1. */
+  step: number;
+  text: string;
+  /** The session's own closing words, cut short, or '' when it gave none. */
+  summary: string;
+  /** Every file the build had changed when the step ended. */
+  files: string[];
+  check: 'green' | 'red' | 'not_run';
+  round: number;
 };
 
 /** What the harness's tally makes of a round (`src/verdict.ts`), with no
@@ -341,6 +364,10 @@ export type VolleyConfig = {
   lean?: boolean;
   /** `--pin`: with `--lean`, a pinner before the first build. */
   pin?: boolean;
+  /** `--spec`: with `--lean`, a spec seat before the first build. */
+  spec?: boolean;
+  /** `--steps`: with `--spec`, the build as steps, a fresh builder session each. */
+  steps?: boolean;
   /** `--holdout`: a command no seat ever sees. */
   holdout?: string;
   builder_permission_mode?: BuilderPermissionMode;
@@ -497,6 +524,20 @@ export type ResolvedConfig = {
    * stops passing sends the build back in words. A caller's constraints
    * (`--items`) are pinned in a lean run with or without it. Off by default. */
   pin: boolean;
+  /** `--spec`: before a lean run's first build, the contract seat (the
+   * seats' larger model) turns the caller's goal into items and a brief for
+   * the builder, and the tester writes a failing test for each item, as in
+   * the full run. The builder gets the goal whole, then the brief; the gate
+   * and the hidden tests judge the items; the prober still attacks the build
+   * against the goal's own words. Off by default. */
+  spec: boolean;
+  /** `--steps`: the spec seat also writes the build as steps, and the
+   * builder gets one fresh session a step: the goal, the brief, its step and
+   * a ledger of the steps before it, which the harness keeps. A session is
+   * then as short as its step, so a small model on a server that can resume
+   * only so much of a session never has to hold the whole build in one. The
+   * rounds after the last step are the lean run's own. Off by default. */
+  steps: boolean;
   /** The hidden holdout check (`--holdout`), or null: a command the harness
    * runs in the build root after every iteration that built, whose command,
    * files, output and result reach no seat and never change the run's status
@@ -873,6 +914,12 @@ export type LoopState = {
    * (D68 (red-seed-unchanged-stops)). Two stops the run for a person. Back
    * to 0 at the restart; 0 on every run with no red seed. */
   seed_unchanged: number;
+  /** A stepped build's ledger (`--steps`): one entry a step done, in order.
+   * Empty on every other run. */
+  step_ledger: StepEntry[];
+  /** What this round's builder session said as it finished, held until the
+   * ledger takes it. Null outside a stepped round. */
+  step_note: string | null;
 };
 
 /** Why a full run's first rounds ended with a restart: the round cap came

@@ -81,6 +81,7 @@
  *      │     │  ├─ gate_check             branch: did the build alone cross the cost cap, or flag a test conflict?
  *      │     │  │  ├─ then  skip_check    record the check as skipped: no check, hidden test or verifier this iteration
  *      │     │  │  └─ else  check         the deterministic gate: checkride, a command, or none
+ *      │     │  ├─ ledger                 under --steps, record the step this round's session did, the files changed and how the check stood (no model call); every other round passes through
  *      │     │  ├─ hide                   branch: did this iteration build to a green gate, with hidden tests kept?
  *      │     │  │  ├─ then  hidden        run the hidden tests in copies of the build root; a seat hears only a failed item
  *      │     │  │  └─ else  no_hidden     no hidden test due this iteration
@@ -177,7 +178,9 @@ import {
   pin_phase,
   review_round_phase,
   verifier_round_phase,
+  ledger_phase,
 } from './phases.js';
+import { STEPS_MAX } from './contract/run.js';
 import type { PhaseDeps, ReviewRoundSeat, SeatEngineFor, VerifierRoundSeat } from './phases.js';
 import { phase_error } from './types.js';
 import type {
@@ -420,6 +423,10 @@ export function build_flow(
               }),
               otherwise: check,
             }),
+            step('ledger', (s: LoopState) => ledger_phase(s), {
+              description:
+                "under --steps, record the step this round's session did, the files changed and how the check stood (no model call); every other round passes through",
+            }),
             hidden_step(deps),
             prove_step(deps, verifier, deps.seats.review),
             score_step(deps),
@@ -447,8 +454,11 @@ export function build_flow(
     // from, a resumed run's included, so the loop's own bound is the cap.
     // A lean run's cap is counted from its probed round (`half_spent`), so
     // its loop may run the rounds before the probe and as many after it.
+    // A stepped build's steps are rounds before any of those.
     max_rounds:
-      verifier !== undefined ? config.max_iterations * (config.lean ? 2 : 1) : remaining_iterations(config, resume_from),
+      verifier !== undefined
+        ? config.max_iterations * (config.lean ? 2 : 1) + (config.steps ? STEPS_MAX : 0)
+        : remaining_iterations(config, resume_from),
   });
 }
 
@@ -509,9 +519,16 @@ const MAX_HALVES = 2;
  */
 export function build_full_flow(deps: FullFlowDeps, resume_from: LoopState | null): Step<RunInput, LoopOutcome> {
   const lean = deps.config.lean;
+  // Under `--spec` a lean run keeps the contract seat, which then writes the
+  // builder's brief too, and the tester.
+  const spec_contract: Step<LoopState, LoopState> = step('spec', (s: LoopState, ctx) => contract_run_phase(deps, deps.seed_engine, s, ctx), {
+    description: "model call drafting the contract and the builder's brief over a throwaway copy of the seed",
+  });
   const contract: Step<LoopState, LoopState> =
     (resume_from?.contract ?? null) !== null
       ? step('kept_contract', (s: LoopState) => s, { description: 'the resumed run kept its contract: no contract seat' })
+      : lean && deps.config.spec
+        ? spec_contract
       : pin_due(deps.config)
         ? step('pin', (s: LoopState, ctx) => pin_phase(deps, deps.seats.verifier, s, ctx), {
             description:
@@ -535,7 +552,7 @@ export function build_full_flow(deps: FullFlowDeps, resume_from: LoopState | nul
   const tests: Step<LoopState, LoopState> =
     (resume_from?.red_first ?? null) !== null
       ? step('kept_tests', (s: LoopState) => s, { description: 'the resumed run kept its tests: no tester' })
-      : lean
+      : lean && !deps.config.spec
         ? step('no_tests', (s: LoopState) => s, { description: 'the lean run seats no tester (no model call)' })
       : step(
           'tests',

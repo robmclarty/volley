@@ -1007,6 +1007,183 @@ describe('the lean run (--lean)', () => {
   });
 });
 
+describe('the lean run with a spec (--spec)', () => {
+  const BRIEF = '## What to build\nThree files.\n\n## Steps\n1. Write src/alpha.txt.';
+
+  function spec_engine(f: Fixture) {
+    return mock_engine((call) => {
+      const seat = seat_of(call);
+      if (seat === 'contract') {
+        const reply = contract_reply(f);
+        return { ...reply, content: { ...(reply.content as object), brief: BRIEF } };
+      }
+      if (seat === 'tester') return tester_reply(f);
+      if (seat === 'prober') return { content: { results: [], findings: [] }, cost_usd: 0.04 };
+      if (seat !== 'builder') throw new Error(`the lean run with a spec called the ${seat} seat`);
+      return builder_reply(f, () => write_features(f));
+    });
+  }
+
+  it('seats the spec and the tester before the build, and no review or verifier after it', async () => {
+    const f = fixture({ lean: true, probe: true, spec: true });
+    try {
+      const engine = spec_engine(f);
+      const result = await run(f, engine);
+
+      expect(result.status).toBe('satisfied');
+      expect(result.iterations_completed).toBe(1);
+      expect(engine.calls.map(seat_of)).toEqual(['contract', 'tester', 'builder', 'prober']);
+      // The spec seat is asked for a brief, on top of its items.
+      expect(String(engine.calls[0]?.opts.system)).toContain("THIS RUN: A SPEC AND A BUILDER'S BRIEF");
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it("gives the builder the caller's goal whole, then the brief, then the items its tests were written from", async () => {
+    const f = fixture({ lean: true, probe: true, spec: true });
+    try {
+      const engine = spec_engine(f);
+      await run(f, engine);
+      const builder = engine.calls.find((call) => seat_of(call) === 'builder');
+      const prompt = prompt_text(builder);
+      const task = prompt.indexOf('TASK\n----\nwrite the three files');
+      const brief = prompt.indexOf("THE SPEC SEAT'S BRIEF");
+      const contract = prompt.indexOf('CONTRACT');
+      expect(task).toBeGreaterThanOrEqual(0);
+      expect(brief).toBeGreaterThan(task);
+      expect(contract).toBeGreaterThan(brief);
+      expect(prompt).toContain('## Steps\n1. Write src/alpha.txt.');
+      expect(prompt).toContain('where the\nbrief and the task differ, the task wins');
+      expect(prompt).toContain('A test was written from');
+      // Its tests can conflict with the task, so it is told how to say so.
+      expect(String(builder?.opts.system)).toContain('VOLLEY_TEST_CONFLICT.md');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it("hands the prober the caller's goal and never the brief or the items", async () => {
+    const f = fixture({ lean: true, probe: true, spec: true });
+    try {
+      const engine = spec_engine(f);
+      await run(f, engine);
+      const prompt = prompt_text(engine.calls.find((call) => seat_of(call) === 'prober'));
+      expect(prompt).toContain('GOAL\n----\nwrite the three files');
+      expect(prompt).not.toContain('## What to build');
+      expect(prompt).not.toContain('CONTRACT');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('asks for no brief outside --spec, and is refused without --lean or beside --pin', () => {
+    const f = fixture();
+    try {
+      const full: VolleyConfig = { prompt: 'p', criteria: 'c', workspace: f.workspace, check: 'true', verify: 'always', critic: 'none' };
+      expect(() => resolve_config({ ...full, spec: true }, { env: {} })).toThrow(/--spec \(spec\) adds a spec seat to a lean run/);
+      expect(() => resolve_config({ ...full, lean: true, pin: true, spec: true }, { env: {} })).toThrow(/each write the run's contract/);
+      expect(resolve_config({ ...full, lean: true, spec: true }, { env: {} }).spec).toBe(true);
+      expect(resolve_config({ ...full, lean: true }, { env: {} }).spec).toBe(false);
+    } finally {
+      f.cleanup();
+    }
+  });
+});
+
+describe('the stepped build (--steps)', () => {
+  const STEPS = ['Write src/alpha.txt.', 'Write src/beta.txt.', 'Write the last file, then run the whole check.'];
+
+  /** A spec seat that returns three steps, and a builder that writes one
+   * feature file a session. */
+  function stepped_engine(f: Fixture, steps: unknown = STEPS) {
+    let sessions = 0;
+    return mock_engine((call) => {
+      const seat = seat_of(call);
+      if (seat === 'contract') {
+        const reply = contract_reply(f);
+        return { ...reply, content: { ...(reply.content as object), brief: '## Steps\n1. alpha 2. beta 3. the rest', steps } };
+      }
+      if (seat === 'tester') return tester_reply(f);
+      if (seat === 'prober') return { content: { results: [], findings: [] }, cost_usd: 0.04 };
+      if (seat !== 'builder') throw new Error(`the stepped build called the ${seat} seat`);
+      const id = IDS[sessions];
+      sessions += 1;
+      return builder_reply(f, () => {
+        if (id !== undefined) write(f.workspace, feature(id), `${NAMES[id]}\n`);
+      });
+    });
+  }
+
+  it('gives the builder a fresh session a step, each with the ledger of the steps before, and probes only after the last', async () => {
+    const f = fixture({ lean: true, probe: true, spec: true, steps: true, max_iterations: 2 });
+    try {
+      const engine = stepped_engine(f);
+      const result = await run(f, engine);
+
+      // Three steps are three rounds, and the round budget of two is for the
+      // rounds after them: none was needed.
+      expect(result.status).toBe('satisfied');
+      expect(result.iterations_completed).toBe(3);
+      expect(engine.calls.map(seat_of)).toEqual(['contract', 'tester', 'builder', 'builder', 'builder', 'prober']);
+      expect(String(engine.calls[0]?.opts.system)).toContain('THIS RUN: THE BUILD AS STEPS');
+
+      const prompts = engine.calls.filter((call) => seat_of(call) === 'builder').map((call) => prompt_text(call));
+      expect(prompts[0]).toContain("THIS SESSION'S STEP (1 of 3)");
+      expect(prompts[0]).toContain('Write src/alpha.txt.');
+      expect(prompts[0]).not.toContain('THE STEPS DONE SO FAR');
+      expect(prompts[0]).toContain('tests of the finished work may still fail');
+
+      expect(prompts[1]).toContain("THIS SESSION'S STEP (2 of 3)");
+      expect(prompts[1]).toContain('THE STEPS DONE SO FAR');
+      expect(prompts[1]).toContain('Step 1: Write src/alpha.txt.');
+      expect(prompts[1]).toContain('the session said: built it');
+      expect(prompts[1]).toContain(`files changed in the build by then: ${feature('S1')}`);
+      // The check after step one was red, with two files to go: the ledger
+      // says so in a word, and the failed check's output is not handed on.
+      expect(prompts[1]).toContain('the check after it: red');
+      expect(prompts[1]).not.toContain('PREVIOUS CHECK');
+
+      expect(prompts[2]).toContain("THIS SESSION'S STEP (3 of 3)");
+      expect(prompts[2]).toContain('Step 2: Write src/beta.txt.');
+      expect(prompts[2]).toContain('This is the last step');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('runs as the spec run does when the seat returns no steps', async () => {
+    const f = fixture({ lean: true, probe: true, spec: true, steps: true });
+    try {
+      const engine = mock_engine((call) => {
+        const seat = seat_of(call);
+        if (seat === 'contract') return contract_reply(f);
+        if (seat === 'tester') return tester_reply(f);
+        if (seat === 'prober') return { content: { results: [], findings: [] }, cost_usd: 0.04 };
+        return builder_reply(f, () => write_features(f));
+      });
+      const result = await run(f, engine);
+      expect(result.status).toBe('satisfied');
+      expect(engine.calls.map(seat_of)).toEqual(['contract', 'tester', 'builder', 'prober']);
+      expect(prompt_text(engine.calls[2])).not.toContain("THIS SESSION'S STEP");
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('is refused without the spec seat that writes the steps', () => {
+    const f = fixture();
+    try {
+      const lean: VolleyConfig = { prompt: 'p', criteria: 'c', workspace: f.workspace, check: 'true', verify: 'always', critic: 'none', lean: true };
+      expect(() => resolve_config({ ...lean, steps: true }, { env: {} })).toThrow(/this run has no spec seat/);
+      expect(resolve_config({ ...lean, spec: true, steps: true }, { env: {} }).steps).toBe(true);
+      expect(resolve_config({ ...lean, spec: true }, { env: {} }).steps).toBe(false);
+    } finally {
+      f.cleanup();
+    }
+  });
+});
+
 describe('joining a prober\'s findings to the verifier\'s', () => {
   const finding = (slug: string, command: string) => ({ slug, command });
 

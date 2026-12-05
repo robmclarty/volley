@@ -311,6 +311,7 @@ function archived_full_run(
   | 'restart'
   | 'seed_red'
   | 'seed_unchanged'
+  | 'step_ledger'
 > {
   const contract = read_json(state_path(run, CONTRACT_FILE)) as Contract | null;
   const red_first = read_json(state_path(run, RED_FIRST_FILE)) as RedFirstRecord | null;
@@ -337,6 +338,7 @@ function archived_full_run(
       typeof recorded?.['seed_unchanged'] === 'number' && Number.isInteger(recorded['seed_unchanged'])
         ? recorded['seed_unchanged']
         : 0,
+    step_ledger: Array.isArray(recorded?.['step_ledger']) ? (recorded['step_ledger'] as LoopState['step_ledger']) : [],
   };
 }
 
@@ -507,6 +509,7 @@ export function archive_iteration(
           // (red-seed-unchanged-stops)), which a resumed run reads back.
           seed_red: state.seed_red,
           seed_unchanged: state.seed_unchanged,
+          ...(state.step_ledger.length > 0 ? { step_ledger: state.step_ledger } : {}),
         }
       : {}),
     iteration_cost_usd: state.iteration_cost_usd,
@@ -990,6 +993,8 @@ export function load_resume_state(
     ...(recorded['probe'] === true ? { probe: true } : {}),
     ...(recorded['lean'] === true ? { lean: true } : {}),
     ...(recorded['pin'] === true ? { pin: true } : {}),
+    ...(recorded['spec'] === true ? { spec: true } : {}),
+    ...(recorded['steps'] === true ? { steps: true } : {}),
     // A resumed run keeps scoring with the holdout it recorded, and resolving
     // it checks the command and the state directory again.
     ...(typeof recorded['holdout'] === 'string' ? { holdout: recorded['holdout'] } : {}),
@@ -1066,8 +1071,10 @@ export function load_resume_state(
           restart: null,
           seed_red: null,
           seed_unchanged: 0,
+          step_ledger: [],
         }),
     regression: null,
+    step_note: null,
   };
 
   return {

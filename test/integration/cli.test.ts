@@ -300,6 +300,8 @@ describe('volley --help', () => {
       '--probe',
       '--lean',
       '--pin',
+      '--steps',
+      '--spec',
       '--max-iterations',
       '--max-cost-usd',
       '--git',

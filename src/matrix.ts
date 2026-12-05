@@ -301,6 +301,8 @@ const VOLLEY_CONFIG_KEYS: Readonly<Record<Exclude<keyof VolleyConfig, ArmlessKey
   probe: 'boolean',
   lean: 'boolean',
   pin: 'boolean',
+  spec: 'boolean',
+  steps: 'boolean',
   holdout: 'string',
   builder_permission_mode: 'string',
   critic: 'string',

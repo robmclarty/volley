@@ -568,6 +568,35 @@ opt-in: `--verify never`, the default, is the run described above, and
   and of a hand-run build, probe and fix that scored higher than any of them
   on the hidden suite at under half the cost. What the lean run itself
   scores is not measured yet.
+- **A lean run with a spec (`--spec`, off by default).** `--lean --spec`
+  (config `spec`) puts a larger model in front of the builder. Before the
+  first build the contract seat, on the seats' model, turns the caller's
+  goal into items and writes a brief for the builder: what to build, where
+  it goes, the steps, the rules that are easy to miss and how to check the
+  work. The tester then writes a failing test for each item, as in the full
+  run. The builder gets the caller's goal whole, then the brief, then the
+  items, and is told that where the brief and the goal differ, the goal
+  wins. The gate and the hidden tests judge the items, the prober still
+  attacks the build against the goal's own words and is never shown the
+  brief, and no review or verifier pass runs. The intent is a small or local
+  builder following a large model's instructions; whether that beats the
+  lean run alone is not measured yet. Refused without `--lean` and beside
+  `--pin` (exit 5). A test the tester wrote that the goal contradicts still
+  stops the run for a person: nothing amends a test yet.
+- **A stepped build (`--steps`, off by default).** `--lean --spec --steps`
+  (config `steps`) is for a small builder that does badly in one long
+  session. The spec seat also returns the build as two to eight steps, each
+  written to stand alone. Each round until they are done is one step in a
+  fresh session: the builder is shown the goal, the brief, its one step,
+  and a ledger the harness keeps of the steps before it (what each asked,
+  what its session said as it finished, the files the build had changed,
+  and how the check stood). A step need not leave the check green, so a
+  stepped round's failed check goes in the ledger in a word and its output
+  is not handed on. The hidden tests and the prober wait for the last step,
+  and `--max-iterations` counts from the round after it. This puts part of
+  the planning in the harness, where volley otherwise leaves it to the
+  builder; whether it helps a small builder is not measured yet. Refused
+  without `--spec` (exit 5).
 - **Resume.** A resumed full run keeps its contract, its tests and its
   refuted commands, so neither the contract seat nor the tester runs again.
 - **Where it runs.** On the host with a `claude_cli` builder; in volley's
@@ -895,6 +924,8 @@ volley run --protocol runciter.run/1 [options] < run-input.json
 | `--probe` | off | With `--verify always`: a prober beside the verifier on the wide round, told to break the build against the goal's own words and never shown the contract; each finding it shows by a command is re-run by the harness and, confirmed, sends the build back without that command, and later rounds re-run those findings and add none (see [The full run](#the-full-run---verify-always)). Refused without a verifier (exit 5). |
 | `--lean` | off | With `--verify always`: the lean run. No contract, tester, review or verifier pass; a round is the builder, the gate and, once, the prober, whose confirmed findings are the bar every later round re-runs until they pass (see [The full run](#the-full-run---verify-always)). Turns `--probe` on. Refused without `--verify always` (exit 5). |
 | `--pin` | off | With `--lean`: a pinner before the first build writes checks of how the code beside the change behaves today; the harness keeps those that pass on the untouched code, re-runs them on every verified build, and sends back a build that breaks one. A caller's `--items` constraints are pinned in a lean run either way. Refused without `--lean` (exit 5). |
+| `--spec` | off | With `--lean`: a spec seat before the first build. The seats' larger model turns the goal into items and a brief for the builder, and the tester writes a failing test for each item; the builder gets the goal whole, then the brief (see [The full run](#the-full-run---verify-always)). Refused without `--lean` or beside `--pin` (exit 5). |
+| `--steps` | off | With `--spec`: the spec seat also writes the build as two to eight steps, and the builder gets one fresh session a step, shown the goal, the brief, its step and a ledger the harness keeps of the steps before it. The hidden tests, the prober and the round budget start after the last step. Or `steps` in a config file. |
 | `--max-iterations` | `10` | Hard iteration cap. |
 | `--max-cost-usd` | none | Hard USD ceiling. Set it. |
 | `--git` | off | Commit after each phase (workspace must be a git repo). |

@@ -34,7 +34,7 @@ import { run_mark_env } from './strays.js';
 import { builder_confinement } from './landlock.js';
 import { prewarm_ollama_model } from './prewarm.js';
 import { config_error, phase_error } from './types.js';
-import type { CheckResult, ContractItem, LadderRung, LoopState, ResolvedConfig } from './types.js';
+import type { CheckResult, ContractItem, LadderRung, LoopState, StepEntry, ResolvedConfig } from './types.js';
 import type { ToolSet } from './workspace_tools.js';
 import { build_root, linked_modules, linked_modules_env } from './worktree.js';
 
@@ -159,7 +159,7 @@ function resolve_builder_system(config: ResolvedConfig, tool_set?: ToolSet): str
   // is nothing for a builder to flag: told of the file anyway, three lean and
   // full-run builders flagged one of the seed's own tests, which the goal has
   // to change, and each run stopped for a person after one round.
-  const conflict = config.verify === 'always' && !config.lean;
+  const conflict = config.verify === 'always' && (!config.lean || config.spec);
   return config.builder_provider === 'claude_cli'
     ? compose_builder_system(conflict, builder_sandboxed(config))
     : compose_builder_system_local(tool_set, config.builder_max_tool_calls, conflict);
@@ -373,8 +373,73 @@ export type BuilderPromptInput = {
   contract?: readonly ContractItem[];
   /** Set on a lean run (`--lean`), whose items are guards: behaviour the
    * harness saw hold before the build, which must hold after it. */
-  guards?: true;
+  guards?: true | 'tests';
+  /** Under `--spec`, the contract seat's brief for the builder. */
+  brief?: string;
+  /** Under `--steps`, the one step this session does, and how many there are. */
+  step?: { index: number; total: number; text: string };
+  /** Under `--steps`, the steps done before this session, as the harness
+   * recorded them. */
+  ledger?: readonly StepEntry[];
 };
+
+/** How much of a session's closing words the ledger keeps. */
+const LEDGER_SUMMARY_MAX_CHARS = 600;
+
+/** How many changed paths a ledger entry lists before it counts the rest. */
+const LEDGER_FILES_SHOWN = 12;
+
+function ledger_lines(ledger: readonly StepEntry[]): string[] {
+  return ledger.flatMap((entry) => {
+    const files = entry.files.slice(0, LEDGER_FILES_SHOWN).join(', ');
+    const more = entry.files.length > LEDGER_FILES_SHOWN ? `, and ${String(entry.files.length - LEDGER_FILES_SHOWN)} more` : '';
+    return [
+      `Step ${String(entry.step)}: ${entry.text}`,
+      `  the session said: ${entry.summary === '' ? '(nothing)' : entry.summary}`,
+      `  files changed in the build by then: ${entry.files.length === 0 ? '(none)' : `${files}${more}`}`,
+      `  the check after it: ${entry.check === 'not_run' ? 'not run' : entry.check}`,
+    ];
+  });
+}
+
+/** What a stepped build's session reads about its place in the build: the
+ * steps before it as the harness recorded them, then its own. A session
+ * after the last step reads the record alone. */
+function step_section(step: BuilderPromptInput['step'], ledger: readonly StepEntry[]): string[] {
+  const record =
+    ledger.length === 0
+      ? []
+      : [
+          '',
+          'THE STEPS DONE SO FAR',
+          '---------------------',
+          'Earlier sessions did these steps, and you have no memory of them. This is the',
+          "harness's record: what each step asked, what its session said it did, the files",
+          'the build had changed by then, and how the check stood. Their work is in the',
+          'workspace. Read the files a step names before you build on it.',
+          '',
+          ...ledger_lines(ledger),
+        ];
+  if (step === undefined) return record;
+  return [
+    ...record,
+    '',
+    `THIS SESSION'S STEP (${String(step.index)} of ${String(step.total)})`,
+    '----------------------------',
+    'This build is done one step a session. Do this step, and only this step:',
+    '',
+    step.text,
+    '',
+    ...(step.index < step.total
+      ? [
+          'Later steps are not done yet, so tests of the finished work may still fail when',
+          'you are done: that is expected. Do not write a later step\'s code to make them',
+          'pass. Check what this step names, then call finish and say what you did and',
+          'anything the next session needs to know.',
+        ]
+      : ['This is the last step: when you are done the whole check should pass.']),
+  ];
+}
 
 /** How much of the last check's output the builder's prompt carries: a few KB,
  * whatever the runner. checkride's digest already fits in 8 kB, and the builder
@@ -549,9 +614,20 @@ function confirmed_section(confirmed: ReadonlyArray<ConfirmedFailure> | undefine
 
 /** The contract's section of a full run's prompt: the items the work is
  * judged against, each by its id, as the tests and the verifier name them. */
-function contract_section(items: readonly ContractItem[] | undefined, guards = false): string[] {
+function contract_section(items: readonly ContractItem[] | undefined, guards: boolean | 'tests' = false): string[] {
   if (items === undefined || items.length === 0) return [];
-  if (guards) {
+  if (guards === 'tests') {
+    return [
+      '',
+      'CONTRACT',
+      '--------',
+      'The finished work is judged against these items. A test was written from',
+      'each one before you started; some are in the workspace and some are kept',
+      'where you cannot see them, and all of them are run on your work.',
+      ...items.map((item) => `  ${item.id} (${item.slug}): ${item.text}`),
+    ];
+  }
+  if (guards === true) {
     return [
       '',
       'WHAT MUST STILL HOLD',
@@ -595,7 +671,20 @@ export function compose_builder_prompt(input: BuilderPromptInput): string {
     '----',
     input.task,
     ...criteria,
-    ...contract_section(input.contract, input.guards === true),
+    ...(input.brief === undefined
+      ? []
+      : [
+          '',
+          "THE SPEC SEAT'S BRIEF",
+          '---------------------',
+          'A larger model read the task and the code before you and wrote this brief',
+          'for you. Follow it. The task above is the caller\'s own words: where the',
+          'brief and the task differ, the task wins.',
+          '',
+          input.brief.trimEnd(),
+        ]),
+    ...contract_section(input.contract, input.guards ?? false),
+    ...step_section(input.step, input.ledger ?? []),
     '',
     `ITERATION: ${input.iteration}`,
   ];
@@ -755,6 +844,10 @@ export async function run_builder(
     // blocks the build. Both go to the builder seat's own server, for the
     // model this build's rung put it on, or the builder's own.
     const model = state.rung_model ?? config.builder_model;
+    // A stepped build's next step, when it has one left (`--steps`).
+    const steps = state.contract?.steps ?? [];
+    const done = (state.step_ledger ?? []).length;
+    const step = done < steps.length ? { index: done + 1, total: steps.length, text: steps[done] ?? '' } : null;
     if (config.builder_provider === 'ollama') {
       const base_url = seat_base_url('ollama', config.builder_url, process.env);
       await warn_small_local_context(config.builder_provider, model, base_url, deps.warn, ctx.abort);
@@ -772,13 +865,24 @@ export async function run_builder(
         tester: tester_test(state),
         ...(state.contract !== null ? { contract: state.contract.items } : {}),
         // A lean run's items are its guards: what held before the build.
-        ...(config.lean ? { guards: true as const } : {}),
+        ...(config.lean ? { guards: config.spec ? ('tests' as const) : (true as const) } : {}),
+        ...(state.contract?.brief !== undefined ? { brief: state.contract.brief } : {}),
+        ...(step !== null ? { step } : {}),
+        ...((state.step_ledger ?? []).length > 0 ? { ledger: state.step_ledger } : {}),
       }),
     );
-    const built = with_effort_ignored(
+    const accumulated = with_effort_ignored(
       accumulate(state, 'builder', result, model),
       state.rung !== null && ignores_effort(config.builder_provider),
     );
+    // The session's closing words, for the ledger entry its step gets.
+    const built: LoopState =
+      step === null
+        ? accumulated
+        : {
+            ...accumulated,
+            step_note: (typeof result.content === 'string' ? result.content : '').trim().slice(0, LEDGER_SUMMARY_MAX_CHARS),
+          };
     // `max_steps` is a backstop, not a failure — surface it, count it, and
     // carry on.
     if (result.finish_reason !== 'max_steps') return built;

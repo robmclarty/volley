@@ -66,7 +66,16 @@ export function initial_state(): LoopState {
     restart: null,
     seed_red: null,
     seed_unchanged: 0,
+    step_ledger: [],
+    step_note: null,
   };
+}
+
+/** How many of a stepped build's steps (`--steps`) are not yet in the ledger.
+ * Nothing on a run with no steps, and tolerant of a state kept before the
+ * ledger existed. */
+export function steps_left(s: LoopState): number {
+  return Math.max(0, (s.contract?.steps?.length ?? 0) - (s.step_ledger?.length ?? 0));
 }
 
 /** The rung build `build` (counted from 1) runs at: one rung further up the
@@ -134,6 +143,7 @@ function accepted(config: ResolvedConfig, state: LoopState, options: GateOptions
  * and every hidden test it had passed. A red gate or a failed hidden test
  * already sends the work back, so nothing is spent verifying it. */
 export function verify_due(s: LoopState): boolean {
+  if (steps_left(s) > 0) return false;
   return s.builder !== null && s.check?.ran === true && s.check.ok && hidden_held(s) && s.test_conflict === null;
 }
 
@@ -141,6 +151,7 @@ export function verify_due(s: LoopState): boolean {
  * gate ran green, and the iteration built. A gate that wasn't green has
  * nothing for them to judge, and the builder hears its check first. */
 export function hidden_due(s: LoopState): boolean {
+  if (steps_left(s) > 0) return false;
   return (s.red_first?.hidden.tests.length ?? 0) > 0 && s.builder !== null && s.check?.ran === true && s.check.ok;
 }
 
@@ -218,7 +229,10 @@ export function half_spent(config: ResolvedConfig, s: LoopState): RestartReason 
  * first round of the budget. Every other
  * run, and a lean one not yet probed, counts from the half's start. */
 function rounds_from(config: ResolvedConfig, s: LoopState): number {
-  const start = half_start(s);
+  // A stepped build's rounds each did one step of the work: the budget is
+  // for the rounds after the last of them.
+  const stepped = Math.max(0, ...(s.step_ledger ?? []).map((entry) => entry.round));
+  const start = Math.max(half_start(s), stepped);
   if (!config.lean) return start;
   const probed = s.recorded.filter((entry) => entry.probe === true).map((entry) => entry.round);
   // The probed round is the first of the budget, so a lean run whose first
@@ -307,6 +321,9 @@ export function gate(
   options: GateOptions = {},
 ): { stop: boolean; state: LoopState } {
   const { success, halt } = ruling(config, state, options);
+  // A stepped build with steps left is not yet a build to judge: only a
+  // halt stops it, and the next round does the next step.
+  if (halt === null && steps_left(state) > 0) return { stop: false, state: { ...state, halt } };
   return {
     stop: success || halt !== null || ran_out(config, state, options),
     state: { ...state, halt },

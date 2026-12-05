@@ -924,6 +924,38 @@ function resolve_pin(value: unknown, lean: boolean): boolean {
   return true;
 }
 
+/** `--steps`: the build as steps the spec seat writes, a fresh builder
+ * session each. There are no steps without the seat that writes them:
+ * refused before any spend (P1 (fail-before-spend)). */
+function resolve_steps(value: unknown, spec: boolean): boolean {
+  if (value === undefined || value === false) return false;
+  if (value !== true) {
+    throw config_error(`--steps (steps) must be true or false; got: ${JSON.stringify(value)}`);
+  }
+  if (!spec) {
+    throw config_error('--steps (steps) has the spec seat write the build as steps, and this run has no spec seat: add --lean --spec, or drop --steps');
+  }
+  return true;
+}
+
+/** `--spec`: a lean run's spec seat and red tests, on only there: the full
+ * run seats both already. Refused beside `--pin`, whose guards would take
+ * the contract the spec's items need: refused before any spend (P1
+ * (fail-before-spend)). */
+function resolve_spec(value: unknown, lean: boolean, pin: boolean): boolean {
+  if (value === undefined || value === false) return false;
+  if (value !== true) {
+    throw config_error(`--spec (spec) must be true or false; got: ${JSON.stringify(value)}`);
+  }
+  if (!lean) {
+    throw config_error('--spec (spec) adds a spec seat to a lean run, and this is not one: add --lean, or drop --spec');
+  }
+  if (pin) {
+    throw config_error('--spec (spec) and --pin (pin) each write the run\'s contract: use one, and give constraints with --items');
+  }
+  return true;
+}
+
 /** `--probe`: on only where a verifier is seated, since the prober is the
  * verifier's seat with another job. Anywhere else the flag would change
  * nothing, and a run recorded as probed would be one that wasn't: refused
@@ -1375,6 +1407,8 @@ export function resolve_config(
   const lean_seats = resolve_lean_seats(raw.lean_seats, critic_provider);
   const lean = resolve_lean(raw.lean, full_run);
   const pin = resolve_pin(raw.pin, lean);
+  const spec = resolve_spec(raw.spec, lean, pin);
+  const steps = resolve_steps(raw.steps, spec);
   // The lean run's one judging seat is the prober, so it is always on there.
   const probe = lean || resolve_probe(raw.probe, verify || full_run);
   const critic_model = (full_run ? raw.verify_model : undefined) ?? raw.critic_model ?? DEFAULT_CRITIC_MODEL;
@@ -1467,6 +1501,8 @@ export function resolve_config(
     probe,
     lean,
     pin,
+    spec,
+    steps,
     holdout,
     builder_permission_mode,
     critic_preset,
