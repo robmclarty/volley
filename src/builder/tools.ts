@@ -43,6 +43,7 @@ import { z } from 'zod';
 import type { Tool, ToolExecContext } from 'fascicle';
 import { command_env } from '../engine.js';
 import { landlock_argv } from '../landlock.js';
+import { SANDBOX_EXEC } from '../seatbelt.js';
 import { read_only_tools, write_tools } from '../workspace_tools.js';
 
 export { WRITE_FILE_MAX_BYTES } from '../workspace_tools.js';
@@ -109,7 +110,9 @@ export type BashExecutor = (
 ) => BashOutcome;
 
 /** The Landlock launcher and the paths a confined command can't reach. */
-export type BashConfinement = { launcher: string; deny: readonly string[] };
+/** What holds the builder's shell: Landlock's launcher and the roots it
+ * denies, in the container, or a Seatbelt profile, on a macOS host. */
+export type BashConfinement = { launcher: string; deny: readonly string[] } | { seatbelt: string };
 
 export type BuilderToolOptions = {
   /** Override `BASH_TIMEOUT_MS` (ms). */
@@ -455,7 +458,11 @@ function host_bash_executor(
     // Confined, the launcher execs `/bin/sh -c <command>` once its ruleset is
     // applied, the same shell `shell: true` starts.
     const launch =
-      confine === null ? null : landlock_argv(confine.launcher, confine.deny, command);
+      confine === null
+        ? null
+        : 'seatbelt' in confine
+          ? { file: SANDBOX_EXEC, args: ['-p', confine.seatbelt, '/bin/sh', '-c', command] }
+          : landlock_argv(confine.launcher, confine.deny, command);
     const spawn_options = {
       cwd,
       encoding: 'utf8',

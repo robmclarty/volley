@@ -21,7 +21,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { command_env } from './engine.js';
-import { config_error } from './types.js';
+import { config_error, denied_roots } from './types.js';
+import type { ResolvedConfig } from './types.js';
 
 /** macOS's own Seatbelt launcher; deprecated in its man page, still shipped. */
 export const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
@@ -66,6 +67,74 @@ export function seatbelt_profile(deny: readonly string[]): string {
     `(deny file-read* file-write* process-exec* ${roots.map((root) => `(subpath ${sbpl_string(root)})`).join(' ')})`,
     `(deny file-write* ${above.map((dir) => `(literal ${sbpl_string(dir)})`).join(' ')})`,
   ].join('\n');
+}
+
+/** Where a builder's shell on the host may write beyond its build root: the
+ * system's scratch space, the devices a shell writes to, and the caches the
+ * tools a build runs keep under the home directory. */
+function builder_write_roots(home: string): string[] {
+  return [
+    '/private/tmp',
+    '/private/var/folders',
+    '/dev',
+    join(home, 'Library', 'Caches'),
+    join(home, 'Library', 'pnpm'),
+    join(home, '.cache'),
+    join(home, '.npm'),
+  ];
+}
+
+/** What under the home directory a builder's shell never reads: where
+ * credentials and other sessions' transcripts are kept. */
+function builder_secret_roots(home: string): string[] {
+  return ['.ssh', '.aws', '.gnupg', '.claude', '.config/gh', '.netrc', '.docker'].map((name) => join(home, name));
+}
+
+/**
+ * The Seatbelt profile a local builder's shell runs under on a macOS host
+ * (D17 (host-builder-held)). The gate check's profile, and tighter: nothing
+ * beneath a `deny` path is read, written or executed, as there; nothing is
+ * written outside the build roots, the system's scratch space and the tool
+ * caches; and the places credentials are kept are not read. Reads are
+ * otherwise open, since a build's tools live all over a machine: a caller
+ * that needs another checkout kept from the builder names it as a sealed
+ * root.
+ *
+ * It is what lets a run seat `claude_cli`, which runs only on the host,
+ * beside a local builder, which was held only in the container: on its
+ * first run unheld, a qwen builder ran commands 43 times in another
+ * checkout its prompt named.
+ */
+export function builder_seatbelt_profile(input: { deny: readonly string[]; write: readonly string[]; home: string }): string {
+  const both = (paths: readonly string[]): string[] => [...new Set(paths.flatMap((path) => [resolve(path), resolved_path(path)]))];
+  const subpaths = (paths: readonly string[]): string => paths.map((path) => `(subpath ${sbpl_string(path)})`).join(' ');
+  const denied = both([...input.deny, ...builder_secret_roots(input.home)]);
+  const above = [...new Set(both(input.deny).flatMap(ancestors))];
+  return [
+    '(version 1)',
+    '(allow default)',
+    // Later rules win: every write is refused, then the build's own places allowed.
+    '(deny file-write*)',
+    `(allow file-write* ${subpaths(both([...input.write, ...builder_write_roots(input.home)]))})`,
+    `(deny file-read* file-write* process-exec* ${subpaths(denied)})`,
+    `(deny file-write* ${above.map((dir) => `(literal ${sbpl_string(dir)})`).join(' ')})`,
+  ].join('\n');
+}
+
+/** The Seatbelt profile a builder's shell takes on this host, or null for
+ * the shell it has always had: a full run's builder off `claude_cli`, on
+ * macOS, outside the container. Its build root and the workspace are where
+ * it writes; the state root and each sealed root are out of reach. */
+export function host_builder_seatbelt(
+  config: Pick<ResolvedConfig, 'mode' | 'verify' | 'builder_provider' | 'state_dir' | 'sealed_roots' | 'workspace'>,
+  build_root: string,
+  host: { contained: boolean; platform: NodeJS.Platform; home: string },
+): { seatbelt: string } | null {
+  if (config.mode !== 'run' || config.verify !== 'always' || config.builder_provider === 'claude_cli') return null;
+  if (host.contained || host.platform !== 'darwin') return null;
+  const deny = denied_roots(config);
+  if (deny.length === 0) return null;
+  return { seatbelt: builder_seatbelt_profile({ deny, write: [build_root, config.workspace], home: host.home }) };
 }
 
 /** The argv that starts `file args…` under the profile denying each `deny`

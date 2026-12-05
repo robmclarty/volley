@@ -242,6 +242,13 @@ a person follows it: run on for volume, or stop where accuracy matters.
     (3 of 7 held-out tests), with a brief the right one in 117, and with steps in 13, while a
     frontier builder passed the same task bare.
 
+- **D17 (host-builder-held)**: On a macOS host a full run's builder off `claude_cli` runs its
+  shell under Seatbelt: nothing beneath the state root or a sealed root is read, and nothing
+  is written outside the build root, scratch space and the tool caches. So a local builder can
+  sit beside `claude_cli` seats, which run only on the host.
+  - because: the first such run unheld ran commands 43 times in another checkout that held a
+    finished fix.
+
 ## Taste
 
 - **T1 (snake-case)**: snake_case for values, functions and file names, PascalCase for types.

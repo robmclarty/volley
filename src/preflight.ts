@@ -591,9 +591,15 @@ export async function preflight(
     renderer.info('spec: on (before the first build the contract seat writes items and a brief for the builder, and the tester a failing test for each item)');
   }
   if (config.verify === 'always' && config.allow_unsandboxed_builder && config.builder_provider !== 'claude_cli' && !detect_containment(process.env)) {
-    renderer.warn(
-      `the hidden tests are on trust: a ${config.builder_provider} builder's shell runs on the host with nothing holding it out of the state root (--allow-unsandboxed-builder). Run in volley's container to hold it`,
-    );
+    if (process.platform === 'darwin') {
+      renderer.info(
+        `builder shell: held by Seatbelt on this host (no read of the state root, no write outside the workspace); its file tools are held to the workspace`,
+      );
+    } else {
+      renderer.warn(
+        `the hidden tests are on trust: a ${config.builder_provider} builder's shell runs on the host with nothing holding it out of the state root (--allow-unsandboxed-builder). Run in volley's container to hold it`,
+      );
+    }
   }
   if (config.steps) {
     renderer.info('steps: on (the spec seat writes the build as steps; the builder gets a fresh session a step, with a ledger of the steps before it)');

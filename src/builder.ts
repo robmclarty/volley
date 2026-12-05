@@ -33,6 +33,9 @@ import { builder_sandboxed, host_run_env, seat_base_url } from './engine.js';
 import type { BuilderSandboxOptions } from './engine.js';
 import { run_mark_env } from './strays.js';
 import { builder_confinement } from './landlock.js';
+import { host_builder_seatbelt } from './seatbelt.js';
+import { detect_containment } from './containment.js';
+import { homedir } from 'node:os';
 import { prewarm_ollama_model } from './prewarm.js';
 import { config_error, phase_error } from './types.js';
 import type { CheckResult, ContractItem, LadderRung, LoopState, StepEntry, ResolvedConfig } from './types.js';
@@ -294,7 +297,17 @@ function builder_tool_options(
   const linked = linked_modules_env(config.workspace, config.worktree);
   // Inside the container under `--verify always`, each command starts under
   // Landlock with the state root out of reach (D55 (landlock-in-container)).
-  const confine = deps.tools === undefined ? builder_confinement(config, process.env) : null;
+  // On a macOS host the same run's shell is held by Seatbelt instead (D17
+  // (host-builder-held)), which is what lets it sit beside `claude_cli` seats.
+  const confine =
+    deps.tools === undefined
+      ? (builder_confinement(config, process.env) ??
+        host_builder_seatbelt(config, build_root(config.workspace, config.worktree), {
+          contained: detect_containment(process.env),
+          platform: process.platform,
+          home: homedir(),
+        }))
+      : null;
   return {
     // Containment root re-points to the worktree under `--worktree`, so
     // the model's writes, edits, and `bash` cwd land there and leave the

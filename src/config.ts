@@ -684,17 +684,18 @@ function refuse_unheld_hidden_tests(
   // and each approved one starts confined as the gate check does, so the
   // person and the sandbox take the container's place (D59
   // (acp-full-run-held)).
-  // `--allow-unsandboxed-builder` is the operator's word that this builder's
-  // shell may run on the host unheld. On a full run that leaves the hidden
-  // tests on trust: nothing stops that shell reading the state root. It is
-  // for measuring a local builder beside `claude_cli` seats, which run only
-  // on the host, and the preflight says so on every such run.
+  // `--allow-unsandboxed-builder` is the operator's word that this builder
+  // may run on the host, outside the container. On macOS its shell is then
+  // held by Seatbelt with the state root out of reach (D17
+  // (host-builder-held)), which the probe below checks. On any other host
+  // nothing holds it and the hidden tests are on trust, which the preflight
+  // says on every such run.
   if (!contained && builder_provider !== 'claude_cli' && !asks && !on_trust) {
     throw config_error(
       `--verify always with a ${builder_provider} builder runs inside volley's container, where its shell ` +
         "is held away from the hidden tests by Landlock; on the host only a claude_cli builder's shell is " +
         "(in Claude Code's sandbox). Launch volley in its container, pass --builder-provider claude_cli, or " +
-        'pass --allow-unsandboxed-builder to run it on the host with the hidden tests on trust',
+        'pass --allow-unsandboxed-builder to run it on the host: held by Seatbelt on macOS, with the hidden tests on trust elsewhere',
     );
   }
   if (state_dir === null || path_inside(workspace, state_dir)) {
