@@ -114,6 +114,8 @@ export type BashConfinement = { launcher: string; deny: readonly string[] };
 export type BuilderToolOptions = {
   /** Override `BASH_TIMEOUT_MS` (ms). */
   bash_timeout_ms?: number;
+  /** Have `read_file` return a long file a window at a time (`ReadToolOptions`). */
+  read_window_bytes?: number;
   /** Override `BASH_MAX_OUTPUT_BYTES` (bytes, per stream). */
   bash_max_output_bytes?: number;
   /**
@@ -541,7 +543,11 @@ export function builder_tools(workspace: string, options: BuilderToolOptions = {
       }),
   };
 
-  return [...read_only_tools(workspace), ...write_tools(workspace), bash, fetch, finish_tool()];
+  const reads =
+    options.read_window_bytes === undefined
+      ? read_only_tools(workspace)
+      : read_only_tools(workspace, { read_window_bytes: options.read_window_bytes });
+  return [...reads, ...write_tools(workspace), bash, fetch, finish_tool()];
 }
 
 /** The terminal `finish` tool, on its own for a builder set that brings its

@@ -23,6 +23,7 @@ import { warn_small_local_context } from './builder/context_check.js';
 import { step_countdown } from './builder/countdown.js';
 import { compose_prepare_steps } from './builder/prepare_step.js';
 import { step_trim } from './builder/trim.js';
+import { note_tool, NOTES_SECTION, step_trim_with_notes } from './builder/notes.js';
 import { builder_tools, type BashExecutor } from './builder/tools.js';
 import { CHECK_REJECTED } from './check/command.js';
 import { BUILDER_ALLOWED_TOOLS, SANDBOX_CONFIG_ENV, settings_args } from './claude_cli_permissions.js';
@@ -135,6 +136,7 @@ export function compose_builder_system_local(
   tool_set: ToolSet = 'volley',
   max_tool_calls = 1,
   conflict = false,
+  notes = false,
 ): string {
   const identity = [
     'You are the builder inside the volley harness: an autonomous agent',
@@ -144,7 +146,15 @@ export function compose_builder_system_local(
   const append = readFileSync(join(builder_presets_dir(), HARNESS_APPENDS[tool_set]), 'utf8');
   const worded =
     max_tool_calls > 1 ? append.replace(ONE_CALL_A_TURN, BATCHED_CALLS) : append;
-  return with_conflict_section(`${identity}\n\n${worded.trimEnd()}`, conflict);
+  const body = notes ? `${worded.trimEnd()}\n\n${NOTES_SECTION}` : worded.trimEnd();
+  return with_conflict_section(`${identity}\n\n${body}`, conflict);
+}
+
+/** Whether this builder keeps notes (`./builder/notes.ts`): one on volley's
+ * own tools whose history is trimmed. An editor's tool set is the caller's,
+ * and a session sent whole has nothing to remember past. */
+function keeps_notes(config: ResolvedConfig, own_tools: boolean): boolean {
+  return own_tools && config.builder_provider !== 'claude_cli' && config.builder_trim_history !== null;
 }
 
 /** The builder system prompt for the active provider: the `claude_cli`
@@ -162,7 +172,12 @@ function resolve_builder_system(config: ResolvedConfig, tool_set?: ToolSet): str
   const conflict = config.verify === 'always' && (!config.lean || config.spec);
   return config.builder_provider === 'claude_cli'
     ? compose_builder_system(conflict, builder_sandboxed(config))
-    : compose_builder_system_local(tool_set, config.builder_max_tool_calls, conflict);
+    : compose_builder_system_local(
+        tool_set,
+        config.builder_max_tool_calls,
+        conflict,
+        keeps_notes(config, tool_set === undefined || tool_set === 'volley'),
+      );
 }
 
 // Salvage budget for a tool call a local model emits as assistant text instead
@@ -182,13 +197,33 @@ function check_hint(config: ResolvedConfig): string {
   return "the project's tests";
 }
 
+/** What one `bash` call may return to a local model, per stream. The 100 kB a
+ * hosted model gets is 25k to 70k tokens, and a local server reads those at
+ * about 100 a second and reads them again on later turns once the session
+ * outgrows what it can keep cached: one `grep` took a qwen session from 65k to
+ * 100k tokens and no later turn finished. The model can page a longer output
+ * with `head`, `tail` or `sed`, as the tool's description tells it the limit. */
+const LOCAL_BASH_MAX_OUTPUT_BYTES = 16_000;
+
+/** What one `read_file` call returns to a local model: a file this size or
+ * smaller whole, a longer one a window of lines at a time. The same budget
+ * as a `bash` stream, for the same reason. */
+const LOCAL_READ_WINDOW_BYTES = 16_000;
+
+function local_window(config: Pick<ResolvedConfig, 'builder_provider'>): boolean {
+  return config.builder_provider === 'ollama' || config.builder_provider === 'lmstudio';
+}
+
 /** The builder's `prepare_step`: the countdown, after the history trim when
  * `--builder-trim-history` turns it on, so the countdown's note still goes
  * last. */
-function builder_prepare_step(config: ResolvedConfig): PrepareStepHook {
+function builder_prepare_step(config: ResolvedConfig, own_tools: boolean): PrepareStepHook {
   const countdown = step_countdown(config.builder_max_steps, check_hint(config));
   if (config.builder_trim_history === null) return countdown;
-  return compose_prepare_steps([step_trim(config.builder_trim_history), countdown]);
+  const trim = keeps_notes(config, own_tools)
+    ? step_trim_with_notes(config.builder_trim_history)
+    : step_trim(config.builder_trim_history);
+  return compose_prepare_steps([trim, countdown]);
 }
 
 /** Per-provider tool wiring for the builder, mirroring `critic_tool_options`.
@@ -268,21 +303,27 @@ function builder_tool_options(
     // host `spawnSync` default stands in otherwise.
     tools:
       deps.tools === undefined
-        ? builder_tools(
-            build_root(config.workspace, config.worktree),
-            {
-              ...(bash_executor !== null ? { bash_executor } : {}),
-              ...(Object.keys(linked).length > 0 ? { bash_env: linked } : {}),
-              ...(confine !== null ? { bash_confine: confine } : {}),
-            },
-          )
+        ? [
+            ...builder_tools(
+              build_root(config.workspace, config.worktree),
+              {
+                ...(bash_executor !== null ? { bash_executor } : {}),
+                ...(Object.keys(linked).length > 0 ? { bash_env: linked } : {}),
+                ...(confine !== null ? { bash_confine: confine } : {}),
+                ...(local_window(config)
+                  ? { bash_max_output_bytes: LOCAL_BASH_MAX_OUTPUT_BYTES, read_window_bytes: LOCAL_READ_WINDOW_BYTES }
+                  : {}),
+              },
+            ),
+            ...(keeps_notes(config, true) ? [note_tool()] : []),
+          ]
         : [...deps.tools],
     ...(deps.on_tool_approval !== undefined ? { on_tool_approval: deps.on_tool_approval } : {}),
     max_steps: config.builder_max_steps,
     tool_error_policy: 'feed_back',
     tool_call_repair_attempts: BUILDER_TOOL_CALL_REPAIR_ATTEMPTS,
     max_tool_calls_per_step: config.builder_max_tool_calls,
-    prepare_step: builder_prepare_step(config),
+    prepare_step: builder_prepare_step(config, deps.tools === undefined),
     // A capped turn that runs out before it calls a tool goes on to the next
     // step instead of ending the session; with no cap, a turn cut off at the
     // provider's own limit still ends it, as one cut off at a full context

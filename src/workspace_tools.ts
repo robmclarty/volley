@@ -116,6 +116,51 @@ const read_file_input = z.object({
   path: z.string().describe('Workspace-relative path to the file to read.'),
 });
 
+const read_window_input = z.object({
+  path: z.string().describe('Workspace-relative path to the file to read.'),
+  offset: z.number().int().min(1).optional().describe('The line to start at, counted from 1. Default 1.'),
+  limit: z.number().int().min(1).optional().describe('The most lines to return. Default: as many as fit.'),
+});
+
+/** What the read tools take beyond the workspace. */
+export type ReadToolOptions = {
+  /** Return a file a window at a time: at most this many bytes a call, whole
+   * lines only, with `offset` and `limit` to move through it. For a seat on a
+   * server that reads slowly and can resume only so much of a session, where
+   * one whole file can be most of what it holds: on 2026-12-04 one read of a
+   * 200 kB file took a qwen builder's session from 25k to 93k tokens, and
+   * each of its next eleven turns waited 13 to 21 minutes. Unset, a read
+   * returns the file up to `READ_FILE_MAX_BYTES`, as it always has. */
+  read_window_bytes?: number;
+};
+
+/** Lines `offset` onward of `content`, as many whole lines as fit in
+ * `window` bytes and no more than `limit`, under a line saying which lines
+ * they are and how to read on when there are more. A file that fits whole
+ * from line 1 comes back as it is. */
+export function read_window(content: string, window: number, offset = 1, limit?: number): string {
+  const lines = content.split('\n');
+  // A file's closing newline is not a line of its own.
+  const total = content.endsWith('\n') ? lines.length - 1 : lines.length;
+  const first = Math.min(offset, total + 1);
+  const taken: string[] = [];
+  let bytes = 0;
+  for (let i = first - 1; i < total; i += 1) {
+    if (limit !== undefined && taken.length >= limit) break;
+    const line = lines[i] ?? '';
+    const cost = Buffer.byteLength(line, 'utf8') + 1;
+    // Always one line, however long, cut to the window: a call must move on.
+    if (taken.length > 0 && bytes + cost > window) break;
+    taken.push(cost > window ? `${line.slice(0, window)} … [line cut at ${String(window)} bytes]` : line);
+    bytes += cost;
+  }
+  const last = first + taken.length - 1;
+  if (first === 1 && last >= total) return content;
+  if (taken.length === 0) return `[${String(total)} lines in all; nothing at line ${String(offset)}]`;
+  const more = last < total ? `; read on with offset=${String(last + 1)}` : '';
+  return `[lines ${String(first)}-${String(last)} of ${String(total)}${more}]\n${taken.join('\n')}`;
+}
+
 const search_files_input = z.object({
   pattern: z.string().describe('JavaScript regular expression to match against each line.'),
   path: z
@@ -145,23 +190,42 @@ const list_files_input = z.object({
 // parsing inside `execute` keeps the wiring cast-free and validates arguments
 // at the boundary. The declared `input_schema` still drives the JSON schema
 // the model sees.
-export function read_only_tools(workspace: string): Tool[] {
-  const read_file: Tool = {
-    name: 'read_file',
-    read_only: true,
-    description:
-      'Read a UTF-8 text file from the workspace. Returns the file content ' +
-      `(truncated at ${String(READ_FILE_MAX_BYTES)} bytes).`,
-    input_schema: read_file_input,
-    execute: (raw) => {
-      const input = read_file_input.parse(raw);
-      const abs = contain(workspace, input.path);
-      const content = readFileSync(abs, 'utf8');
-      return content.length > READ_FILE_MAX_BYTES
-        ? `${content.slice(0, READ_FILE_MAX_BYTES)}\n… [truncated at ${String(READ_FILE_MAX_BYTES)} bytes]`
-        : content;
-    },
-  };
+export function read_only_tools(workspace: string, options: ReadToolOptions = {}): Tool[] {
+  const window = options.read_window_bytes;
+  const read_file: Tool =
+    window === undefined
+      ? {
+          name: 'read_file',
+          read_only: true,
+          description:
+            'Read a UTF-8 text file from the workspace. Returns the file content ' +
+            `(truncated at ${String(READ_FILE_MAX_BYTES)} bytes).`,
+          input_schema: read_file_input,
+          execute: (raw) => {
+            const input = read_file_input.parse(raw);
+            const abs = contain(workspace, input.path);
+            const content = readFileSync(abs, 'utf8');
+            return content.length > READ_FILE_MAX_BYTES
+              ? `${content.slice(0, READ_FILE_MAX_BYTES)}\n… [truncated at ${String(READ_FILE_MAX_BYTES)} bytes]`
+              : content;
+          },
+        }
+      : {
+          name: 'read_file',
+          read_only: true,
+          description:
+            'Read a UTF-8 text file from the workspace. A file that fits in ' +
+            `${String(window)} bytes comes back whole. A longer one comes back a window of whole lines at a ` +
+            'time, under a first line saying which lines they are and the offset to read on from: pass ' +
+            'offset (a line number, from 1) and limit (a count of lines) to read the part you need. That ' +
+            'first line is not part of the file. Search for a name with search_files to find its line first.',
+          input_schema: read_window_input,
+          execute: (raw) => {
+            const input = read_window_input.parse(raw);
+            const abs = contain(workspace, input.path);
+            return read_window(readFileSync(abs, 'utf8'), window, input.offset, input.limit);
+          },
+        };
 
   const search_files: Tool = {
     name: 'search_files',

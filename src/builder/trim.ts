@@ -76,7 +76,8 @@ function call_input(input: unknown): CallInput {
   if (typeof input !== 'object' || input === null) return { path: null, whole: true };
   const fields = input as Record<string, unknown>;
   const path = typeof fields['path'] === 'string' ? posix.normalize(fields['path']) : null;
-  // An ACP read names a range with `offset` or `limit`; volley's never does.
+  // A read of part of a file names a range with `offset` or `limit`: an ACP
+  // read, or a local builder's windowed one.
   return { path, whole: fields['offset'] === undefined && fields['limit'] === undefined };
 }
 

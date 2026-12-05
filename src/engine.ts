@@ -7,6 +7,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isIP } from 'node:net';
 import { create_engine } from 'fascicle';
+import { Agent, setGlobalDispatcher } from 'undici';
 import type { Engine, ProviderConfigMap, PricingTable } from 'fascicle';
 import { sandbox_read_paths } from './claude_cli_permissions.js';
 import { config_error } from './types.js';
@@ -590,12 +591,40 @@ export function create_volley_engine(options: EngineOptions): Engine {
     );
   }
 
+  if (is_local(options.builder_provider) || is_local(options.critic_provider)) {
+    allow_slow_first_token();
+  }
+
   return create_engine({
     providers,
     ...(pricing_path !== undefined && pricing_path.length > 0
       ? { pricing: load_pricing_overrides(pricing_path) }
       : {}),
   });
+}
+
+/** How long a local model may take to send its first token. Node's `fetch`
+ * gives a server 300 s to answer, and a local server answers only once it has
+ * read the whole request: at the 80 to 130 tokens a second a 27B model reads
+ * on a Mac mini, a turn that re-reads 30k tokens runs past that, fails as
+ * `UND_ERR_HEADERS_TIMEOUT`, and fails again on every retry. Half an hour
+ * covers a full 131k-token window at that speed. */
+export const LOCAL_FIRST_TOKEN_TIMEOUT_MS = 1_800_000;
+
+let slow_first_token_allowed = false;
+
+/** Give this process's `fetch` the local models' first-token time. The ai-sdk
+ * peers call the global `fetch` and take no dispatcher of their own, so the
+ * limit is set on the global one, once. Only the wait for the first byte
+ * changes: a stream that stops mid-answer still times out as before. */
+export function allow_slow_first_token(): void {
+  if (slow_first_token_allowed) return;
+  slow_first_token_allowed = true;
+  setGlobalDispatcher(new Agent({ headersTimeout: LOCAL_FIRST_TOKEN_TIMEOUT_MS }));
+}
+
+function is_local(provider: BuilderProvider | CriticProvider | undefined): boolean {
+  return provider === 'ollama' || provider === 'lmstudio';
 }
 
 /** A sandboxed builder's options as `create_seat_engines` reads them: with

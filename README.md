@@ -1551,7 +1551,11 @@ result, go as they were. A local runtime reuses its cache only for the prefix
 a request shares with the last one, so the trim cuts at a turn boundary that
 moves on every eight turns, and only when the trimmed request has grown past
 the size again. Between moves each request starts with the bytes of the last,
-and each move costs one re-read of the shorter prompt. Half the model's context
+and each move costs one re-read of the shorter prompt. The stubbed results
+are where the builder learned the code, so with the trim on it also gets a
+`note` tool and is told to note what it finds, decides and finishes. A note is
+never stubbed, and on the turn a boundary moves the request ends with the
+notes so far. Half the model's context
 window is a place to start (`32768` for a `num_ctx` of 65,536); whether it
 makes a long session faster is what `builder.steps` will show.
 

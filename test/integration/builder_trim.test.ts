@@ -117,6 +117,40 @@ describe("the builder seat's history trim", () => {
     expect(await opts?.prepare_step?.({ step_index: 3, messages })).toBeUndefined();
   });
 
+  it('hands a local builder a smaller bash output than a hosted one', async () => {
+    const limit = async (builder_provider: 'ollama' | 'lmstudio' | 'openrouter'): Promise<string> => {
+      const opts = await builder_opts({ builder_provider });
+      return opts?.tools?.find((tool) => tool.name === 'bash')?.description ?? '';
+    };
+    expect(await limit('ollama')).toContain('truncated past 16000 bytes');
+    expect(await limit('lmstudio')).toContain('truncated past 16000 bytes');
+    expect(await limit('openrouter')).toContain('truncated past 100000 bytes');
+  });
+
+  it('hands a local builder a long file a window at a time, and a hosted one the file whole', async () => {
+    const read = async (builder_provider: 'ollama' | 'lmstudio' | 'openrouter'): Promise<string> => {
+      const opts = await builder_opts({ builder_provider });
+      return opts?.tools?.find((tool) => tool.name === 'read_file')?.description ?? '';
+    };
+    expect(await read('ollama')).toContain('fits in 16000 bytes comes back whole');
+    expect(await read('lmstudio')).toContain('offset (a line number, from 1)');
+    expect(await read('openrouter')).toContain('truncated at 200000 bytes');
+  });
+
+  it('gives a builder whose history is trimmed the note tool and how to use it, and no other', async () => {
+    const seen = async (overrides: Partial<ResolvedConfig>): Promise<{ note: boolean; told: boolean }> => {
+      const opts = await builder_opts(overrides);
+      return {
+        note: opts?.tools?.some((tool) => tool.name === 'note') ?? false,
+        told: typeof opts?.system === 'string' && opts.system.includes('YOUR NOTES'),
+      };
+    };
+    for (const builder_provider of ['ollama', 'lmstudio', 'openrouter'] as const) {
+      expect(await seen({ builder_provider, builder_trim_history: 100 }), builder_provider).toEqual({ note: true, told: true });
+      expect(await seen({ builder_provider }), builder_provider).toEqual({ note: false, told: false });
+    }
+  });
+
   it('stays off the claude_cli builder, which runs its own loop', async () => {
     const opts = await builder_opts({ builder_provider: 'claude_cli', builder_trim_history: 100 });
     expect(opts?.prepare_step).toBeUndefined();
