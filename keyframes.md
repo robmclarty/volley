@@ -244,8 +244,8 @@ a person follows it: run on for volume, or stop where accuracy matters.
 
 - **D17 (host-builder-held)**: On a macOS host a full run's builder off `claude_cli` runs its
   shell under Seatbelt: nothing beneath the state root or a sealed root is read, and nothing
-  is written outside the build root, scratch space and the tool caches. So a local builder can
-  sit beside `claude_cli` seats, which run only on the host.
+  is written outside the build root and scratch space, nor to its git config or hooks. So a
+  local builder can sit beside `claude_cli` seats.
   - because: the first such run unheld ran commands 43 times in another checkout that held a
     finished fix.
 

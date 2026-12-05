@@ -72,17 +72,25 @@ export function seatbelt_profile(deny: readonly string[]): string {
 /** Where a builder's shell on the host may write beyond its build root: the
  * system's scratch space, the devices a shell writes to, and the caches the
  * tools a build runs keep under the home directory. */
-function builder_write_roots(home: string): string[] {
-  return [
-    '/private/tmp',
-    '/private/var/folders',
-    '/dev',
-    join(home, 'Library', 'Caches'),
-    join(home, 'Library', 'pnpm'),
-    join(home, '.cache'),
-    join(home, '.npm'),
-  ];
+function builder_write_roots(): string[] {
+  // Nothing under the home directory: a cache or a package store there is
+  // read later by processes nothing holds, so a builder that could write
+  // one could plant what they run.
+  return ['/private/tmp', '/private/var/folders', '/dev'];
 }
+
+/** What in a build root's own git directory the shell never writes: the
+ * config and the hooks. volley runs git there on the host, unheld, after
+ * every build, and git runs what `core.fsmonitor`, a filter or a hook
+ * names, so a builder that could write them would be run outside the
+ * sandbox on volley's next `git add`. */
+function git_exec_paths(root: string): { subpaths: string[]; literals: string[] } {
+  return { subpaths: [join(root, '.git', 'hooks')], literals: [join(root, '.git', 'config'), join(root, '.git', 'info', 'attributes')] };
+}
+
+/** The programs that ask another process, outside the sandbox, to run
+ * something: a launch agent, an app, a script in another app. */
+const HANDOFF_PROGRAMS = ['/bin/launchctl', '/usr/bin/open', '/usr/bin/osascript'];
 
 /** What under the home directory a builder's shell never reads: where
  * credentials and other sessions' transcripts are kept. */
@@ -94,11 +102,17 @@ function builder_secret_roots(home: string): string[] {
  * The Seatbelt profile a local builder's shell runs under on a macOS host
  * (D17 (host-builder-held)). The gate check's profile, and tighter: nothing
  * beneath a `deny` path is read, written or executed, as there; nothing is
- * written outside the build roots, the system's scratch space and the tool
- * caches; and the places credentials are kept are not read. Reads are
- * otherwise open, since a build's tools live all over a machine: a caller
- * that needs another checkout kept from the builder names it as a sealed
- * root.
+ * written outside the build roots and the system's scratch space, nor to
+ * a build root's git config or hooks; the places credentials are kept are
+ * not read; and it sends no Apple event and starts none of the programs
+ * that hand work to a process outside. Reads are otherwise open, since a
+ * build's tools live all over a machine: a caller that needs another
+ * checkout kept from the builder names it as a sealed root.
+ *
+ * It starts from `(allow default)`, so it is a fence for a model that
+ * wanders, not a wall against code written to get out: other Mach services
+ * are still reachable, the scratch space is shared with the user's other
+ * processes, and the network is open.
  *
  * It is what lets a run seat `claude_cli`, which runs only on the host,
  * beside a local builder, which was held only in the container: on its
@@ -108,16 +122,21 @@ function builder_secret_roots(home: string): string[] {
 export function builder_seatbelt_profile(input: { deny: readonly string[]; write: readonly string[]; home: string }): string {
   const both = (paths: readonly string[]): string[] => [...new Set(paths.flatMap((path) => [resolve(path), resolved_path(path)]))];
   const subpaths = (paths: readonly string[]): string => paths.map((path) => `(subpath ${sbpl_string(path)})`).join(' ');
+  const literals = (paths: readonly string[]): string => paths.map((path) => `(literal ${sbpl_string(path)})`).join(' ');
   const denied = both([...input.deny, ...builder_secret_roots(input.home)]);
   const above = [...new Set(both(input.deny).flatMap(ancestors))];
+  const git = input.write.map(git_exec_paths);
   return [
     '(version 1)',
     '(allow default)',
     // Later rules win: every write is refused, then the build's own places allowed.
     '(deny file-write*)',
-    `(allow file-write* ${subpaths(both([...input.write, ...builder_write_roots(input.home)]))})`,
+    `(allow file-write* ${subpaths(both([...input.write, ...builder_write_roots()]))})`,
+    `(deny file-write* ${subpaths(both(git.flatMap((paths) => paths.subpaths)))} ${literals(both(git.flatMap((paths) => paths.literals)))})`,
     `(deny file-read* file-write* process-exec* ${subpaths(denied)})`,
-    `(deny file-write* ${above.map((dir) => `(literal ${sbpl_string(dir)})`).join(' ')})`,
+    `(deny file-write* ${literals(above)})`,
+    '(deny appleevent-send)',
+    `(deny process-exec* ${literals(HANDOFF_PROGRAMS)})`,
   ].join('\n');
 }
 

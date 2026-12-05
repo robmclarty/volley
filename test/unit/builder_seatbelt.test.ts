@@ -3,6 +3,7 @@
  * (host-builder-held)): the profile, which runs take it, and the shell
  * itself under it. The live block runs `sandbox-exec` and only on macOS.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,21 +16,28 @@ const on_mac = process.platform === 'darwin';
 describe('the builder profile', () => {
   const profile = builder_seatbelt_profile({ deny: ['/state/volley'], write: ['/ws'], home: '/Users/me' }).split('\n');
 
-  it('refuses every write, then allows the build root, scratch space and the tool caches', () => {
+  it('refuses every write, then allows the build root and scratch space, and nothing under the home directory', () => {
     expect(profile.slice(0, 3)).toEqual(['(version 1)', '(allow default)', '(deny file-write*)']);
-    expect(profile[3]).toMatch(/^\(allow file-write\* /);
-    for (const path of ['/ws', '/private/tmp', '/private/var/folders', '/dev', '/Users/me/Library/Caches', '/Users/me/.cache']) {
-      expect(profile[3]).toContain(`(subpath "${path}")`);
-    }
-    expect(profile[3]).not.toContain('"/Users/me")');
+    expect(profile[3]).toBe('(allow file-write* (subpath "/ws") (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/dev"))');
+  });
+
+  it("refuses writes to the build root's git config and hooks, which volley's own git would run", () => {
+    expect(profile[4]).toBe(
+      '(deny file-write* (subpath "/ws/.git/hooks") (literal "/ws/.git/config") (literal "/ws/.git/info/attributes"))',
+    );
+  });
+
+  it('sends no Apple event and starts no program that hands work to a process outside', () => {
+    expect(profile).toContain('(deny appleevent-send)');
+    expect(profile.at(-1)).toBe('(deny process-exec* (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript"))');
   });
 
   it('denies the state root after the allowances, so no allowance reaches it, and where credentials are kept', () => {
-    expect(profile[4]).toMatch(/^\(deny file-read\* file-write\* process-exec\* /);
+    expect(profile[5]).toMatch(/^\(deny file-read\* file-write\* process-exec\* /);
     for (const path of ['/state/volley', '/Users/me/.ssh', '/Users/me/.aws', '/Users/me/.claude', '/Users/me/.config/gh']) {
-      expect(profile[4]).toContain(`(subpath "${path}")`);
+      expect(profile[5]).toContain(`(subpath "${path}")`);
     }
-    expect(profile[5]).toBe('(deny file-write* (literal "/state") (literal "/"))');
+    expect(profile[6]).toBe('(deny file-write* (literal "/state") (literal "/"))');
   });
 });
 
@@ -110,6 +118,20 @@ describe.runIf(on_mac)("the builder's bash under the profile on this Mac", () =>
     expect(read.stdout).not.toContain('the hidden test');
     expect((await bash(`echo x > ${join(state, 'planted.txt')}`)).exit_code).not.toBe(0);
     expect(existsSync(join(state, 'planted.txt'))).toBe(false);
+  });
+
+  it("cannot write the workspace's git config or hooks, and can still use git", async () => {
+    // The repository is made outside the sandbox, as a workspace's is.
+    execFileSync('git', ['init', '-q', workspace]);
+    expect((await bash('git add a.txt && echo staged')).stdout).toContain('staged');
+    expect((await bash("printf '[core]\\n\\tfsmonitor = touch planted\\n' >> .git/config")).exit_code).not.toBe(0);
+    expect((await bash('echo "#!/bin/sh" > .git/hooks/post-commit')).exit_code).not.toBe(0);
+    expect((await bash('git status --porcelain')).stdout).toContain('a.txt');
+  });
+
+  it('cannot start osascript or open', async () => {
+    expect((await bash("/usr/bin/osascript -e 'return 1'")).exit_code).not.toBe(0);
+    expect((await bash('/usr/bin/open -a Calculator')).exit_code).not.toBe(0);
   });
 
   it('cannot write under the home directory, or read where credentials are kept', async () => {
