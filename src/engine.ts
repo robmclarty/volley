@@ -83,9 +83,17 @@ export function command_env(
  * turned off for the call. volley runs git in a workspace a builder can
  * write, on the host and held by nothing, after every build; a planted
  * `core.fsmonitor` or hook would run there. Settings given this way outrank
- * the repository's own, so a config that slipped past the builder's sandbox
- * still names nothing git will run. A caller's own `GIT_CONFIG_COUNT`
- * settings are kept, and these go after them. */
+ * the repository's own, so those two are off whatever its config says.
+ *
+ * It does not make the repository's config safe. A clean or smudge filter,
+ * a diff driver or a textconv that the config names still runs on volley's
+ * `add` and `diff`, and no setting given here turns those off wholesale.
+ * What stops them is that the config can't be written: the host builder's
+ * Seatbelt profile makes the whole git directory read-only to its shell.
+ * A builder in the container or a `claude_cli` session can still write it.
+ *
+ * A caller's own `GIT_CONFIG_COUNT` settings are kept, and these go after
+ * them. */
 export function git_env(
   env: Readonly<Record<string, string | undefined>>,
   extra: Readonly<Record<string, string>> = {},

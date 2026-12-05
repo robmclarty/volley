@@ -21,10 +21,8 @@ describe('the builder profile', () => {
     expect(profile[3]).toBe('(allow file-write* (subpath "/ws") (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/dev"))');
   });
 
-  it("refuses writes to the build root's git config and hooks, which volley's own git would run", () => {
-    expect(profile[4]).toBe(
-      '(deny file-write* (subpath "/ws/.git/hooks") (literal "/ws/.git") (literal "/ws/.git/config") (literal "/ws/.git/info/attributes"))',
-    );
+  it("refuses every write in the build root's git directory, whose config volley's own git would act on", () => {
+    expect(profile[4]).toBe('(deny file-write* (subpath "/ws/.git") (literal "/ws/.git"))');
   });
 
   it('sends no Apple event and starts no program that hands work to a process outside', () => {
@@ -121,13 +119,17 @@ describe.runIf(on_mac)("the builder's bash under the profile on this Mac", () =>
     expect(existsSync(join(state, 'planted.txt'))).toBe(false);
   });
 
-  it("cannot write the workspace's git config or hooks, and can still use git", async () => {
+  it("cannot write anywhere in the workspace's git directory, and can still read the repository", async () => {
     // The repository is made outside the sandbox, as a workspace's is.
     execFileSync('git', ['init', '-q', workspace]);
-    expect((await bash('git add a.txt && echo staged')).stdout).toContain('staged');
+    expect((await bash('git add a.txt')).exit_code).not.toBe(0);
+    expect((await bash('echo x > .git/info/attributes')).exit_code).not.toBe(0);
+    expect((await bash('echo x > .git/config.worktree')).exit_code).not.toBe(0);
     expect((await bash("printf '[core]\\n\\tfsmonitor = touch planted\\n' >> .git/config")).exit_code).not.toBe(0);
     expect((await bash('echo "#!/bin/sh" > .git/hooks/post-commit')).exit_code).not.toBe(0);
-    expect((await bash('git status --porcelain')).stdout).toContain('a.txt');
+    const status = await bash('git status --porcelain');
+    expect(status.exit_code).toBe(0);
+    expect(status.stdout).toContain('a.txt');
     // Nor move it aside to put another in its place.
     expect((await bash('mv .git .git-aside')).exit_code).not.toBe(0);
     expect(existsSync(join(workspace, '.git', 'config'))).toBe(true);

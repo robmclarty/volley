@@ -79,17 +79,18 @@ function builder_write_roots(): string[] {
   return ['/private/tmp', '/private/var/folders', '/dev'];
 }
 
-/** What in a build root's own git directory the shell never writes: the
- * config and the hooks. volley runs git there on the host, unheld, after
- * every build, and git runs what `core.fsmonitor`, a filter or a hook
- * names, so a builder that could write them would be run outside the
- * sandbox on volley's next `git add`. */
+/** A build root's git directory, which the shell never writes: not its
+ * config, hooks or attributes, nor anything else in it. volley runs git
+ * there on the host, unheld, after every build, and git runs what a config,
+ * a filter, a diff driver or a hook names, so a builder that could write
+ * any of it would be run outside the sandbox on volley's next `git add`. A
+ * worktree's own git directory sits under the workspace's, which is a write
+ * root too, so it is covered the same way. The shell can still read the
+ * repository: `git status`, `diff` and `log` work, and `add`, `stash` and
+ * `commit` do not, which a builder is told not to do in any case. */
 function git_exec_paths(root: string): { subpaths: string[]; literals: string[] } {
-  return {
-    subpaths: [join(root, '.git', 'hooks')],
-    // `.git` itself, so it can't be renamed aside and another put in its place.
-    literals: [join(root, '.git'), join(root, '.git', 'config'), join(root, '.git', 'info', 'attributes')],
-  };
+  // The literal too, so `.git` can't be renamed aside and another put in its place.
+  return { subpaths: [join(root, '.git')], literals: [join(root, '.git')] };
 }
 
 /** The programs that ask another process, outside the sandbox, to run
@@ -115,8 +116,8 @@ function builder_secret_roots(home: string): string[] {
  * The Seatbelt profile a local builder's shell runs under on a macOS host
  * (D17 (host-builder-held)). The gate check's profile, and tighter: nothing
  * beneath a `deny` path is read, written or executed, as there; nothing is
- * written outside the build roots and the system's scratch space, nor to
- * a build root's git config or hooks; the places credentials are kept are
+ * written outside the build roots and the system's scratch space, nor
+ * anywhere in a build root's git directory; the places credentials are kept are
  * not read; and it sends no Apple event and starts none of the programs
  * that hand work to a process outside. Reads are otherwise open, since a
  * build's tools live all over a machine: a caller that needs another
