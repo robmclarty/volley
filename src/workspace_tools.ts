@@ -161,6 +161,31 @@ export function read_window(content: string, window: number, offset = 1, limit?:
   return `[lines ${String(first)}-${String(last)} of ${String(total)}${more}]\n${taken.join('\n')}`;
 }
 
+const WINDOW_LINE_MAX = 300;
+
+/**
+ * A list result held to a local builder's window: each line cut at
+ * `WINDOW_LINE_MAX` characters, and the list stopped at the window with a line
+ * saying how many were left out. One hit on a minified or generated file is
+ * otherwise a whole file's worth of text, and 200 of them filled a session
+ * past what the model's server could resume.
+ */
+function within_window(lines: readonly string[], window: number, what: string): string {
+  const taken: string[] = [];
+  let used = 0;
+  for (const raw of lines) {
+    const line = raw.length > WINDOW_LINE_MAX ? `${raw.slice(0, WINDOW_LINE_MAX)} … [line cut]` : raw;
+    const cost = Buffer.byteLength(line, 'utf8') + 1;
+    if (taken.length > 0 && used + cost > window) break;
+    taken.push(line);
+    used += cost;
+  }
+  const left = lines.length - taken.length;
+  const more =
+    left > 0 ? `\n… [${String(left)} more ${what} left out at ${String(window)} bytes; narrow the path or pattern]` : '';
+  return `${taken.join('\n')}${more}`;
+}
+
 const search_files_input = z.object({
   pattern: z.string().describe('JavaScript regular expression to match against each line.'),
   path: z
@@ -257,6 +282,7 @@ export function read_only_tools(workspace: string, options: ReadToolOptions = {}
       if (hits.length === 0) return 'no matches';
       const capped =
         hits.length >= SEARCH_MAX_MATCHES ? `\n… [capped at ${String(SEARCH_MAX_MATCHES)} matches]` : '';
+      if (window !== undefined) return `${within_window(hits, window, 'hits')}${capped}`;
       return `${hits.join('\n')}${capped}`;
     },
   };
@@ -278,6 +304,7 @@ export function read_only_tools(workspace: string, options: ReadToolOptions = {}
       if (files.length === 0) return 'no files';
       const capped =
         files.length >= LIST_MAX_ENTRIES ? `\n… [capped at ${String(LIST_MAX_ENTRIES)} entries]` : '';
+      if (window !== undefined) return `${within_window(files, window, 'files')}${capped}`;
       return `${files.join('\n')}${capped}`;
     },
   };
