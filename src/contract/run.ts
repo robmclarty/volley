@@ -150,7 +150,12 @@ export const STEPS_MAX = 8;
  * ordinary rounds, which the round budget ends. */
 export const FIX_STEPS_MAX = 3;
 export const FIX_STEPS_TOTAL = 6;
-const STEP_MAX_CHARS = 1200;
+/** The seat is asked to keep a step under STEP_ASKED_CHARS. STEP_MAX_CHARS
+ * is only a backstop: at 1,200 it silently cut 9 of 19 steps in the shinbun
+ * thread-fix runs mid-sentence (one ended "do not import Effe"). */
+const STEP_ASKED_CHARS = 1500;
+export const STEP_MAX_CHARS = 4000;
+const STEP_CUT_NOTE = ' [the harness cut this step here: it ran long]';
 
 /**
  * What the contract seat is told as well under `--steps`: the builder does
@@ -176,18 +181,21 @@ const STEPS_PARAGRAPH = [
   "- do not ask for the whole check to pass before the last step: the tester's tests are written",
   '  against the finished work and fail until then. Name the narrower command that should pass after',
   '  the step;',
-  '- make the last step: run the whole check, and fix what it reports.',
+  '- make the last step: run the whole check, and fix what it reports;',
+  `- keep each step under ${String(STEP_ASKED_CHARS)} characters.`,
   '',
   'Fewer, larger steps are better than many small ones: each step costs a whole session. A change',
   'that is one piece of work is two steps: make it, then run the whole check and fix what it reports.',
   'Keep `## Steps` in the brief as a one-line-a-step outline of the same steps.',
 ].join('\n');
 
-/** The steps as the seat returned them, each trimmed and cut to length, the
- * empty ones dropped and no more than the cap kept. */
+/** The steps as the seat returned them, each trimmed, the empty ones dropped
+ * and no more than the cap kept. A step past the backstop is cut and says so,
+ * so the builder knows it holds part of a step. */
 export function kept_steps(steps: readonly string[] | null | undefined): string[] {
   return (steps ?? [])
-    .map((step) => step.trim().slice(0, STEP_MAX_CHARS))
+    .map((step) => step.trim())
+    .map((step) => (step.length > STEP_MAX_CHARS ? step.slice(0, STEP_MAX_CHARS) + STEP_CUT_NOTE : step))
     .filter((step) => step !== '')
     .slice(0, STEPS_MAX);
 }

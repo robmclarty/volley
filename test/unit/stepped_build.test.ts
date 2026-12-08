@@ -4,7 +4,7 @@
  * the stopping rule while there are steps to do.
  */
 import { describe, expect, it } from 'vitest';
-import { kept_steps, STEPS_MAX } from '../../src/contract/run.js';
+import { kept_steps, STEP_MAX_CHARS, STEPS_MAX } from '../../src/contract/run.js';
 import { gate, hidden_due, initial_state, steps_left, verify_due } from '../../src/loop_state.js';
 import { fix_steps_due, ledger_phase } from '../../src/phases.js';
 import type { LoopState } from '../../src/types.js';
@@ -34,8 +34,16 @@ describe('kept_steps', () => {
     expect(kept_steps(undefined)).toEqual([]);
   });
 
-  it('cuts a step that runs long', () => {
-    expect(kept_steps(['x'.repeat(5000)])[0]?.length).toBe(1200);
+  it('keeps a step of a few paragraphs whole', () => {
+    const step = 'Change parse_amount in src/amount.ts. '.repeat(60).trim();
+    expect(step.length).toBeGreaterThan(1200);
+    expect(kept_steps([step])).toEqual([step]);
+  });
+
+  it('cuts a step past the backstop and says it was cut', () => {
+    const kept = kept_steps(['x'.repeat(STEP_MAX_CHARS + 1000)])[0] ?? '';
+    expect(kept.startsWith('x'.repeat(STEP_MAX_CHARS))).toBe(true);
+    expect(kept.slice(STEP_MAX_CHARS)).toMatch(/harness cut this step/);
   });
 });
 
