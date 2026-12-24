@@ -39,7 +39,7 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "pnpm@11.1.2",
+  "packageManager": "pnpm@11.28.5",
   "bin": {
     "volley": "dist/cli.js"
   },

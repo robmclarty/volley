@@ -28,12 +28,12 @@ RUN apt-get update \
     python3 \
   && rm -rf /var/lib/apt/lists/*
 
-# pnpm via corepack, pinned to the workspace's packageManager (pnpm@11.1.2).
+# pnpm via corepack, pinned to the workspace's packageManager (pnpm@11.28.5).
 # COREPACK_HOME is a world-readable global path so the cached pnpm resolves no
 # matter which uid the invocation maps in with `--user` at run time.
 ENV COREPACK_HOME=/opt/corepack
 RUN corepack enable \
-  && corepack prepare pnpm@11.1.2 --activate \
+  && corepack prepare pnpm@11.28.5 --activate \
   && chmod -R a+rX "$COREPACK_HOME"
 
 # Build volley into the image: the whole builder loop runs in here, so the

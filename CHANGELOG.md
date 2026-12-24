@@ -27,6 +27,7 @@
 ### Internal
 - The [docs](docs/README.md) explain how volley works with diagrams, and [Volley under Runciter](docs/runciter.md) says which Runciter each part needs.
 - Research notes review which builder Runciter should run and plan a quick screen for local builders. No model was called for them.
+- volley's own check and its sandbox image use pnpm 11.28.5. Three tests read what a real `pnpm install` records, and they failed on GitHub because 11.1.2 records it differently.
 
 ## v0.15.2 — 2026-12-01
 
