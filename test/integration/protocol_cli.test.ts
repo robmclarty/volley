@@ -152,6 +152,22 @@ function last_failure(stderr: string): Record<string, unknown> {
 }
 
 describe('volley run --protocol runciter.run/1, on the mock engine', () => {
+  it('reports an over-budget build on the wire before checking or buying another session', async () => {
+    const input = { ...run_input('touch checked'), budget: { max_cost_usd: 0.1, timeout_ms: 60_000 } };
+    const calls: string[] = [];
+    const served = await serve(JSON.stringify(input), (role) => {
+      calls.push(role);
+      return builds_done();
+    });
+    expect(served.code).toBe(PROTOCOL_EXIT_OUTPUT);
+    expect(one_output(served.stdout)).toMatchObject({
+      status: 'failed', fail_reason: 'cost_cap', usage: { cost_usd: 0.25 },
+    });
+    expect(calls).toEqual(['builder']);
+    expect(existsSync(join(workspace, 'done.txt'))).toBe(true);
+    expect(existsSync(join(workspace, 'checked'))).toBe(false);
+  });
+
   it('writes one passed RunOutput, keeps its state in the run directory, and copies the feedback out', async () => {
     const served = await serve(JSON.stringify(run_input()), (role) =>
       role === 'builder' ? builds_done() : approve_reply('All criteria met.'),

@@ -33,7 +33,7 @@ the `needs_person`, `seed_red` and `attention` words volley sends.
 
 | From the RunInput | Becomes |
 | --- | --- |
-| `agent.prompt`, then `context.md` | The prompt. On a retry `context.md` carries the feedback on the last attempt. |
+| Optional `agent.pre_prompt`, then `agent.prompt`, then `context.md` | The prompt. On a retry `context.md` carries the feedback on the last attempt. |
 | `task.criteria` | The criteria. Under `--verify always`, each line is also one of your contract items. |
 | `workspace.path` | The workspace. |
 | `workspace.base_commit` | The seed for a rebuild (below). |
@@ -103,8 +103,14 @@ they leave running.
 
 ## Conformance
 
-`test/fixtures/runciter_run_input.json` is a complete `RunInput` and the
-conformance input for runciter's planned `runciter-run conform` check.
-volley's protocol schemas in `src/protocol/` are its own copy of runciter's,
-with no dependency on runciter; the tests that parse the fixture are what
-keep the two in step.
+Use Runciter's `runciter-run conform --workspace worktree` with a disposable
+repository and a fake provider. The default scratch layout puts work inside
+the sealed runs directory and Volley refuses it. A successful wire exchange
+alone says nothing about the resulting code. Check the task branch, the host
+verification result and any reasons for attention before landing it.
+
+Use an explicit stage command for trusted projects. With `auto` and no
+package check script the stage supplies no check. A second run of a check
+that the builder can edit provides no independent assertions. Keep those
+outside its writable tree. Local builders require confinement or the explicit
+standalone opt-out, which Runciter refuses. Do not forward that flag.

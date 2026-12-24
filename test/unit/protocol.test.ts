@@ -180,6 +180,27 @@ describe('input_to_config', () => {
     expect(config.prompt).toContain("The total counted a killed run's cost twice.");
   });
 
+  it('puts operator instructions first on a step and a rebuild, taking feedback only from context', () => {
+    const input = local_input();
+    const step = {
+      id: 'limiter', title: 'Limit logins', seam: ['src/'], like: [], attempt: 2,
+      effort: 'high', proof: { text: 'sixth login fails', command: null }, contract_paths: [],
+    };
+    for (const rebuild of [null, { cause: 'conflict', siblings: [], conflicts: [], diff: '', lessons: [] }]) {
+      const parsed = run_input_schema.parse({
+        ...input,
+        agent: { ...input.agent, pre_prompt: '  Keep the public API.  ', future: 'ignored' },
+        step: { ...step, rebuild },
+      });
+      expect(input_to_config(parsed).config.prompt).toBe(
+        `Keep the public API.\n\n${input.agent.prompt}\n\n${readFileSync(CONTEXT_FIXTURE, 'utf8').trim()}`,
+      );
+    }
+    const with_prefix = (pre_prompt: unknown) => ({ ...input, agent: { ...input.agent, pre_prompt } });
+    expect(input_to_config(run_input_schema.parse(with_prefix('  '))).config.prompt).toBe(input_to_config(input).config.prompt);
+    expect(run_input_schema.safeParse(with_prefix(123)).success).toBe(false);
+  });
+
   it('ignores budget.timeout_ms, which runciter enforces itself', () => {
     const { config } = input_to_config(local_input());
     expect(Object.values(config)).not.toContain(1_800_000);
