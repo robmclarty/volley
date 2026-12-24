@@ -13,8 +13,8 @@
  * runciter's conformance test is what checks the two copies agree.
  *
  * The mappings follow what runciter's `volley` kind did, so a task runs the
- * same either way: the prompt is the pre-prompt, the body and then `context.md`, which
- * carries the task and its feedback (D24); the check is the stage's verify, as
+ * same either way: the prompt is the pre-prompt, the body and then
+ * `context.md`, which carries the task and its feedback (D24); the check is the stage's verify, as
  * runciter's own verify reads it (D25); and the state goes in the run directory,
  * never the workspace runciter diffs (D26).
  */
@@ -286,8 +286,10 @@ function read_context(input: RunciterRunInput): string {
   }
 }
 
-/** The operator's instructions, the agent's body, then `context.md`, each trimmed, blank parts left out,
- * as runciter's `volley` kind wrote `prompt.md` (D24). */
+/** The person's `pre_prompt`, the agent's body, then `context.md`, each
+ * trimmed, blank parts left out, as runciter's `volley` kind wrote
+ * `prompt.md` (D24). An older runciter sends no `pre_prompt`, and gets the
+ * prompt it always did. */
 function prompt_of(input: RunciterRunInput): string {
   return [input.agent.pre_prompt ?? '', input.agent.prompt, read_context(input)]
     .map((part) => part.trim())

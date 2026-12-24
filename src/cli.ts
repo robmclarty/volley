@@ -892,10 +892,15 @@ async function main(argv: string[]): Promise<number> {
         trust_config: trustConfig === true,
       });
       const merged = merge_flags(resume.raw_config, output);
+      // config.json records the prompt and the criteria as the first round
+      // read them, any `@file` already read, so they are taken as words here:
+      // reading them again would turn a protocol run's "@team" into a file,
+      // or a file's text that opens with "@" into another file.
       const config = resolve_config(merged, {
         run_id: resume.run_id,
         started_at: resume.started_at,
         state_dir,
+        literal_text: true,
       });
       if (!rounds_remain(config, resume.state)) {
         // A full run counts its rounds from the seed it last started from,

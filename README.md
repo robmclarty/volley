@@ -2134,7 +2134,7 @@ as it does on the command line.
 
 | From the `RunInput` | Becomes |
 |---|---|
-| `agent.prompt`, then the text of `context.md` | The prompt. `context.md` carries the task and, on a retry, the feedback on the last attempt, so a retried task knows why it failed. |
+| Optional `agent.pre_prompt`, then `agent.prompt`, then the text of `context.md` | The prompt, each part trimmed and a blank part left out, joined by a blank line. `context.md` carries the task and, on a retry, the feedback on the last attempt, so a retried task knows why it failed. [docs/runciter.md](docs/runciter.md#the-exchange) says which seats read it and what happens to words that open with `@`. |
 | `task.criteria` | The criteria. Under `--verify always` in the argv, each non-blank line is also one of the caller's items (`S1`, `S2` and on, its text as runciter gave it but for a list marker; a line that opens with `C:` is a constraint, `C1` and on, its text the rest of the line), which the contract keeps first and as they are, the contract seat drafting only what they lack. More lines than a contract holds (12) is a bad input, exit 2, before any seat is called. |
 | `workspace.path` | The workspace. |
 | `workspace.base_commit` | Under `--verify always`, the commit the task's worktree began from. When the worktree is past it, the run is a rebuild and takes its seed from that commit (see [A rebuild](#a-rebuild)). A value that names no commit in the workspace exits 2, by name. `null`, and any run without `--verify always`, reads nothing from it. |
@@ -2291,15 +2291,16 @@ Each exits 2 before stdin is read:
 ### Conformance
 
 [`test/fixtures/runciter_run_input.json`](test/fixtures/runciter_run_input.json)
-is a complete `RunInput`, every field §5.4 names, and the conformance input
-runciter's planned `runciter-run conform <command>` will drive volley with. Its
-paths and its `base_commit` are placeholders: a driver points
+is a `RunInput` with every required field, for volley's own tests.
+`runciter-run conform` drives volley with inputs of its own, and needs
+`--workspace worktree` to do it ([Conformance](docs/runciter.md#conformance)).
+The fixture's paths and its `base_commit` are placeholders: a driver points
 `workspace.path`, `run_dir` and `context` at real ones, and sets
 `workspace.base_commit` to a real commit or to `null`, as volley's own tests do, which parse it
 (`test/unit/protocol.test.ts`) and run it through the CLI
 (`test/integration/protocol_cli.test.ts`). volley's schemas in `src/protocol/`
-are its own copy of runciter's, with no dependency on runciter, so that test
-is what checks the two agree.
+are its own copy of runciter's, with no dependency on runciter. Runciter's
+own `test/integration/conform-volley.test.ts` is what checks the two agree.
 [`test/fixtures/runciter_attentive_outputs.json`](test/fixtures/runciter_attentive_outputs.json)
 holds the six outputs runciter 0.5.1's own `attentive.ts` fixture prints, one
 for each of its words, and volley's copy of the schema is held to parse each.

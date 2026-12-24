@@ -201,6 +201,20 @@ describe('input_to_config', () => {
     expect(run_input_schema.safeParse(with_prefix(123)).success).toBe(false);
   });
 
+  it('keeps a pre_prompt of several lines whole, a heading and a fence included, once and ahead of the body', () => {
+    const input = local_input();
+    const context = readFileSync(CONTEXT_FIXTURE, 'utf8').trim();
+    const pre = '## TASK\n\n```\nnever run git push\n```\n\n- keep the public API\n- no new dependencies';
+    const prompt_with = (pre_prompt: string) =>
+      input_to_config(run_input_schema.parse({ ...input, agent: { ...input.agent, pre_prompt } })).config.prompt;
+    expect(prompt_with(`\n\n${pre}\n\n`)).toBe(`${pre}\n\n${input.agent.prompt}\n\n${context}`);
+    expect(prompt_with('')).toBe(input_to_config(input).config.prompt);
+    expect(prompt_with(' \n\t\n ')).toBe(input_to_config(input).config.prompt);
+    // A body that is blank leaves the pre-prompt straight before the context.
+    const bare = run_input_schema.parse({ ...input, agent: { ...input.agent, prompt: ' ', pre_prompt: pre } });
+    expect(input_to_config(bare).config.prompt).toBe(`${pre}\n\n${context}`);
+  });
+
   it('ignores budget.timeout_ms, which runciter enforces itself', () => {
     const { config } = input_to_config(local_input());
     expect(Object.values(config)).not.toContain(1_800_000);

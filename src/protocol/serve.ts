@@ -239,6 +239,9 @@ async function serve(argv: ProtocolArgv, io: ProtocolIo, deps: ProtocolDeps): Pr
       // may reach it, and a workspace inside it is refused here (D18
       // (all-runs-out-of-reach)).
       sealed_roots: mapped.sealed_roots,
+      // The prompt and the criteria are runciter's words, a person's
+      // pre-prompt first, so one that opens with `@` is never a file path.
+      literal_text: true,
       ...(deps.env !== undefined ? { env: deps.env } : {}),
     });
     baseline = baseline_of(config, mapped.baseline);

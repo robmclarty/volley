@@ -427,6 +427,57 @@ describe('volley resume <id>', () => {
       cleanup();
     }
   });
+
+  it('gives the resumed seats the words round 1 read, never a file named by a prompt or criteria that open with @', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    const root = temp_root();
+    try {
+      // What a protocol run records: runciter's words as given, a pre-prompt
+      // of "@team" first, and criteria that name a file that exists.
+      const team = join(workspace, 'team');
+      writeFileSync(team, 'the team file, which no seat may be given\n');
+      const prompt = '@team\n\nWrite done.txt';
+      const criteria = `@${team}`;
+      const seats = await interrupted_run(workspace, { run_id: 'at-words', state_dir: root, prompt, criteria });
+
+      const { status, stdout, stderr } = await run_cli(['resume', 'at-words', '--state-dir', root, '--json']);
+      expect(status, stderr).toBe(EXIT_SUCCESS);
+      expect_resumed(stdout, join(root, 'at-words'));
+      const builder = JSON.stringify(seats.builder_server.seen.map((r) => r.messages));
+      const critic = JSON.stringify(seats.critic_server.seen.map((r) => r.messages));
+      expect(builder).toContain(JSON.stringify(prompt).slice(1, -1));
+      expect(critic).toContain(criteria);
+      expect(builder + critic).not.toContain('the team file');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('resumes a run started with --prompt @file on the text that file held, as round 1 read it', async () => {
+    const { workspace, cleanup } = temp_workspace();
+    const root = temp_root();
+    try {
+      writeFileSync(join(workspace, 'spec.md'), 'Write done.txt, as the spec asks.\n');
+      const { prompt } = resolve_config(
+        { prompt: '@spec.md', workspace, criteria: 'c', check: 'none' },
+        { cwd: workspace, env: {} },
+      );
+      expect(prompt).toBe('Write done.txt, as the spec asks.\n');
+      const seats = await interrupted_run(workspace, { run_id: 'at-file', state_dir: root, prompt });
+      // The file may change or go once the run has started; the run keeps
+      // the text it began on.
+      rmSync(join(workspace, 'spec.md'));
+
+      const { status, stdout, stderr } = await run_cli(['resume', 'at-file', '--state-dir', root, '--json']);
+      expect(status, stderr).toBe(EXIT_SUCCESS);
+      expect_resumed(stdout, join(root, 'at-file'));
+      expect(JSON.stringify(seats.builder_server.seen.map((r) => r.messages))).toContain(
+        'Write done.txt, as the spec asks.',
+      );
+    } finally {
+      cleanup();
+    }
+  });
 });
 
 describe("volley resume and a config this machine didn't sign", () => {

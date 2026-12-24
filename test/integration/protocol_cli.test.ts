@@ -190,6 +190,97 @@ describe('volley run --protocol runciter.run/1, on the mock engine', () => {
     expect(readdirSync(workspace)).toEqual(['done.txt']);
   });
 
+  it("opens every builder prompt with agent.pre_prompt once, then the body, then context.md, and keeps it from the critic", async () => {
+    const pre = '# House rules\n\n```sh\npnpm check\n```\n\nKeep the public API.';
+    const body = String((run_input()['agent'] as Record<string, unknown>)['prompt']);
+    const with_pre = (pre_prompt: string | undefined): string => {
+      const input = run_input();
+      const agent = { ...(input['agent'] as Record<string, unknown>) };
+      if (pre_prompt !== undefined) agent['pre_prompt'] = pre_prompt;
+      return JSON.stringify({ ...input, agent });
+    };
+    const engine = mock_engine((call, index) => {
+      if (call.role === 'builder') return builds_done();
+      return index === 1 ? reject_reply('Also log it.') : approve_reply();
+    });
+    const served = await serve(with_pre(`\n${pre}\n  `), engine);
+    expect(one_output(served.stdout).status).toBe('passed');
+    const builders = engine.calls.filter((call) => call.role === 'builder').map(prompt_text);
+    expect(builders).toHaveLength(2);
+    // The first build and the retry after the critic's feedback alike.
+    const task = `TASK\n----\n${pre}\n\n${body}\n\n## Task\n\nTitle: Write done.txt\n`;
+    for (const prompt of builders) {
+      expect(prompt).toContain(task);
+      // Nothing of the task section comes before the pre-prompt.
+      expect(prompt.indexOf(task)).toBe(prompt.indexOf('TASK\n----\n'));
+      expect(prompt.split('Keep the public API.')).toHaveLength(2);
+    }
+    expect(builders[1]).toContain('Also log it.');
+    expect(builders[1]?.indexOf('Also log it.')).toBeGreaterThan(builders[1]?.indexOf('Title: Write done.txt') ?? 0);
+    // The critic reads the criteria, never the prompt, so not the pre-prompt either.
+    for (const call of engine.calls.filter((c) => c.role === 'critic')) {
+      expect(prompt_text(call)).not.toContain('Keep the public API.');
+      expect(prompt_text(call)).not.toContain(body);
+    }
+
+    // Absent, empty or blank, the builder is told exactly what it was told before.
+    const first_builder_prompt = async (stdin: string): Promise<string> => {
+      const plain = mock_engine((call) => (call.role === 'builder' ? builds_done() : approve_reply()));
+      await serve(stdin, plain);
+      rmSync(join(workspace, 'done.txt'), { force: true });
+      rmSync(join(run_dir, 'volley'), { recursive: true, force: true });
+      return prompt_text(plain.calls.find((call) => call.role === 'builder'));
+    };
+    const before = await first_builder_prompt(with_pre(undefined));
+    expect(before).toContain(`TASK\n----\n${body}\n\n## Task`);
+    for (const blank of ['', '   ', '\n \n']) expect(await first_builder_prompt(with_pre(blank))).toBe(before);
+  });
+
+  it('takes a pre_prompt that opens with @ as words, never as a file to read in the prompt\'s place', async () => {
+    writeFileSync(join(workspace, 'team'), 'a file the prompt must not become\n');
+    const input = run_input();
+    const agent: Record<string, unknown> = { ...(input['agent'] as Record<string, unknown>), pre_prompt: '@team' };
+    const engine = mock_engine((call) => (call.role === 'builder' ? builds_done() : approve_reply()));
+    const served = await serve(JSON.stringify({ ...input, agent }), engine);
+    expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    const builder = prompt_text(engine.calls.find((call) => call.role === 'builder'));
+    expect(builder).toContain(`TASK\n----\n@team\n\n${String(agent['prompt'])}\n\n## Task`);
+    expect(builder).not.toContain('a file the prompt must not become');
+
+    // And with no such file, the run still starts instead of exiting 2.
+    rmSync(join(workspace, 'team'));
+    rmSync(join(workspace, 'done.txt'), { force: true });
+    const again = await serve(
+      JSON.stringify({ ...input, agent: { ...agent, pre_prompt: '@reviewers: keep it short' } }),
+      (role) => (role === 'builder' ? builds_done() : approve_reply()),
+    );
+    expect(again.code, again.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    expect(one_output(again.stdout).status).toBe('passed');
+  });
+
+  it('takes task.criteria that open with @ as words, never as a file to read in their place', async () => {
+    const team = join(root, 'team');
+    writeFileSync(team, 'criteria the critic must not be given\n');
+    const input = run_input();
+    const with_criteria = (criteria: string): string =>
+      JSON.stringify({ ...input, task: { ...(input['task'] as Record<string, unknown>), criteria } });
+    const engine = mock_engine((call) => (call.role === 'builder' ? builds_done() : approve_reply()));
+    const served = await serve(with_criteria(`@${team}`), engine);
+    expect(served.code, served.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    const critic = prompt_text(engine.calls.find((call) => call.role === 'critic'));
+    expect(critic).toContain(`@${team}`);
+    expect(critic).not.toContain('criteria the critic must not be given');
+
+    // And with no such file, the run still starts instead of exiting 2.
+    rmSync(join(workspace, 'done.txt'), { force: true });
+    rmSync(join(run_dir, 'volley'), { recursive: true, force: true });
+    const again = await serve(with_criteria('@reviewers: the file is there'), (role) =>
+      role === 'builder' ? builds_done() : approve_reply(),
+    );
+    expect(again.code, again.stderr).toBe(PROTOCOL_EXIT_OUTPUT);
+    expect(one_output(again.stdout).status).toBe('passed');
+  });
+
   it('says each phase as runciter.progress, and ends on runciter.usage with the tokens', async () => {
     const served = await serve(JSON.stringify(run_input()), (role) =>
       role === 'builder' ? builds_done() : approve_reply(),

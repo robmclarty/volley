@@ -33,7 +33,7 @@ the `needs_person`, `seed_red` and `attention` words volley sends.
 
 | From the RunInput | Becomes |
 | --- | --- |
-| Optional `agent.pre_prompt`, then `agent.prompt`, then `context.md` | The prompt. On a retry `context.md` carries the feedback on the last attempt. |
+| Optional `agent.pre_prompt`, then `agent.prompt`, then `context.md` | The prompt, each part trimmed and a blank part left out, joined by a blank line. On a retry `context.md` carries the feedback on the last attempt. The builder gets it first on every round, before the criteria, the critic's feedback and the check's output. Under `--verify always`, the contract, review, verifier and prober seats get it as part of the goal, and so do the pinner (`--lean --pin`, or `--lean` with a constraint in the criteria), the spec seat (`--lean --spec`) and the seat that lays out a defect's fix in steps (`--steps`); the tester does not. The critic reads the criteria only, so it sees neither the pre-prompt nor the body. With no `pre_prompt`, or a blank one, the prompt is what it was before. Volley passes a prompt or criteria that open with `@` on as words and reads no file for them, in the first round and on a resume. A builder's own CLI may still treat `@name` as a file of the workspace: Claude Code, the default builder, attaches a workspace file named `team` when its prompt says `@team`, and the words arrive too. |
 | `task.criteria` | The criteria. Under `--verify always`, each line is also one of your contract items. |
 | `workspace.path` | The workspace. |
 | `workspace.base_commit` | The seed for a rebuild (below). |
@@ -104,7 +104,8 @@ they leave running.
 ## Conformance
 
 Use Runciter's `runciter-run conform --workspace worktree` with a disposable
-repository and a fake provider. The default scratch layout puts work inside
+repository and a fake provider. The `--workspace` option needs a Runciter
+newer than 0.15.0, which answers it with `unknown option "--workspace"`. The default scratch layout puts work inside
 the sealed runs directory and Volley refuses it. A successful wire exchange
 alone says nothing about the resulting code. Check the task branch, the host
 verification result and any reasons for attention before landing it.
@@ -114,3 +115,11 @@ package check script the stage supplies no check. A second run of a check
 that the builder can edit provides no independent assertions. Keep those
 outside its writable tree. Local builders require confinement or the explicit
 standalone opt-out, which Runciter refuses. Do not forward that flag.
+
+volley's protocol schemas in `src/protocol/` are its own copy of runciter's,
+with no dependency on runciter. `test/fixtures/runciter_run_input.json` has
+every required `RunInput` field, but not `agent.pre_prompt`, `step`, `move` or
+`plumbbob`. The tests that parse it, and conform, passed on a volley that
+dropped `pre_prompt` as an unknown key. Runciter's own
+`test/integration/conform-volley.test.ts` caught it: it runs volley and checks
+that the words a person wrote reach the builder.

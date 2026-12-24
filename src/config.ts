@@ -218,6 +218,12 @@ export type ResolveOptions = {
    * of (`ResolvedConfig.sealed_roots`). Protocol mode passes the run
    * directory's parent; no flag and no config key sets it. */
   sealed_roots?: readonly string[];
+  /** Take the prompt and the criteria as words, never `@path` to a file.
+   * Protocol mode sets it, since runciter always sends text and its prompt
+   * opens with a person's `pre_prompt`. `volley resume` sets it too: the run's
+   * config.json holds the text the first round read, any `@file` already
+   * read. */
+  literal_text?: boolean;
   /** A run (the default), or a critique or a verify, which have no builder
    * or loop. */
   mode?: RunMode;
@@ -1222,11 +1228,12 @@ export function resolve_config(
   }
 
   const workspace = validate_workspace(resolve(cwd, raw.workspace), hidden_host_role(env) !== 'seat');
-  const prompt = has_prompt ? expand_at_file(raw.prompt, cwd) : '';
+  const text_of = (value: string): string => (options.literal_text === true ? value : expand_at_file(value, cwd));
+  const prompt = has_prompt ? text_of(raw.prompt) : '';
   const criteria =
     verify || (full_run && (typeof raw.criteria !== 'string' || raw.criteria.length === 0))
       ? ''
-      : expand_at_file(raw.criteria, cwd);
+      : text_of(raw.criteria);
 
   const max_iterations =
     raw.max_iterations ?? (critique ? 1 : full_run ? DEFAULT_FULL_RUN_ROUNDS : DEFAULT_MAX_ITERATIONS);
