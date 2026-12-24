@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.16.0 — 2026-12-23
 
 ### Added
 - **Under `--steps`, a confirmed defect's fix is laid out as steps too.** A stepped build reached a green gate in 13 minutes of a `qwen3.8:27b-mlx` builder's time, and the round after the prober's finding then made no edit in four hours: the builder was handed the defect in words and left to design the fix, which is what it did badly alone. Now, when a verified round's tally fails on a stepped run, one session of the verifier's seat in a throwaway copy of the build is handed each confirmed failure (what is wrong and what was seen, never a recorded command) and returns one to three steps. They go on the end of the contract's steps, so the rounds that follow are stepped rounds like the build's: a fresh builder session a step with the ledger, and the hidden tests and the harness's re-runs of its recorded commands after the last. A run gets at most six fix steps in all; past that, or when the seat returns none, its rounds go on as ordinary ones and the round budget ends them. Untested live when this was written.
@@ -23,6 +23,10 @@
 - **A local builder's `search_files` and `list_files` are held to the same window.** `read_file` was windowed and these were not. On 2026-12-05 one search whose pattern matched lines of a generated file returned 285 kB, took a `qwen3.8:27b-mlx` builder's session from 27k to 87k tokens, and each turn after it waited about 13 minutes for the session to be read again. For a local builder each hit or path is now cut at 300 characters and the list stops at the read window (16,000 bytes), with a line saying how many were left out and to narrow the path or pattern. Other builders are unchanged.
 - **A local builder's `read_file` returns a long file a window at a time.** It returned a whole file up to 200 kB. On 2026-12-04 one read of a 200 kB test file took a `qwen3.8:27b-mlx` builder's session from 25k to 93k tokens, past what its server could resume, and each of its next eleven turns waited 13 to 21 minutes for the session to be read again: about 190 of that round's 218 minutes. The history trim could not help, since it cuts nothing until a session is fourteen turns long. An `ollama` or `lmstudio` builder's `read_file` now returns a file of 16,000 bytes or less whole, and a longer one as whole lines up to that size under a first line that says which lines they are and the offset to read on from; it takes `offset` and `limit`. Every other seat and builder reads as before.
 - **A local builder's `bash` returns 16 kB a stream, down from 100 kB.** The turn above was a `grep` that returned 50 kB, which took the session from 65k to 100k tokens. An `ollama` or `lmstudio` builder's `bash` now truncates each stream at 16,000 bytes and its description says so; every other builder keeps 100,000.
+
+### Internal
+- The [docs](docs/README.md) explain how volley works with diagrams, and [Volley under Runciter](docs/runciter.md) says which Runciter each part needs.
+- Research notes review which builder Runciter should run and plan a quick screen for local builders. No model was called for them.
 
 ## v0.15.2 — 2026-12-01
 
