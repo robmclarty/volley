@@ -104,11 +104,12 @@ they leave running.
 ## Conformance
 
 Use Runciter's `runciter-run conform --workspace worktree` with a disposable
-repository and a fake provider. The `--workspace` option needs a Runciter
-newer than 0.15.0, which answers it with `unknown option "--workspace"`. The default scratch layout puts work inside
-the sealed runs directory and Volley refuses it. A successful wire exchange
-alone says nothing about the resulting code. Check the task branch, the host
-verification result and any reasons for attention before landing it.
+repository and a fake provider. The `--workspace` option needs Runciter 0.16.0
+or later. An earlier one answers it with `unknown option "--workspace"`. The
+default scratch layout puts work inside the sealed runs directory and Volley
+refuses it. A successful wire exchange alone says nothing about the resulting
+code. Check the task branch, the host verification result and any reasons for
+attention before landing it.
 
 Use an explicit stage command for trusted projects. With `auto` and no
 package check script the stage supplies no check. A second run of a check
