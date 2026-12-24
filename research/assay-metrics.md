@@ -1,5 +1,10 @@
 # assay: cost and harness-use columns
 
+For new pairs use [the dated cold-turn reconciliation](cold-turn-reconciliation.md).
+It reproduces the earlier table, distinguishes the three estimators and specifies
+the calibration and session boundaries for the new screen. Historical values below
+retain their original definitions.
+
 *Written 2026-12-07. Adds columns to the `assay` table agreed in the successor plan (holdout
 score, false passes, cost, time, run count). Prompted by Philipp Schmid's harness comparison
 (Google DeepMind, "give your model a computer, not a toolbox"). His point: harnesses that tie on

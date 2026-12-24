@@ -1,5 +1,10 @@
 # Does volley help a local builder? Quick signals first
 
+**17 December update.** For the current commands, isolation requirements, cost and
+what has actually run, see [screen readiness](quick-signal-readiness.md) and
+[cold-turn reconciliation](cold-turn-reconciliation.md). The original plan and
+thresholds follow. Its commands predate the exclusive and live switches.
+
 *Written 2026-12-07, after Rob turned down the five-to-nine-night `volley-local-eval-plan.md`. This
 replaces that plan for now; it stays the reference for arms, lockdown and scoring, and a promising
 signal here graduates to it. Twelve micro tasks, one run per task per arm, a 20-minute cap. Tasks
